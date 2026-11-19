@@ -1,4 +1,4 @@
-// Types de la base Supabase, alignés sur supabase/migrations/0001_schema.sql.
+// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed).
 // Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
 // à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
 
@@ -12,6 +12,7 @@ export type Json =
 
 export type SessionStatus = 'done' | 'partial' | 'skipped'
 export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+export type ExerciseUnit = 'reps' | 'seconds'
 
 /** Décrit une table : `Optional` liste les colonnes qui ont une valeur par défaut ou sont nullables. */
 type Table<Row, Optional extends keyof Row, Relationships = []> = {
@@ -46,6 +47,8 @@ type ExerciseRow = {
   name: string
   muscle_group: string
   equipment: string
+  unit: ExerciseUnit
+  tracks_load: boolean
   alternative_slugs: string[]
   created_at: string
 }
@@ -89,6 +92,7 @@ type ProgramExerciseRow = {
   target_sets: number
   target_reps_min: number
   target_reps_max: number
+  note: string | null
 }
 
 type SessionRow = {
@@ -107,7 +111,8 @@ type SessionSetRow = {
   session_id: string
   exercise_id: string
   set_number: number
-  load_kg: number
+  /** Nul pour un exercice au poids du corps. */
+  load_kg: number | null
   reps: number
   performed_at: string
 }
@@ -161,7 +166,10 @@ export type Database = {
         | 'created_at'
         | 'updated_at'
       >
-      exercises: Table<ExerciseRow, 'id' | 'user_id' | 'alternative_slugs' | 'created_at'>
+      exercises: Table<
+        ExerciseRow,
+        'id' | 'user_id' | 'unit' | 'tracks_load' | 'alternative_slugs' | 'created_at'
+      >
       proposals: Table<
         ProposalRow,
         'id' | 'user_id' | 'proposed_on' | 'status' | 'decided_at' | 'created_at'
@@ -178,7 +186,7 @@ export type Database = {
       >
       program_exercises: Table<
         ProgramExerciseRow,
-        'id' | 'user_id',
+        'id' | 'user_id' | 'note',
         [
           Rel<'program_exercises_exercise_id_fkey', 'exercise_id', 'exercises'>,
           Rel<'program_exercises_program_day_id_fkey', 'program_day_id', 'program_days'>,
@@ -191,7 +199,7 @@ export type Database = {
       >
       session_sets: Table<
         SessionSetRow,
-        'id' | 'user_id' | 'performed_at',
+        'id' | 'user_id' | 'load_kg' | 'performed_at',
         [
           Rel<'session_sets_exercise_id_fkey', 'exercise_id', 'exercises'>,
           Rel<'session_sets_session_id_fkey', 'session_id', 'sessions'>,
