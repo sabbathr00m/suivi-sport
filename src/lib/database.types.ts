@@ -1,0 +1,234 @@
+// Types de la base Supabase, alignés sur supabase/migrations/0001_schema.sql.
+// Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
+// à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type SessionStatus = 'done' | 'partial' | 'skipped'
+export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+
+/** Décrit une table : `Optional` liste les colonnes qui ont une valeur par défaut ou sont nullables. */
+type Table<Row, Optional extends keyof Row, Relationships = []> = {
+  Row: Row
+  Insert: Omit<Row, Optional> & Partial<Pick<Row, Optional>>
+  Update: Partial<Row>
+  Relationships: Relationships
+}
+
+type Rel<Name extends string, Column extends string, Referenced extends string> = {
+  foreignKeyName: Name
+  columns: [Column]
+  isOneToOne: false
+  referencedRelation: Referenced
+  referencedColumns: ['id']
+}
+
+type ProfileRow = {
+  user_id: string
+  height_cm: number | null
+  protein_target_g: number
+  weekly_loss_target_kg: number | null
+  quick_meals: Json
+  created_at: string
+  updated_at: string
+}
+
+type ExerciseRow = {
+  id: string
+  user_id: string
+  slug: string
+  name: string
+  muscle_group: string
+  equipment: string
+  alternative_slugs: string[]
+  created_at: string
+}
+
+type ProposalRow = {
+  id: string
+  user_id: string
+  proposed_on: string
+  type: string
+  content: Json
+  reasoning: string
+  status: ProposalStatus
+  decided_at: string | null
+  created_at: string
+}
+
+type ProgramVersionRow = {
+  id: string
+  user_id: string
+  version: number
+  is_active: boolean
+  source_proposal_id: string | null
+  note: string | null
+  created_at: string
+}
+
+type ProgramDayRow = {
+  id: string
+  user_id: string
+  program_version_id: string
+  weekday: number
+  name: string
+}
+
+type ProgramExerciseRow = {
+  id: string
+  user_id: string
+  program_day_id: string
+  exercise_id: string
+  position: number
+  target_sets: number
+  target_reps_min: number
+  target_reps_max: number
+}
+
+type SessionRow = {
+  id: string
+  user_id: string
+  session_date: string
+  program_day_id: string | null
+  status: SessionStatus
+  skip_reason: string | null
+  created_at: string
+}
+
+type SessionSetRow = {
+  id: string
+  user_id: string
+  session_id: string
+  exercise_id: string
+  set_number: number
+  load_kg: number
+  reps: number
+  performed_at: string
+}
+
+type NutritionDayRow = {
+  id: string
+  user_id: string
+  day: string
+  entries: Json
+  protein_g: number
+  target_met: boolean
+  deviation_declared: boolean
+  created_at: string
+}
+
+type MeasurementRow = {
+  id: string
+  user_id: string
+  measured_on: string
+  weight_kg: number
+  waist_cm: number
+  arm_cm: number | null
+  thigh_cm: number | null
+  chest_cm: number | null
+  created_at: string
+}
+
+type ChatMessageRow = {
+  id: string
+  user_id: string
+  role: string
+  content: string
+  proposal_id: string | null
+  created_at: string
+}
+
+export type Database = {
+  // Permet à createClient d'instancier les bonnes options PostgREST.
+  __InternalSupabase: {
+    PostgrestVersion: '14.18'
+  }
+  public: {
+    Tables: {
+      profile: Table<
+        ProfileRow,
+        | 'user_id'
+        | 'height_cm'
+        | 'protein_target_g'
+        | 'weekly_loss_target_kg'
+        | 'quick_meals'
+        | 'created_at'
+        | 'updated_at'
+      >
+      exercises: Table<ExerciseRow, 'id' | 'user_id' | 'alternative_slugs' | 'created_at'>
+      proposals: Table<
+        ProposalRow,
+        'id' | 'user_id' | 'proposed_on' | 'status' | 'decided_at' | 'created_at'
+      >
+      program_versions: Table<
+        ProgramVersionRow,
+        'id' | 'user_id' | 'is_active' | 'source_proposal_id' | 'note' | 'created_at',
+        [Rel<'program_versions_source_proposal_id_fkey', 'source_proposal_id', 'proposals'>]
+      >
+      program_days: Table<
+        ProgramDayRow,
+        'id' | 'user_id',
+        [Rel<'program_days_program_version_id_fkey', 'program_version_id', 'program_versions'>]
+      >
+      program_exercises: Table<
+        ProgramExerciseRow,
+        'id' | 'user_id',
+        [
+          Rel<'program_exercises_exercise_id_fkey', 'exercise_id', 'exercises'>,
+          Rel<'program_exercises_program_day_id_fkey', 'program_day_id', 'program_days'>,
+        ]
+      >
+      sessions: Table<
+        SessionRow,
+        'id' | 'user_id' | 'program_day_id' | 'status' | 'skip_reason' | 'created_at',
+        [Rel<'sessions_program_day_id_fkey', 'program_day_id', 'program_days'>]
+      >
+      session_sets: Table<
+        SessionSetRow,
+        'id' | 'user_id' | 'performed_at',
+        [
+          Rel<'session_sets_exercise_id_fkey', 'exercise_id', 'exercises'>,
+          Rel<'session_sets_session_id_fkey', 'session_id', 'sessions'>,
+        ]
+      >
+      nutrition_days: Table<
+        NutritionDayRow,
+        | 'id'
+        | 'user_id'
+        | 'entries'
+        | 'protein_g'
+        | 'target_met'
+        | 'deviation_declared'
+        | 'created_at'
+      >
+      measurements: Table<
+        MeasurementRow,
+        'id' | 'user_id' | 'arm_cm' | 'thigh_cm' | 'chest_cm' | 'created_at'
+      >
+      chat_messages: Table<
+        ChatMessageRow,
+        'id' | 'user_id' | 'proposal_id' | 'created_at',
+        [Rel<'chat_messages_proposal_id_fkey', 'proposal_id', 'proposals'>]
+      >
+    }
+    Views: { [_ in never]: never }
+    Functions: { [_ in never]: never }
+    Enums: {
+      session_status: SessionStatus
+      proposal_status: ProposalStatus
+    }
+    CompositeTypes: { [_ in never]: never }
+  }
+}
+
+type PublicTables = Database['public']['Tables']
+
+export type Tables<T extends keyof PublicTables> = PublicTables[T]['Row']
+export type TablesInsert<T extends keyof PublicTables> = PublicTables[T]['Insert']
+export type TablesUpdate<T extends keyof PublicTables> = PublicTables[T]['Update']
