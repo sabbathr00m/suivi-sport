@@ -1,0 +1,40 @@
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+
+export const TIME_ZONE = 'Europe/Paris'
+
+/** Jour calendaire à Paris, au format `yyyy-MM-dd`. */
+export function parisDay(d: Date): string {
+  return formatInTimeZone(d, TIME_ZONE, 'yyyy-MM-dd')
+}
+
+/** Jour de la semaine à Paris : 1 = lundi … 7 = dimanche. */
+export function parisWeekday(d: Date): number {
+  return Number(formatInTimeZone(d, TIME_ZONE, 'i'))
+}
+
+/** Décale un jour calendaire `yyyy-MM-dd` de `days` jours, sans notion de fuseau. */
+export function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+/** Nombre de jours calendaires de `from` à `to` (positif si `to` est après). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/** Bornes de la semaine de `d` : lundi 00:00:00 à dimanche 23:59:59, heure de Paris. */
+export function weekBounds(d: Date): { start: Date; end: Date } {
+  const monday = addDays(parisDay(d), 1 - parisWeekday(d))
+  const sunday = addDays(monday, 6)
+  return {
+    start: fromZonedTime(`${monday}T00:00:00`, TIME_ZONE),
+    end: fromZonedTime(`${sunday}T23:59:59`, TIME_ZONE),
+  }
+}
+
+/** Vrai si `d` tombe dans la semaine (lundi–dimanche, Paris) de `reference`. */
+export function isInWeek(d: Date, reference: Date): boolean {
+  return weekBounds(d).start.getTime() === weekBounds(reference).start.getTime()
+}
