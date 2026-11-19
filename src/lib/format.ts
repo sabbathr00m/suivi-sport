@@ -1,0 +1,10 @@
+/** Nombre à la française : virgule décimale, au plus `digits` décimales, sans zéros inutiles. */
+export function formatNumber(value: number, digits = 2): string {
+  return String(Number(value.toFixed(digits))).replace('.', ',')
+}
+
+/** Lit un nombre saisi au clavier, virgule ou point. Renvoie `NaN` si ce n'en est pas un. */
+export function parseDecimal(text: string): number {
+  const cleaned = text.trim().replace(',', '.')
+  return cleaned === '' ? Number.NaN : Number(cleaned)
+}

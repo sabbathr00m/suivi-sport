@@ -1,0 +1,183 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+
+const api = vi.hoisted(() => ({
+  fetchProgramDay: vi.fn(),
+  fetchSetsOfDay: vi.fn(),
+  fetchLoadHistory: vi.fn(),
+  saveSet: vi.fn(),
+}))
+
+vi.mock('../../../src/features/session/sessionApi', () => api)
+
+import { useSessionLog } from '../../../src/features/session/useSessionLog'
+
+// Lundi 16 novembre 2026, 19h à Paris.
+const monday = new Date('2026-11-16T18:00:00Z')
+// Vendredi 20 novembre 2026, 19h à Paris.
+const friday = new Date('2026-11-20T18:00:00Z')
+
+const base = { unit: 'reps', tracksLoad: true, note: null }
+const programDay = {
+  id: 'd1',
+  name: 'Bas du corps A',
+  weekday: 1,
+  exercises: [
+    { ...base, exerciseId: 'presse', name: 'Presse à cuisses', position: 1, targetSets: 4, targetReps: 10 },
+    { ...base, exerciseId: 'curl', name: 'Leg curl allongé', position: 2, targetSets: 3, targetReps: 12 },
+  ],
+}
+
+beforeEach(() => {
+  Object.values(api).forEach((fn) => fn.mockReset())
+  api.fetchProgramDay.mockResolvedValue(programDay)
+  api.fetchSetsOfDay.mockResolvedValue([])
+  api.fetchLoadHistory.mockResolvedValue({})
+  api.saveSet.mockResolvedValue(undefined)
+})
+
+async function ready(date = monday) {
+  const view = renderHook(() => useSessionLog(date))
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  return view
+}
+
+test('charge le jour de programme correspondant au jour de la semaine à Paris', async () => {
+  const { result } = await ready()
+
+  expect(api.fetchProgramDay).toHaveBeenCalledWith(1)
+  expect(api.fetchSetsOfDay).toHaveBeenCalledWith('2026-11-16')
+  expect(result.current.day?.name).toBe('Bas du corps A')
+})
+
+test('un jour sans programme donne day = null', async () => {
+  api.fetchProgramDay.mockResolvedValue(null)
+
+  const { result } = await ready(friday)
+
+  expect(api.fetchProgramDay).toHaveBeenCalledWith(5)
+  expect(result.current.day).toBeNull()
+})
+
+test('expose la dernière charge et la charge proposée à partir de l historique', async () => {
+  api.fetchLoadHistory.mockResolvedValue({
+    presse: [
+      { load: 40, allRepsCompleted: true },
+      { load: 40, allRepsCompleted: true },
+      { load: 40, allRepsCompleted: true },
+    ],
+    curl: [{ load: 25, allRepsCompleted: false }],
+  })
+
+  const { result } = await ready()
+
+  const [presse, curl] = result.current.day!.exercises
+  expect(presse).toMatchObject({ lastLoad: 40, suggestedLoad: 42.5 })
+  expect(curl).toMatchObject({ lastLoad: 25, suggestedLoad: null })
+})
+
+test('reprend les séries déjà enregistrées ce jour-là', async () => {
+  api.fetchSetsOfDay.mockResolvedValue([
+    { exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10 },
+  ])
+
+  const { result } = await ready()
+
+  expect(result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10, sync: 'synced' },
+  ])
+})
+
+test('logSet ajoute la série à l état local avant la réponse réseau', async () => {
+  let finish = () => {}
+  api.saveSet.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+  const { result } = await ready()
+
+  let pending: Promise<void> = Promise.resolve()
+  act(() => {
+    pending = result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+
+  // Le réseau n'a pas encore répondu : la série est déjà là.
+  expect(result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10, sync: 'pending' },
+  ])
+  expect(api.saveSet).toHaveBeenCalledWith({
+    day: '2026-11-16',
+    programDayId: 'd1',
+    exerciseId: 'presse',
+    setNumber: 1,
+    loadKg: 40,
+    reps: 10,
+  })
+
+  await act(async () => {
+    finish()
+    await pending
+  })
+  expect(result.current.sets[0].sync).toBe('synced')
+})
+
+test('une erreur réseau laisse la série visible et signale l échec', async () => {
+  api.saveSet.mockRejectedValue(new Error('Failed to fetch'))
+  const { result } = await ready()
+
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+
+  expect(result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10, sync: 'failed' },
+  ])
+})
+
+test('numérote les séries par exercice', async () => {
+  const { result } = await ready()
+
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'curl', loadKg: 25, reps: 12 })
+  })
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 9 })
+  })
+
+  expect(result.current.sets.map((set) => [set.exerciseId, set.setNumber])).toEqual([
+    ['presse', 1],
+    ['curl', 1],
+    ['presse', 2],
+  ])
+})
+
+test('retryFailed renvoie les séries en échec et les marque synchronisées', async () => {
+  api.saveSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+
+  await act(async () => {
+    await result.current.retryFailed()
+  })
+
+  expect(api.saveSet).toHaveBeenCalledTimes(2)
+  expect(result.current.sets[0].sync).toBe('synced')
+})
+
+test('logSet refuse une charge ou des répétitions non positives sans rien écrire', async () => {
+  const { result } = await ready()
+
+  await act(async () => {
+    await expect(
+      result.current.logSet({ exerciseId: 'presse', loadKg: 0, reps: 10 }),
+    ).rejects.toThrow()
+    await expect(
+      result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 0 }),
+    ).rejects.toThrow()
+  })
+
+  expect(result.current.sets).toEqual([])
+  expect(api.saveSet).not.toHaveBeenCalled()
+})

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
 import { useSession } from './features/auth/useSession'
+import { SessionPage } from './features/session/SessionPage'
 import { supabase } from './lib/supabase'
 
 const TABS = [
@@ -21,12 +22,17 @@ export default function App() {
   return (
     <div className="app">
       <div className="app__content">
-        <main className="page">
-          <p className="muted">Écran « {TABS.find((t) => t.id === tab)?.label} » à venir.</p>
+        {tab === 'session' && <SessionPage date={new Date()} />}
+        {tab !== 'session' && (
+          <main className="page">
+            <p className="muted">Écran à venir.</p>
+          </main>
+        )}
+        <div className="page">
           <button type="button" className="button button--ghost" onClick={() => supabase.auth.signOut()}>
             Se déconnecter
           </button>
-        </main>
+        </div>
       </div>
       <nav className="tabbar" aria-label="Sections">
         {TABS.map((t) => (
