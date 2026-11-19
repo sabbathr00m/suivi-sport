@@ -29,6 +29,7 @@ const programDay = {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   Object.values(api).forEach((fn) => fn.mockReset())
   api.fetchProgramDay.mockResolvedValue(programDay)
   api.fetchSetsOfDay.mockResolvedValue([])
@@ -180,4 +181,70 @@ test('logSet refuse une charge ou des répétitions non positives sans rien écr
 
   expect(result.current.sets).toEqual([])
   expect(api.saveSet).not.toHaveBeenCalled()
+})
+
+test('une erreur de chargement est signalée et ne se confond pas avec un jour de repos', async () => {
+  api.fetchProgramDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+
+  const { result } = await ready()
+
+  expect(result.current.error).toBe(true)
+  expect(result.current.day).toBeNull()
+
+  act(() => result.current.reload())
+
+  await waitFor(() => expect(result.current.day?.name).toBe('Bas du corps A'))
+  expect(result.current.error).toBe(false)
+})
+
+test('un jour de repos n est pas une erreur', async () => {
+  api.fetchProgramDay.mockResolvedValue(null)
+
+  const { result } = await ready(friday)
+
+  expect(result.current.error).toBe(false)
+})
+
+test('une série non synchronisée survit au démontage de l écran', async () => {
+  api.saveSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const first = await ready()
+  await act(async () => {
+    await first.result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+  first.unmount()
+
+  // Retour sur l'onglet : la base ne connaît pas cette série, l'écran doit la garder.
+  const second = await ready()
+
+  expect(second.result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10, sync: 'failed' },
+  ])
+
+  await act(async () => {
+    await second.result.current.retryFailed()
+  })
+  second.unmount()
+  api.fetchSetsOfDay.mockResolvedValue([{ exerciseId: 'presse', setNumber: 1, loadKg: 40, reps: 10 }])
+
+  const third = await ready()
+
+  // Une fois synchronisée, elle n'est plus gardée en double.
+  expect(third.result.current.sets).toHaveLength(1)
+  expect(third.result.current.sets[0].sync).toBe('synced')
+})
+
+test('après un retour sur l écran, la série suivante ne réutilise pas un numéro en attente', async () => {
+  api.saveSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const first = await ready()
+  await act(async () => {
+    await first.result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+  })
+  first.unmount()
+  const second = await ready()
+
+  await act(async () => {
+    await second.result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 9 })
+  })
+
+  expect(second.result.current.sets.map((set) => set.setNumber)).toEqual([1, 2])
 })

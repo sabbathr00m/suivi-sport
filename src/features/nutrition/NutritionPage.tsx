@@ -12,6 +12,8 @@ export function NutritionPage({ date }: Props) {
   const day = parisDay(date)
 
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [target, setTarget] = useState(0)
   const [quickMeals, setQuickMeals] = useState<Meal[]>([])
   const [entries, setEntries] = useState<Meal[]>([])
@@ -23,6 +25,7 @@ export function NutritionPage({ date }: Props) {
   useEffect(() => {
     let active = true
     setLoading(true)
+    setLoadFailed(false)
     Promise.all([api.fetchProfile(), api.fetchDay(day)])
       .then(([profile, stored]) => {
         if (!active) return
@@ -32,7 +35,7 @@ export function NutritionPage({ date }: Props) {
         setDeviation(stored?.deviationDeclared ?? false)
       })
       .catch(() => {
-        if (active) setSaveFailed(true)
+        if (active) setLoadFailed(true)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -40,7 +43,7 @@ export function NutritionPage({ date }: Props) {
     return () => {
       active = false
     }
-  }, [day])
+  }, [day, attempt])
 
   const total = dailyProtein(entries)
   const met = isTargetMet(total, target)
@@ -76,6 +79,21 @@ export function NutritionPage({ date }: Props) {
   }
 
   if (loading) return <main className="page" aria-busy="true" />
+
+  // Sans la journée ni la cible réelles, toute saisie écraserait ce qui est en base.
+  if (loadFailed) {
+    return (
+      <main className="page">
+        <h1>Protéines</h1>
+        <p role="alert" className="notice notice--error">
+          Chargement impossible. Vérifiez le réseau, puis réessayez.
+        </p>
+        <button type="button" className="button" onClick={() => setAttempt((count) => count + 1)}>
+          Réessayer
+        </button>
+      </main>
+    )
+  }
 
   return (
     <main className="page">

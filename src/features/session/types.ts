@@ -41,6 +41,9 @@ export type SetInput = {
 
 export type SessionLog = {
   loading: boolean
+  /** Vrai si la lecture a échoué : à distinguer d'un jour sans séance (`day` nul). */
+  error: boolean
+  reload(): void
   day: ProgramDay | null
   sets: SessionSet[]
   logSet(input: SetInput): Promise<void>

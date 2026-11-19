@@ -7,9 +7,23 @@ import { useSessionLog } from './useSessionLog'
 type Props = { date: Date }
 
 export function SessionPage({ date }: Props) {
-  const { loading, day, sets, logSet, retryFailed } = useSessionLog(date)
+  const { loading, error, reload, day, sets, logSet, retryFailed } = useSessionLog(date)
 
   if (loading) return <main className="page" aria-busy="true" />
+
+  if (error) {
+    return (
+      <main className="page">
+        <h1>Séance</h1>
+        <p role="alert" className="notice notice--error">
+          Chargement impossible. Vérifiez le réseau, puis réessayez.
+        </p>
+        <button type="button" className="button" onClick={reload}>
+          Réessayer
+        </button>
+      </main>
+    )
+  }
 
   if (!day) {
     return (

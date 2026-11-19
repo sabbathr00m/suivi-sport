@@ -52,9 +52,10 @@ const monday: ProgramDay = {
 
 const mondayDate = new Date('2026-11-16T18:00:00Z')
 const logSet = vi.fn()
+const reload = vi.fn()
 
 function setHook(overrides: Partial<SessionLog>) {
-  hook.value = { loading: false, day: monday, sets: [], logSet, retryFailed: vi.fn(), ...overrides }
+  hook.value = { loading: false, error: false, reload, day: monday, sets: [], logSet, retryFailed: vi.fn(), ...overrides }
 }
 
 const card = (name: string) => screen.getByRole('region', { name })
@@ -180,4 +181,18 @@ test('liste les séries saisies et signale celles qui ne sont pas synchronisées
   expect(
     screen.getByRole('button', { name: 'Renvoyer les séries en attente' }),
   ).toBeInTheDocument()
+})
+
+test('une erreur de chargement propose de réessayer au lieu d annoncer un repos', async () => {
+  setHook({ day: null, error: true })
+  const user = userEvent.setup()
+
+  render(<SessionPage date={mondayDate} />)
+
+  expect(screen.queryByRole('heading', { name: 'Repos' })).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Chargement impossible')
+
+  await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+
+  expect(reload).toHaveBeenCalledTimes(1)
 })

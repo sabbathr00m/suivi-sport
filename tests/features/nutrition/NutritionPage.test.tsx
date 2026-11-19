@@ -174,3 +174,20 @@ test('ajoute un repas récurrent au profil', async () => {
   )
   expect(screen.getByRole('button', { name: 'Shaker, 25 g' })).toBeInTheDocument()
 })
+
+test('un chargement raté bloque toute saisie au lieu d écraser la journée', async () => {
+  api.fetchDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const user = userEvent.setup()
+
+  render(<NutritionPage date={date} />)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Chargement impossible')
+  expect(screen.queryByRole('button', { name: 'Skyr, 20 g' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Cible atteinte')).not.toBeInTheDocument()
+  expect(api.saveDay).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+
+  expect(await screen.findByRole('button', { name: 'Skyr, 20 g' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

@@ -10,20 +10,56 @@ const LOAD_INCREMENT_KG = 2.5
 let nextKey = 0
 const newKey = () => `set-${++nextKey}`
 
+type UnsyncedSet = Pick<SessionSet, 'exerciseId' | 'setNumber' | 'loadKg' | 'reps'>
+
+// Les séries pas encore écrites en base sont gardées sur l'appareil : elles survivent
+// à un changement d'onglet ou à un rechargement, tant qu'elles ne sont pas synchronisées.
+const storageKey = (day: string) => `suivi-sport:series-non-synchronisees:${day}`
+
+function readUnsynced(day: string): UnsyncedSet[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey(day)) ?? '[]')
+    return Array.isArray(parsed) ? (parsed as UnsyncedSet[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeUnsynced(day: string, sets: SessionSet[]) {
+  const unsynced = sets
+    .filter((set) => set.sync !== 'synced')
+    .map(({ exerciseId, setNumber, loadKg, reps }) => ({ exerciseId, setNumber, loadKg, reps }))
+  try {
+    if (unsynced.length === 0) localStorage.removeItem(storageKey(day))
+    else localStorage.setItem(storageKey(day), JSON.stringify(unsynced))
+  } catch {
+    // Stockage indisponible (navigation privée, quota) : on garde au moins l'état en mémoire.
+  }
+}
+
+const sameSlot = (a: UnsyncedSet, b: UnsyncedSet) =>
+  a.exerciseId === b.exerciseId && a.setNumber === b.setNumber
+
 export function useSessionLog(date: Date): SessionLog {
   const day = parisDay(date)
   const weekday = parisWeekday(date)
 
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [programDay, setProgramDay] = useState<ProgramDay | null>(null)
   const [sets, setSets] = useState<SessionSet[]>([])
   // Miroir synchrone de `sets` : deux saisies rapprochées doivent voir le même état.
   const setsRef = useRef<SessionSet[]>([])
 
-  const update = useCallback((next: SessionSet[]) => {
-    setsRef.current = next
-    setSets(next)
-  }, [])
+  const update = useCallback(
+    (next: SessionSet[]) => {
+      setsRef.current = next
+      setSets(next)
+      writeUnsynced(day, next)
+    },
+    [day],
+  )
 
   const mark = useCallback(
     (key: string, sync: SyncState) =>
@@ -34,6 +70,7 @@ export function useSessionLog(date: Date): SessionLog {
   useEffect(() => {
     let active = true
     setLoading(true)
+    setError(false)
 
     async function load() {
       const base = await api.fetchProgramDay(weekday)
@@ -60,13 +97,21 @@ export function useSessionLog(date: Date): SessionLog {
           }),
         },
       )
-      update(stored.map((set) => ({ ...set, key: newKey(), sync: 'synced' as const })))
+
+      // Séries restées sur l'appareil et inconnues de la base : à renvoyer.
+      const leftover = readUnsynced(day).filter(
+        (local) => !stored.some((remote) => sameSlot(local, remote)),
+      )
+      update([
+        ...stored.map((set) => ({ ...set, key: newKey(), sync: 'synced' as const })),
+        ...leftover.map((set) => ({ ...set, key: newKey(), sync: 'failed' as const })),
+      ])
     }
 
     load()
       .catch(() => {
-        // Lecture impossible : on laisse l'écran dans son état de repos plutôt que de planter.
-        if (active) setProgramDay(null)
+        // Une lecture ratée n'est pas un jour de repos : on le dit, et on propose de réessayer.
+        if (active) setError(true)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -75,7 +120,9 @@ export function useSessionLog(date: Date): SessionLog {
     return () => {
       active = false
     }
-  }, [day, weekday, update])
+  }, [day, weekday, attempt, update])
+
+  const reload = useCallback(() => setAttempt((count) => count + 1), [])
 
   const send = useCallback(
     async (set: SessionSet) => {
@@ -123,5 +170,5 @@ export function useSessionLog(date: Date): SessionLog {
     }
   }, [mark, send])
 
-  return { loading, day: programDay, sets, logSet, retryFailed }
+  return { loading, error, reload, day: programDay, sets, logSet, retryFailed }
 }

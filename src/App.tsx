@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
 import { useSession } from './features/auth/useSession'
 import { MeasurementsPage } from './features/measurements/MeasurementsPage'
 import { NutritionPage } from './features/nutrition/NutritionPage'
 import { SessionPage } from './features/session/SessionPage'
+import { parisDay } from './lib/domain/week'
 import { supabase } from './lib/supabase'
 
 const TABS = [
@@ -17,8 +18,23 @@ type TabId = (typeof TABS)[number]['id']
 export default function App() {
   const { session, loading } = useSession()
   const [tab, setTab] = useState<TabId>('session')
-  // Figée à l'ouverture : l'app se rouvre chaque jour, la date ne bouge pas en cours d'usage.
-  const [today] = useState(() => new Date())
+  const [today, setToday] = useState(() => new Date())
+
+  // Une app posée sur l'écran d'accueil est reprise sans rechargement : au retour,
+  // si le jour a changé à Paris, on bascule sur la nouvelle date.
+  useEffect(() => {
+    function refresh() {
+      if (document.visibilityState !== 'visible') return
+      const now = new Date()
+      setToday((previous) => (parisDay(previous) === parisDay(now) ? previous : now))
+    }
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
 
   if (loading) return <main className="page page--centered" aria-busy="true" />
   if (!session) return <LoginPage />
