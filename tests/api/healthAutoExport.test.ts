@@ -123,3 +123,14 @@ test('un corps sans data n est pas un envoi Health Auto Export', () => {
   expect(fromHealthAutoExport(null)).toBeNull()
   expect(fromHealthAutoExport({ data: 3 })).toBeNull()
 })
+
+test('une durée d entraînement fractionnaire est arrondie à la seconde', () => {
+  const payload = {
+    data: {
+      workouts: [
+        { id: 'Z9', name: 'Outdoor Walk', start: '2026-11-28 17:05:00 +0100', end: '2026-11-28 17:52:00 +0100', duration: 2820.47 },
+      ],
+    },
+  }
+  expect(fromHealthAutoExport(payload)!.workouts[0].durationS).toBe(2820)
+})

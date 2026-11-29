@@ -114,7 +114,8 @@ function readWorkout(entry: unknown): WorkoutRow | null {
   if (!isObject(entry)) return null
   const start = dateOf(entry.start)
   const end = dateOf(entry.end)
-  const durationS = quantity(entry.duration)
+  const duration = quantity(entry.duration)
+  const durationS = duration === null ? null : Math.round(duration)
   if (typeof entry.id !== 'string' || entry.id === '') return null
   if (typeof entry.name !== 'string' || !start || !end || durationS === null) return null
 
