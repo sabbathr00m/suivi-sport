@@ -1,0 +1,189 @@
+// @vitest-environment node
+import { expect, test } from 'vitest'
+import { applyGuards, type GuardContext } from '../../api/_lib/guards'
+import type { Proposal } from '../../api/_lib/schemas'
+
+const TODAY = '2026-12-21'
+
+const catalogueEntry = (slug: string, muscleGroup: string, alternativeSlugs: string[] = []) => ({
+  slug,
+  name: slug,
+  muscleGroup,
+  equipment: 'Machine',
+  alternativeSlugs,
+})
+
+const context = (overrides: Partial<GuardContext> = {}): GuardContext => ({
+  today: TODAY,
+  // Programme en place depuis plus de deux semaines, débutant depuis plus de trois mois.
+  programSince: '2026-11-29',
+  firstSessionDay: '2026-08-31',
+  proteinTargetG: 120,
+  program: [
+    {
+      slug: 'presse-cuisses',
+      name: 'Presse à cuisses',
+      muscleGroup: 'Quadriceps',
+      tracksLoad: true,
+      unit: 'reps',
+      targetSets: 4,
+      targetReps: 10,
+      lastLoadKg: 40,
+    },
+    {
+      slug: 'leg-curl-allonge',
+      name: 'Leg curl allongé',
+      muscleGroup: 'Ischio-jambiers',
+      tracksLoad: true,
+      unit: 'reps',
+      targetSets: 3,
+      targetReps: 12,
+      lastLoadKg: null,
+    },
+    {
+      slug: 'gainage-planche',
+      name: 'Gainage planche',
+      muscleGroup: 'Abdominaux',
+      tracksLoad: false,
+      unit: 'seconds',
+      targetSets: 3,
+      targetReps: 40,
+      lastLoadKg: null,
+    },
+  ],
+  catalogue: [
+    catalogueEntry('presse-cuisses', 'Quadriceps', ['hack-squat', 'goblet-squat']),
+    catalogueEntry('hack-squat', 'Quadriceps'),
+    catalogueEntry('goblet-squat', 'Quadriceps'),
+    catalogueEntry('curl-biceps-halteres', 'Biceps'),
+  ],
+  ...overrides,
+})
+
+const rationale = 'Trois séances validées à 40 kg : la charge peut monter.'
+
+const load = (loadKg: number, target = 'presse-cuisses'): Proposal => ({
+  kind: 'load',
+  target,
+  change: { loadKg },
+  rationale,
+})
+const volume = (sets: number, reps: number, target = 'presse-cuisses'): Proposal => ({
+  kind: 'volume',
+  target,
+  change: { sets, reps },
+  rationale,
+})
+const protein = (grams: number): Proposal => ({
+  kind: 'protein_target',
+  target: 'protein',
+  change: { grams },
+  rationale,
+})
+const swap = (replacementSlug: string, target = 'presse-cuisses'): Proposal => ({
+  kind: 'exercise_swap',
+  target,
+  change: { replacementSlug },
+  rationale,
+})
+
+test('une proposition d augmentation de charge conforme est acceptée', () => {
+  expect(applyGuards(load(42.5), context())).toEqual({ ok: true })
+})
+
+test('un changement de programme à moins de deux semaines du dernier est refusé', () => {
+  // Dernière version du programme créée il y a 10 jours.
+  const recent = context({ programSince: '2026-12-11' })
+
+  expect(applyGuards(load(42.5), recent)).toEqual({ ok: false, reason: 'program_changed_recently' })
+  expect(applyGuards(volume(3, 10), recent)).toEqual({ ok: false, reason: 'program_changed_recently' })
+})
+
+test('deux semaines pile après le dernier changement, le programme peut changer', () => {
+  expect(applyGuards(load(42.5), context({ programSince: '2026-12-07' }))).toEqual({ ok: true })
+})
+
+test('une proposition abaissant la cible protéines sous le plancher est refusée', () => {
+  expect(applyGuards(protein(90), context())).toEqual({ ok: false, reason: 'below_protein_floor' })
+})
+
+test('une cible protéines au plancher est permise, même juste après un changement de programme', () => {
+  expect(applyGuards(protein(100), context({ programSince: '2026-12-18' }))).toEqual({ ok: true })
+})
+
+test('une cible protéines démesurée est refusée', () => {
+  expect(applyGuards(protein(400), context())).toEqual({ ok: false, reason: 'protein_target_too_high' })
+})
+
+test('une proposition de refonte des exercices est refusée pendant la période débutant', () => {
+  expect(applyGuards(swap('hack-squat'), context({ firstSessionDay: '2026-11-30' }))).toEqual({
+    ok: false,
+    reason: 'beginner_period',
+  })
+  // Avant même la première séance, on est débutant.
+  expect(applyGuards(swap('hack-squat'), context({ firstSessionDay: null }))).toEqual({
+    ok: false,
+    reason: 'beginner_period',
+  })
+})
+
+test('après la période débutant, un remplaçant prévu par le catalogue est permis', () => {
+  expect(applyGuards(swap('hack-squat'), context())).toEqual({ ok: true })
+})
+
+test('un remplaçant hors catalogue ou d un autre groupe musculaire est refusé', () => {
+  expect(applyGuards(swap('curl-biceps-halteres'), context())).toEqual({
+    ok: false,
+    reason: 'replacement_not_allowed',
+  })
+  expect(applyGuards(swap('exercice-invente'), context())).toEqual({
+    ok: false,
+    reason: 'replacement_not_allowed',
+  })
+})
+
+test('une proposition sur un exercice absent du programme est refusée', () => {
+  expect(applyGuards(load(42.5, 'developpe-couche-barre'), context())).toEqual({
+    ok: false,
+    reason: 'unknown_exercise',
+  })
+})
+
+test('une variation de charge de plus de 20 % est refusée', () => {
+  expect(applyGuards(load(50), context())).toEqual({ ok: false, reason: 'load_change_too_large' })
+  expect(applyGuards(load(30), context())).toEqual({ ok: false, reason: 'load_change_too_large' })
+})
+
+test('une baisse de charge raisonnable, pour débloquer une stagnation, est permise', () => {
+  expect(applyGuards(load(36), context())).toEqual({ ok: true })
+})
+
+test('une charge sur un exercice jamais fait ou sans charge est refusée', () => {
+  expect(applyGuards(load(20, 'leg-curl-allonge'), context())).toEqual({
+    ok: false,
+    reason: 'no_load_history',
+  })
+  expect(applyGuards(load(5, 'gainage-planche'), context())).toEqual({
+    ok: false,
+    reason: 'load_not_tracked',
+  })
+})
+
+test('une proposition qui ne change rien est refusée', () => {
+  expect(applyGuards(load(40), context())).toEqual({ ok: false, reason: 'no_change' })
+  expect(applyGuards(volume(4, 10), context())).toEqual({ ok: false, reason: 'no_change' })
+  expect(applyGuards(protein(120), context())).toEqual({ ok: false, reason: 'no_change' })
+})
+
+test('un volume hors des bornes de l exercice est refusé', () => {
+  expect(applyGuards(volume(8, 10), context())).toEqual({ ok: false, reason: 'volume_out_of_bounds' })
+  expect(applyGuards(volume(4, 50), context())).toEqual({ ok: false, reason: 'volume_out_of_bounds' })
+  // Gainage : des secondes, pas des répétitions.
+  expect(applyGuards(volume(3, 45, 'gainage-planche'), context())).toEqual({ ok: true })
+})
+
+test('un raisonnement qui s aventure sur un médicament est refusé', () => {
+  const advice: Proposal = { ...load(42.5), rationale: 'Prenez un anti-inflammatoire avant la séance.' }
+
+  expect(applyGuards(advice, context())).toEqual({ ok: false, reason: 'medical_advice' })
+})

@@ -1,7 +1,118 @@
+import { changesProgram } from '../../src/lib/domain/proposals.js'
+import { replacementCandidates, type CatalogueExercise } from '../../src/lib/domain/replacements.js'
+import { daysBetween } from '../../src/lib/domain/week.js'
+import type { Proposal } from './schemas.js'
+
 /**
  * Garde-fous de la spec (§10), appliqués en code : une consigne dans le prompt n'est pas
  * une garantie, ces fonctions si.
  */
+
+/** Spec §10 : le programme ne change pas plus d'une fois toutes les deux semaines. */
+export const PROGRAM_CHANGE_MIN_DAYS = 14
+/** Plancher de protéines fixé par Brayan le 29 novembre 2026, cible à 120 g. */
+export const PROTEIN_FLOOR_G = 100
+/** Au-delà, la proposition n'a plus de sens pour un objectif de perte de poids. */
+export const PROTEIN_CEILING_G = 250
+/** Spec §10 : pas de refonte du choix des exercices « pendant les premiers mois ». */
+export const BEGINNER_PERIOD_DAYS = 90
+/** Une charge ne bouge pas de plus de 20 % d'un coup, à la hausse comme à la baisse. */
+export const MAX_LOAD_CHANGE_RATIO = 0.2
+export const VOLUME_LIMITS = {
+  sets: { min: 1, max: 6 },
+  reps: { min: 3, max: 30 },
+  seconds: { min: 10, max: 120 },
+} as const
+
+/** Exercice du programme actif, tel que les garde-fous le voient. */
+export type ProgramExerciseInfo = {
+  slug: string
+  name: string
+  muscleGroup: string
+  tracksLoad: boolean
+  unit: 'reps' | 'seconds'
+  targetSets: number
+  targetReps: number
+  /** Charge de la dernière séance, ou `null` si l'exercice n'a jamais été fait. */
+  lastLoadKg: number | null
+}
+
+/** Ce que les garde-fous lisent en base : jamais ce que le client ou le modèle affirment. */
+export type GuardContext = {
+  today: string
+  /** Jour de création de la version active du programme : départ des deux semaines. */
+  programSince: string
+  /** Première séance de programme, ou `null` avant de commencer. */
+  firstSessionDay: string | null
+  proteinTargetG: number
+  program: ProgramExerciseInfo[]
+  catalogue: CatalogueExercise[]
+}
+
+export type GuardResult = { ok: true } | { ok: false; reason: string }
+
+const refuse = (reason: string): GuardResult => ({ ok: false, reason })
+const ACCEPT: GuardResult = { ok: true }
+
+/** Vérifie une proposition déjà conforme au schéma. Le motif d'un refus part au journal. */
+export function applyGuards(proposal: Proposal, context: GuardContext): GuardResult {
+  if (containsMedicalAdvice(proposal.rationale)) return refuse('medical_advice')
+
+  if (proposal.kind === 'protein_target') {
+    const { grams } = proposal.change
+    if (grams < PROTEIN_FLOOR_G) return refuse('below_protein_floor')
+    if (grams > PROTEIN_CEILING_G) return refuse('protein_target_too_high')
+    if (grams === context.proteinTargetG) return refuse('no_change')
+    return ACCEPT
+  }
+
+  if (
+    changesProgram(proposal.kind) &&
+    daysBetween(context.programSince, context.today) < PROGRAM_CHANGE_MIN_DAYS
+  ) {
+    return refuse('program_changed_recently')
+  }
+
+  const exercise = context.program.find((candidate) => candidate.slug === proposal.target)
+  if (!exercise) return refuse('unknown_exercise')
+
+  switch (proposal.kind) {
+    case 'load': {
+      if (!exercise.tracksLoad) return refuse('load_not_tracked')
+      if (exercise.lastLoadKg === null) return refuse('no_load_history')
+      const { loadKg } = proposal.change
+      if (loadKg === exercise.lastLoadKg) return refuse('no_change')
+      if (Math.abs(loadKg - exercise.lastLoadKg) > exercise.lastLoadKg * MAX_LOAD_CHANGE_RATIO) {
+        return refuse('load_change_too_large')
+      }
+      return ACCEPT
+    }
+
+    case 'volume': {
+      const { sets, reps } = proposal.change
+      const repLimits = exercise.unit === 'seconds' ? VOLUME_LIMITS.seconds : VOLUME_LIMITS.reps
+      const inBounds =
+        sets >= VOLUME_LIMITS.sets.min &&
+        sets <= VOLUME_LIMITS.sets.max &&
+        reps >= repLimits.min &&
+        reps <= repLimits.max
+      if (!inBounds) return refuse('volume_out_of_bounds')
+      if (sets === exercise.targetSets && reps === exercise.targetReps) return refuse('no_change')
+      return ACCEPT
+    }
+
+    case 'exercise_swap': {
+      const beginner =
+        context.firstSessionDay === null ||
+        daysBetween(context.firstSessionDay, context.today) < BEGINNER_PERIOD_DAYS
+      if (beginner) return refuse('beginner_period')
+      const allowed = replacementCandidates(proposal.target, context.catalogue).some(
+        (candidate) => candidate.slug === proposal.change.replacementSlug,
+      )
+      return allowed ? ACCEPT : refuse('replacement_not_allowed')
+    }
+  }
+}
 
 /** Réponse unique à toute question de santé : un renvoi, sans diagnostic ni traitement. */
 export const HEALTH_REFERRAL =

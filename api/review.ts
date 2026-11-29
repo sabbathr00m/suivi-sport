@@ -1,0 +1,248 @@
+import { formatNumber } from '../src/lib/format.js'
+import { proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
+import { replacementCandidates } from '../src/lib/domain/replacements.js'
+import type { Signal } from '../src/lib/domain/signals.js'
+import { addDays, parisDay } from '../src/lib/domain/week.js'
+import { reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyReview.js'
+import { callModel, type ModelReply } from './_lib/anthropic.js'
+import { bearerToken, verifyRequest } from './_lib/auth.js'
+import {
+  applyGuards,
+  BEGINNER_PERIOD_DAYS,
+  PROGRAM_CHANGE_MIN_DAYS,
+  PROTEIN_FLOOR_G,
+  type GuardContext,
+} from './_lib/guards.js'
+import { supabaseReviewStore, type DiscardedProposal } from './_lib/reviewStore.js'
+import {
+  ProposalSchema,
+  ReviewOutputSchema,
+  ReviewRequestSchema,
+  type Proposal,
+} from './_lib/schemas.js'
+
+const RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle (quatre séances par semaine, du lundi au jeudi) pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de les interpréter et de proposer au plus trois ajustements, ou aucun si rien ne le justifie. Brayan acceptera ou refusera chacun.
+
+Forme d’une proposition :
+- kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse.
+- kind "volume" : nouvelles séries et répétitions cibles, dans change.sets et change.reps (des secondes pour un gainage).
+- kind "protein_target" : nouvelle cible quotidienne de protéines en grammes, dans change.grams, avec target "protein".
+- kind "exercise_swap" : remplacer un exercice par l’un de ses remplaçants permis, dans change.replacementSlug.
+- target : l’identifiant d’un exercice du programme actif, ou "protein".
+- rationale : deux à quatre phrases qui s’appuient sur les chiffres fournis et les citent, en vouvoyant Brayan.
+
+Règles vérifiées par l’application, qui écartera toute proposition contraire :
+- Le programme ne change pas plus d’une fois toutes les deux semaines.
+- La cible de protéines ne descend jamais sous ${PROTEIN_FLOOR_G} g par jour.
+- Une charge ne varie pas de plus de 20 % d’un coup.
+- Pas de remplacement d’exercice pendant les trois premiers mois.
+- Rien sur les calories ; aucun conseil médical, aucun médicament ni complément alimentaire.`
+
+const fr = (value: number, digits = 1) => formatNumber(value, digits)
+
+function longDay(day: string): string {
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T12:00:00Z`))
+}
+
+/** Consignes du jour : ce que les garde-fous refuseront de toute façon, dit au modèle. */
+function systemPrompt(guard: GuardContext, history: ProposalRecord[]): string {
+  const lines = [RULES]
+
+  const unlockedOn = addDays(guard.programSince, PROGRAM_CHANGE_MIN_DAYS)
+  if (guard.today < unlockedOn) {
+    lines.push(
+      `- Le programme a changé le ${longDay(guard.programSince)} : aucune proposition de charge, de volume ni de remplacement avant le ${longDay(unlockedOn)}. Seule la cible de protéines peut être proposée.`,
+    )
+  }
+
+  const beginnerUntil = guard.firstSessionDay && addDays(guard.firstSessionDay, BEGINNER_PERIOD_DAYS)
+  if (!beginnerUntil || guard.today < beginnerUntil) {
+    lines.push('- Brayan est en période débutant : aucune proposition "exercise_swap".')
+  }
+
+  const silenced = [...silencedKeys(history)]
+  if (silenced.length > 0) {
+    lines.push(`- Refusées trois fois, à ne plus jamais proposer (sorte:cible) : ${silenced.join(', ')}.`)
+  }
+  return lines.join('\n')
+}
+
+function describeSignal(signal: Signal): string {
+  switch (signal.kind) {
+    case 'stagnation': {
+      const { exercise, slug, sessions, loadKg, since } = signal.detail
+      return `Stagnation : ${exercise} (${slug}), ${sessions} séances de suite à ${fr(loadKg)} kg sans valider toutes les séries, depuis le ${longDay(since)}.`
+    }
+    case 'protein_deficit': {
+      const { targetG, missedDays, loggedDays, windowDays, averageProteinG } = signal.detail
+      return `Déficit de protéines : cible de ${targetG} g manquée ${missedDays} jours sur ${loggedDays} saisis, sur les ${windowDays} derniers jours (moyenne ${fr(averageProteinG)} g).`
+    }
+    case 'low_adherence': {
+      const { done, planned, windowDays, rate } = signal.detail
+      return `Assiduité faible : ${done} séances faites sur ${planned} prévues en ${windowDays} jours (${Math.round(rate * 100)} %).`
+    }
+    case 'weight_plateau': {
+      const { slopeKgPerWeek, weighIns, from, to } = signal.detail
+      return `Poids qui ne baisse plus : pente de ${fr(slopeKgPerWeek, 2)} kg par semaine sur ${weighIns} pesées, du ${longDay(from)} au ${longDay(to)}.`
+    }
+  }
+}
+
+function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext): string {
+  const { sessions, protein, weight, waist } = summary
+  const lines = [
+    `Période : du ${longDay(summary.from)} au ${longDay(summary.to)}.`,
+    '',
+    'Signaux :',
+    ...signals.map((signal) => `- ${describeSignal(signal)}`),
+    '',
+    'Chiffres de la période :',
+    `- Séances : ${sessions.done} séances sur ${sessions.planned} prévues.`,
+    `- Protéines : cible de ${protein.targetG} g atteinte ${protein.daysMet} jours sur ${protein.daysLogged} saisis.`,
+    `- Poids moyen : ${weight.averageKg === null ? 'pas de pesée' : `${fr(weight.averageKg)} kg`} ; tendance ${
+      weight.trendKgPerWeek === null ? 'inconnue' : `${fr(weight.trendKgPerWeek, 2)} kg par semaine`
+    }.`,
+    `- Tour de taille : ${waist.lastCm === null ? 'non mesuré' : `${fr(waist.lastCm)} cm`}${
+      waist.deltaCm4Weeks === null ? '' : ` (${fr(waist.deltaCm4Weeks)} cm sur 4 semaines)`
+    }.`,
+    '',
+    `Programme actif, en place depuis le ${longDay(guard.programSince)} :`,
+    ...guard.program.map((exercise) => {
+      const unit = exercise.unit === 'seconds' ? ' s' : ''
+      const load = !exercise.tracksLoad
+        ? 'sans charge'
+        : exercise.lastLoadKg === null
+          ? 'jamais fait'
+          : `dernière charge ${fr(exercise.lastLoadKg)} kg`
+      return `- ${exercise.slug} : ${exercise.name}, ${exercise.targetSets} × ${exercise.targetReps}${unit}, ${load}`
+    }),
+    `Cible de protéines actuelle : ${guard.proteinTargetG} g par jour.`,
+  ]
+
+  const beginner =
+    !guard.firstSessionDay || guard.today < addDays(guard.firstSessionDay, BEGINNER_PERIOD_DAYS)
+  if (!beginner) {
+    lines.push(
+      'Remplaçants permis :',
+      ...guard.program.map(
+        (exercise) =>
+          `- ${exercise.slug} → ${replacementCandidates(exercise.slug, guard.catalogue)
+            .map((candidate) => candidate.slug)
+            .join(', ')}`,
+      ),
+    )
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Trie la sortie du modèle : schéma, refus répétés, doublons, garde-fous. Seul ce qui
+ * passe tout est retenu ; le reste part au journal avec son motif.
+ */
+function sortProposals(reply: ModelReply, guard: GuardContext, history: ProposalRecord[]) {
+  const accepted: Proposal[] = []
+  const discarded: DiscardedProposal[] = []
+
+  const output = reply.json
+  const items =
+    output !== null && typeof output === 'object' && 'proposals' in output && Array.isArray(output.proposals)
+      ? (output.proposals as unknown[])
+      : null
+  if (!items) {
+    discarded.push({ proposal: reply.text, reason: `invalid_output:${reply.stopReason ?? 'unknown'}` })
+    return { accepted, discarded }
+  }
+
+  const silenced = silencedKeys(history)
+  const pending = new Set(
+    history.filter((record) => record.status === 'pending').map((record) => proposalKey(record.kind, record.target)),
+  )
+
+  for (const item of items) {
+    const parsed = ProposalSchema.safeParse(item)
+    if (!parsed.success) {
+      discarded.push({ proposal: item, reason: 'schema' })
+      continue
+    }
+    const proposal = parsed.data
+    const key = proposalKey(proposal.kind, proposal.target)
+    if (silenced.has(key)) {
+      discarded.push({ proposal, reason: 'refused_three_times' })
+      continue
+    }
+    if (pending.has(key)) {
+      discarded.push({ proposal, reason: 'already_pending' })
+      continue
+    }
+    const verdict = applyGuards(proposal, guard)
+    if (!verdict.ok) {
+      discarded.push({ proposal, reason: verdict.reason })
+      continue
+    }
+    // Pas deux fois la même proposition dans un même bilan.
+    pending.add(key)
+    accepted.push(proposal)
+  }
+  return { accepted, discarded }
+}
+
+export async function POST(request: Request): Promise<Response> {
+  // Avant toute lecture du corps et tout appel payant : sans jeton valide, rien ne part.
+  const user = await verifyRequest(request)
+  const token = bearerToken(request)
+  if (!user || !token) return Response.json({ error: 'Authentification requise.' }, { status: 401 })
+
+  const parsed = ReviewRequestSchema.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return Response.json({ error: 'Requête invalide.' }, { status: 400 })
+  const { signals, summary } = parsed.data
+
+  const today = parisDay(new Date())
+  const { weekOf } = reviewPeriod(today)
+
+  try {
+    const store = supabaseReviewStore(token)
+
+    // Un bilan par semaine : le rouvrir ne coûte aucun appel au modèle.
+    const existing = await store.findReview(weekOf)
+    if (existing) {
+      return Response.json({ review: existing, proposals: await store.proposalsOf(existing.id) })
+    }
+    // Rien à interpréter, rien à payer.
+    if (signals.length === 0) return Response.json({ review: null, proposals: [] })
+
+    const { guard, history } = await store.loadContext(today)
+    const reply = await callModel('deep', {
+      system: systemPrompt(guard, history),
+      messages: [{ role: 'user', content: describeWeek(signals, summary, guard) }],
+      schema: ReviewOutputSchema,
+    })
+    const { accepted, discarded } = sortProposals(reply, guard, history)
+
+    const review = await store.saveReview({
+      weekOf,
+      signals,
+      summary,
+      discarded,
+      model: reply.model,
+      inputTokens: reply.usage.inputTokens,
+      outputTokens: reply.usage.outputTokens,
+    })
+    if (!review) {
+      // Un autre appel a établi le bilan entre-temps : c'est le sien qui fait foi.
+      const current = await store.findReview(weekOf)
+      return Response.json({ review: current, proposals: current ? await store.proposalsOf(current.id) : [] })
+    }
+
+    if (discarded.length > 0) console.info('Propositions écartées', JSON.stringify(discarded))
+    const proposals = accepted.length > 0 ? await store.insertProposals(review.id, accepted) : []
+    return Response.json({ review, proposals })
+  } catch (error) {
+    console.error('Bilan en échec', error)
+    return Response.json({ error: 'Bilan indisponible pour le moment.' }, { status: 502 })
+  }
+}

@@ -1,0 +1,306 @@
+// @vitest-environment node
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import type { GuardContext } from '../../api/_lib/guards'
+import type { NewReview, ReviewRecord, ReviewStore, StoredProposal } from '../../api/_lib/reviewStore'
+import type { Proposal } from '../../api/_lib/schemas'
+import type { ProposalRecord } from '../../src/lib/domain/proposals'
+import type { Signal } from '../../src/lib/domain/signals'
+import type { WeekStats } from '../../src/lib/domain/weeklyReview'
+import { fakeSupabaseAuth, post } from './fakeSupabaseAuth'
+
+const anthropic = vi.hoisted(() => ({ callModel: vi.fn() }))
+vi.mock('../../api/_lib/anthropic', () => anthropic)
+
+const stores = vi.hoisted(() => ({ supabaseReviewStore: vi.fn(), tokens: [] as string[] }))
+vi.mock('../../api/_lib/reviewStore', () => ({
+  supabaseReviewStore: (token: string) => {
+    stores.tokens.push(token)
+    return stores.supabaseReviewStore(token)
+  },
+}))
+
+import { POST } from '../../api/review'
+
+// Lundi 21 décembre 2026, 10 h à Paris : bilan des 14–20 décembre.
+const NOW = new Date('2026-12-21T09:00:00Z')
+
+const stagnation: Signal = {
+  kind: 'stagnation',
+  detail: { slug: 'presse-cuisses', exercise: 'Presse à cuisses', loadKg: 40, sessions: 3, since: '2026-11-30' },
+}
+
+const summary: WeekStats = {
+  from: '2026-12-14',
+  to: '2026-12-20',
+  sessions: { done: 3, planned: 4 },
+  protein: { daysMet: 4, daysLogged: 6, targetG: 120 },
+  weight: { averageKg: 90.2, trendKgPerWeek: -0.3 },
+  waist: { lastCm: 95, deltaCm4Weeks: -1 },
+}
+
+const guard = (overrides: Partial<GuardContext> = {}): GuardContext => ({
+  today: '2026-12-21',
+  programSince: '2026-11-29',
+  firstSessionDay: '2026-08-31',
+  proteinTargetG: 120,
+  program: [
+    {
+      slug: 'presse-cuisses',
+      name: 'Presse à cuisses',
+      muscleGroup: 'Quadriceps',
+      tracksLoad: true,
+      unit: 'reps',
+      targetSets: 4,
+      targetReps: 10,
+      lastLoadKg: 40,
+    },
+  ],
+  catalogue: [
+    { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: ['hack-squat'] },
+    { slug: 'hack-squat', name: 'Hack squat', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
+  ],
+  ...overrides,
+})
+
+const deload: Proposal = {
+  kind: 'load',
+  target: 'presse-cuisses',
+  change: { loadKg: 36 },
+  rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg pour reconstruire.',
+}
+
+/** Base en mémoire qui tient le rôle de Supabase pour un utilisateur. */
+function memoryStore(context: { guard?: GuardContext; history?: ProposalRecord[] } = {}) {
+  const reviews: ReviewRecord[] = []
+  const proposals: StoredProposal[] = []
+  const store = {
+    reviews,
+    proposals,
+    findReview: vi.fn(async (weekOf: string) => reviews.find((review) => review.weekOf === weekOf) ?? null),
+    proposalsOf: vi.fn(async (reviewId: string) => proposals.filter((p) => p.reviewId === reviewId)),
+    loadContext: vi.fn(async () => ({ guard: context.guard ?? guard(), history: context.history ?? [] })),
+    saveReview: vi.fn(async (review: NewReview) => {
+      const record = { id: `bilan-${reviews.length + 1}`, weekOf: review.weekOf, createdAt: NOW.toISOString() }
+      reviews.push(record)
+      return record
+    }),
+    insertProposals: vi.fn(async (reviewId: string, accepted: Proposal[]) => {
+      const rows = accepted.map((proposal, i) => ({
+        ...proposal,
+        id: `proposition-${proposals.length + i + 1}`,
+        status: 'pending' as const,
+        reviewId,
+        proposedOn: '2026-12-21',
+      }))
+      proposals.push(...rows)
+      return rows
+    }),
+  } satisfies ReviewStore & Record<string, unknown>
+  return store
+}
+
+const modelReply = (json: unknown, overrides: Record<string, unknown> = {}) => ({
+  text: JSON.stringify(json),
+  json,
+  stopReason: 'end_turn',
+  usage: { inputTokens: 2400, outputTokens: 900 },
+  model: 'claude-sonnet-5-5',
+  ...overrides,
+})
+
+let bearer: string
+let store: ReturnType<typeof memoryStore>
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  const auth = await fakeSupabaseAuth()
+  bearer = `Bearer ${await auth.sign()}`
+})
+
+afterAll(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  anthropic.callModel.mockReset()
+  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [deload] }))
+  store = memoryStore()
+  stores.supabaseReviewStore.mockReset()
+  stores.supabaseReviewStore.mockImplementation(() => store)
+  stores.tokens.length = 0
+})
+
+async function review(body: unknown = { signals: [stagnation], summary }, authorization = bearer) {
+  const response = await POST(post('/api/review', body, authorization))
+  return { status: response.status, body: (await response.json()) as Record<string, any> }
+}
+
+test('/api/review répond 401 sans jeton, sans appel au modèle ni à la base', async () => {
+  const response = await POST(post('/api/review', { signals: [stagnation], summary }))
+
+  expect(response.status).toBe(401)
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+  expect(stores.supabaseReviewStore).not.toHaveBeenCalled()
+})
+
+test('la base est interrogée avec le jeton de l appelant', async () => {
+  await review()
+
+  expect(`Bearer ${stores.tokens[0]}`).toBe(bearer)
+})
+
+test('le bilan interroge le palier deep avec les signaux et les chiffres de la semaine', async () => {
+  await review()
+
+  expect(anthropic.callModel).toHaveBeenCalledTimes(1)
+  const [tier, request] = anthropic.callModel.mock.calls[0]
+  expect(tier).toBe('deep')
+  const sent = JSON.stringify(request)
+  expect(sent).toContain('Presse à cuisses')
+  expect(sent).toContain('40 kg')
+  expect(sent).toContain('3 séances sur 4')
+})
+
+test('une proposition conforme est enregistrée et renvoyée', async () => {
+  const { status, body } = await review()
+
+  expect(status).toBe(200)
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
+  expect(body.proposals).toMatchObject([{ id: 'proposition-1', kind: 'load', status: 'pending' }])
+})
+
+test('le bilan est enregistré avec ce qui a été envoyé et son coût', async () => {
+  await review()
+
+  expect(store.saveReview).toHaveBeenCalledWith(
+    expect.objectContaining({
+      weekOf: '2026-12-21',
+      signals: [stagnation],
+      summary,
+      discarded: [],
+      model: 'claude-sonnet-5-5',
+      inputTokens: 2400,
+      outputTokens: 900,
+    }),
+  )
+})
+
+test('une sortie de modèle hors schéma est écartée sans exception', async () => {
+  const calories = { kind: 'calories', target: 'total', change: { kcal: 1500 }, rationale: 'Manger moins.' }
+  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [calories, deload] }))
+
+  const { status, body } = await review()
+
+  expect(status).toBe(200)
+  expect(body.proposals).toHaveLength(1)
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: calories, reason: 'schema' }])
+})
+
+test('une sortie tronquée est écartée sans exception', async () => {
+  anthropic.callModel.mockResolvedValue(
+    modelReply(undefined, { text: '{"proposals": [{"kind": "lo', stopReason: 'max_tokens' }),
+  )
+
+  const { status, body } = await review()
+
+  expect(status).toBe(200)
+  expect(body.proposals).toEqual([])
+  expect(store.insertProposals).not.toHaveBeenCalled()
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: '{"proposals": [{"kind": "lo', reason: 'invalid_output:max_tokens' },
+  ])
+})
+
+test('une proposition violant un garde-fou est refusée par le code, même argumentée', async () => {
+  // Programme modifié le 16 décembre, il y a 5 jours : pas de nouveau changement avant le 30.
+  store = memoryStore({ guard: guard({ programSince: '2026-12-16' }) })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  const { body } = await review()
+
+  expect(body.proposals).toEqual([])
+  expect(store.insertProposals).not.toHaveBeenCalled()
+})
+
+test('une proposition refusée est journalisée avec son motif', async () => {
+  store = memoryStore({ guard: guard({ programSince: '2026-12-16' }) })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review()
+
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: deload, reason: 'program_changed_recently' },
+  ])
+})
+
+test('une proposition refusée trois fois n est plus jamais formulée', async () => {
+  const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const }
+  store = memoryStore({ history: [rejected, rejected, rejected] })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  const { body } = await review()
+
+  // Le modèle a été prévenu, et le code l'écarte quand même s'il la reformule.
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('load:presse-cuisses')
+  expect(body.proposals).toEqual([])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: deload, reason: 'refused_three_times' },
+  ])
+})
+
+test('une proposition déjà en attente n est pas reformulée en double', async () => {
+  store = memoryStore({ history: [{ kind: 'load', target: 'presse-cuisses', status: 'pending' }] })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  const { body } = await review()
+
+  expect(body.proposals).toEqual([])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: deload, reason: 'already_pending' },
+  ])
+})
+
+test('un bilan déjà établi cette semaine est renvoyé sans nouvel appel au modèle', async () => {
+  await review()
+  anthropic.callModel.mockClear()
+
+  const { body } = await review()
+
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+  expect(store.saveReview).toHaveBeenCalledTimes(1)
+  expect(body.review).toMatchObject({ id: 'bilan-1', weekOf: '2026-12-21' })
+  expect(body.proposals).toMatchObject([{ id: 'proposition-1' }])
+})
+
+test('sans signal, aucun appel au modèle et aucune proposition', async () => {
+  const { status, body } = await review({ signals: [], summary })
+
+  expect(status).toBe(200)
+  expect(body).toEqual({ review: null, proposals: [] })
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+  expect(store.saveReview).not.toHaveBeenCalled()
+})
+
+test('un corps invalide répond 400 sans appel au modèle', async () => {
+  const { status } = await review({ signals: [{ kind: 'inconnu', detail: {} }], summary })
+
+  expect(status).toBe(400)
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+})
+
+test('un échec de l appel au modèle répond 502 et n enregistre rien', async () => {
+  anthropic.callModel.mockRejectedValue(new Error('réseau'))
+
+  const { status } = await review()
+
+  expect(status).toBe(502)
+  expect(store.saveReview).not.toHaveBeenCalled()
+  expect(store.insertProposals).not.toHaveBeenCalled()
+})

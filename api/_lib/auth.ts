@@ -47,9 +47,18 @@ function projectVerifier(): Verifier | null {
  * répondre 401 avant tout appel payant.
  */
 export async function verifyRequest(req: Request): Promise<AuthenticatedUser | null> {
-  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '')
-  if (!match) return null
+  const token = bearerToken(req)
+  if (!token) return null
 
   const verify = projectVerifier()
-  return verify ? verify(match[1]) : null
+  return verify ? verify(token) : null
+}
+
+/**
+ * Jeton porté par l'en-tête `Authorization`, sans vérification : à n'utiliser qu'après
+ * `verifyRequest`, pour interroger Supabase au nom de l'appelant (la RLS s'applique).
+ */
+export function bearerToken(req: Request): string | null {
+  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '')
+  return match ? match[1] : null
 }

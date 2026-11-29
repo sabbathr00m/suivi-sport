@@ -1,4 +1,4 @@
-// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed).
+// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan).
 // Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
 // à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
 
@@ -57,12 +57,29 @@ type ProposalRow = {
   id: string
   user_id: string
   proposed_on: string
+  /** Sorte : 'load' | 'volume' | 'protein_target' | 'exercise_swap'. */
   type: string
+  /** `{ target, change }` */
   content: Json
   reasoning: string
   status: ProposalStatus
   decided_at: string | null
   created_at: string
+  review_id: string | null
+}
+
+type WeeklyReviewRow = {
+  id: string
+  user_id: string
+  /** Lundi de la semaine où le bilan a été établi. */
+  week_of: string
+  created_at: string
+  signals: Json
+  summary: Json
+  discarded: Json
+  model: string | null
+  input_tokens: number | null
+  output_tokens: number | null
 }
 
 type ProgramVersionRow = {
@@ -172,7 +189,20 @@ export type Database = {
       >
       proposals: Table<
         ProposalRow,
-        'id' | 'user_id' | 'proposed_on' | 'status' | 'decided_at' | 'created_at'
+        'id' | 'user_id' | 'proposed_on' | 'status' | 'decided_at' | 'created_at' | 'review_id',
+        [Rel<'proposals_review_id_fkey', 'review_id', 'weekly_reviews'>]
+      >
+      weekly_reviews: Table<
+        WeeklyReviewRow,
+        | 'id'
+        | 'user_id'
+        | 'created_at'
+        | 'signals'
+        | 'summary'
+        | 'discarded'
+        | 'model'
+        | 'input_tokens'
+        | 'output_tokens'
       >
       program_versions: Table<
         ProgramVersionRow,
