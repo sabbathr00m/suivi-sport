@@ -5,7 +5,7 @@ import type { ReviewData } from '../../../src/lib/domain/weeklyReview'
 const api = vi.hoisted(() => ({
   fetchReviewData: vi.fn(),
   fetchProposals: vi.fn(),
-  hasReview: vi.fn(),
+  fetchReview: vi.fn(),
   requestReview: vi.fn(),
   acceptProposal: vi.fn(),
   refuseProposal: vi.fn(),
@@ -60,8 +60,8 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   api.fetchReviewData.mockResolvedValue({ data: stagnating, names })
   api.fetchProposals.mockResolvedValue({ pending: [], history: [] })
-  api.hasReview.mockResolvedValue(false)
-  api.requestReview.mockResolvedValue({ proposals: [deload] })
+  api.fetchReview.mockResolvedValue(null)
+  api.requestReview.mockResolvedValue({ proposals: [deload], commentary: ['Séances tenues, protéines à surveiller.'] })
   api.acceptProposal.mockResolvedValue(undefined)
   api.refuseProposal.mockResolvedValue(undefined)
 })
@@ -97,7 +97,7 @@ test('les chiffres de la période sont calculés à partir des données', async 
 test('avec des signaux et sans bilan cette semaine, le bilan est demandé une fois', async () => {
   const { result } = await ready()
 
-  expect(api.hasReview).toHaveBeenCalledWith('2026-12-21')
+  expect(api.fetchReview).toHaveBeenCalledWith('2026-12-21')
   expect(api.requestReview).toHaveBeenCalledTimes(1)
   expect(api.requestReview).toHaveBeenCalledWith({
     signals: expect.arrayContaining([expect.objectContaining({ kind: 'stagnation' })]),
@@ -107,7 +107,7 @@ test('avec des signaux et sans bilan cette semaine, le bilan est demandé une fo
 })
 
 test('un bilan déjà établi cette semaine n est pas redemandé', async () => {
-  api.hasReview.mockResolvedValue(true)
+  api.fetchReview.mockResolvedValue({ commentary: [] })
   api.fetchProposals.mockResolvedValue({ pending: [deload], history: [] })
 
   const { result } = await ready()
@@ -116,22 +116,90 @@ test('un bilan déjà établi cette semaine n est pas redemandé', async () => {
   expect(result.current.proposals).toEqual([deload])
 })
 
-test('sans signal, aucun bilan n est demandé', async () => {
-  const quiet: ReviewData = {
-    ...empty,
-    // Plus d'une semaine de données, toutes à la cible : rien à signaler.
-    nutrition: ['2026-12-10', '2026-12-18'].map((day) => ({
-      day,
-      proteinG: 130,
-      targetMet: true,
-      deviationDeclared: false,
-    })),
-  }
+const quiet: ReviewData = {
+  ...empty,
+  // Plus d'une semaine de données, toutes à la cible : rien à signaler.
+  nutrition: ['2026-12-10', '2026-12-18'].map((day) => ({
+    day,
+    proteinG: 130,
+    targetMet: true,
+    deviationDeclared: false,
+  })),
+}
+
+const withSync = (lastSyncAt: string | null): ReviewData => ({
+  ...stagnating,
+  health: { daily: [], nights: [], workouts: [], lastSyncAt },
+})
+
+test('sans signal mais avec des données, le bilan est demandé pour le commentaire', async () => {
   api.fetchReviewData.mockResolvedValue({ data: quiet, names })
 
   const { result } = await ready()
 
   expect(result.current.empty).toBe(false)
+  expect(result.current.signals).toEqual([])
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+})
+
+test('sans aucune donnée sur la période, aucun bilan n est demandé', async () => {
+  // Plus d'une semaine d'historique, mais rien dans la période du 14 au 20.
+  const olderOnly: ReviewData = {
+    ...empty,
+    programWeekdays: [],
+    nutrition: [{ day: '2026-12-01', proteinG: 130, targetMet: true, deviationDeclared: false }],
+  }
+  api.fetchReviewData.mockResolvedValue({ data: olderOnly, names })
+
+  const { result } = await ready()
+
+  expect(result.current.empty).toBe(false)
+  expect(api.requestReview).not.toHaveBeenCalled()
+})
+
+test('le bilan attend la synchronisation du jour', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-20T19:00:00Z'), names })
+
+  const { result } = await ready()
+
+  expect(result.current.sync).toBe('waiting')
+  expect(result.current.waitingForSync).toBe(true)
+  expect(api.requestReview).not.toHaveBeenCalled()
+})
+
+test('établir sans attendre lance la demande', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-20T19:00:00Z'), names })
+  const { result } = await ready()
+
+  act(() => result.current.establishNow())
+
+  await waitFor(() => expect(result.current.proposals).toEqual([deload]))
+  expect(result.current.waitingForSync).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+})
+
+test('après 48 h sans envoi, le bilan n attend plus', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-19T08:00:00Z'), names })
+
+  const { result } = await ready()
+
+  expect(result.current.sync).toBe('stale')
+  expect(result.current.waitingForSync).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+})
+
+test('le commentaire reçu est exposé', async () => {
+  const { result } = await ready()
+
+  expect(result.current.commentary).toEqual(['Séances tenues, protéines à surveiller.'])
+})
+
+test('un bilan déjà établi réaffiche son commentaire sans nouvelle demande', async () => {
+  api.fetchReview.mockResolvedValue({ commentary: ['Deux nuits sous 6 h cette semaine.'] })
+
+  const { result } = await ready()
+
+  expect(result.current.commentary).toEqual(['Deux nuits sous 6 h cette semaine.'])
   expect(api.requestReview).not.toHaveBeenCalled()
 })
 
@@ -156,7 +224,7 @@ test('refuser une proposition ne modifie pas le programme', async () => {
 })
 
 test('une proposition refusée trois fois n est plus proposée', async () => {
-  api.hasReview.mockResolvedValue(true)
+  api.fetchReview.mockResolvedValue({ commentary: [] })
   api.fetchProposals.mockResolvedValue({ pending: [deload], history: [rejected, rejected, rejected] })
 
   const { result } = await ready()
@@ -206,7 +274,7 @@ test('si le chargement repart en pleine analyse, l indicateur d analyse ne reste
   await waitFor(() => expect(result.current.generating).toBe(true))
 
   // Entre-temps, le serveur a établi le bilan : le nouveau chargement ne le redemande pas.
-  api.hasReview.mockResolvedValue(true)
+  api.fetchReview.mockResolvedValue({ commentary: [] })
   act(() => result.current.reload())
 
   await waitFor(() => expect(result.current.loading).toBe(false))
@@ -214,7 +282,7 @@ test('si le chargement repart en pleine analyse, l indicateur d analyse ne reste
 })
 
 test('une proposition restée sans réponse une semaine n est plus affichée', async () => {
-  api.hasReview.mockResolvedValue(true)
+  api.fetchReview.mockResolvedValue({ commentary: [] })
   api.fetchProposals.mockResolvedValue({ pending: [{ ...deload, proposedOn: '2026-12-14' }], history: [] })
 
   const { result } = await ready()

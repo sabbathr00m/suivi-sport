@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { ReviewState } from '../../../src/features/review/useWeeklyReview'
 import type { Signal } from '../../../src/lib/domain/signals'
+import type { HealthStats } from '../../../src/lib/domain/health'
 import type { WeekStats } from '../../../src/lib/domain/weeklyReview'
 
 const hook = vi.hoisted(() => ({ value: null as unknown as ReviewState }))
@@ -58,6 +59,7 @@ const deload = {
 const accept = vi.fn()
 const refuse = vi.fn()
 const retryGeneration = vi.fn()
+const establishNow = vi.fn()
 
 function setHook(overrides: Partial<ReviewState> = {}) {
   hook.value = {
@@ -73,6 +75,10 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     generating: false,
     generationError: null,
     retryGeneration,
+    commentary: [],
+    sync: 'never',
+    waitingForSync: false,
+    establishNow,
     accept,
     refuse,
     ...overrides,
@@ -83,6 +89,7 @@ beforeEach(() => {
   accept.mockReset()
   refuse.mockReset()
   retryGeneration.mockReset()
+  establishNow.mockReset()
   chatHook.contexts.length = 0
   setHook()
 })
@@ -210,6 +217,101 @@ test('après un échec de l analyse, un bouton la relance', async () => {
   await user.click(screen.getByRole('button', { name: 'Relancer l’analyse' }))
 
   expect(retryGeneration).toHaveBeenCalledTimes(1)
+})
+
+const health: HealthStats = {
+  steps: { averagePerDay: 7450, daysMeasured: 5, daysAtTarget: 3, target: 8000 },
+  sleep: { averageHours: 6.67, nightsMeasured: 5, shortNights: 2 },
+  restingHr: { averageBpm: 61, daysMeasured: 5, baselineBpm: 56 },
+  hrv: { averageMs: 38, daysMeasured: 5, baselineMs: 45 },
+  vo2max: { last: 41.2, delta8Weeks: 0.8 },
+  workouts: [{ kind: 'Outdoor Walk', count: 2, minutes: 95 }],
+  missingDays: 2,
+  lastSyncAt: '2026-12-21T05:12:00Z',
+}
+
+const withHealth = (overrides: Partial<HealthStats> = {}) =>
+  setHook({ stats: { ...stats, health: { ...health, ...overrides } }, sync: 'fresh' })
+
+test('affiche les chiffres de la montre', () => {
+  withHealth()
+
+  render(<WeeklyReviewPage date={date} />)
+
+  const figures = screen.getByRole('region', { name: 'Chiffres de la semaine' })
+  expect(figures).toHaveTextContent('Pas : 7 450 par jour (objectif 8 000) · 3 jours sur 5 au-dessus')
+  expect(figures).toHaveTextContent('Sommeil : 6 h 40 par nuit · 2 nuits sous 6 h')
+  expect(figures).toHaveTextContent('Fréquence cardiaque au repos : 61 bpm (d’habitude 56)')
+  expect(figures).toHaveTextContent('Variabilité cardiaque : 38 ms (d’habitude 45)')
+  expect(figures).toHaveTextContent('Forme cardio : 41,2 (+0,8 en 8 semaines)')
+  expect(figures).toHaveTextContent('Activités de la montre : marche × 2 (1 h 35)')
+  expect(figures).toHaveTextContent('Montre synchronisée le 21/12 à 06:12')
+})
+
+test('signale les données incomplètes', () => {
+  withHealth({ steps: { averagePerDay: 7450, daysMeasured: 3, daysAtTarget: 1, target: 8000 } })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText('Pas : données incomplètes (3 jours mesurés)')).toBeInTheDocument()
+})
+
+test('affiche la lecture de la semaine', () => {
+  setHook({ commentary: ['Deux nuits courtes cette semaine.', 'Les pas restent sous l’objectif.'] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByRole('heading', { name: 'Lecture de la semaine' })).toBeInTheDocument()
+  expect(screen.getByText('Deux nuits courtes cette semaine.')).toBeInTheDocument()
+  expect(screen.getByText('Les pas restent sous l’objectif.')).toBeInTheDocument()
+})
+
+test('sans commentaire, aucune lecture de la semaine', () => {
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.queryByText('Lecture de la semaine')).not.toBeInTheDocument()
+})
+
+test('pendant l attente, propose d établir le bilan sans attendre', async () => {
+  const user = userEvent.setup()
+  setHook({ waitingForSync: true, sync: 'waiting', proposals: [] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText('En attente de la synchronisation de la montre…')).toBeInTheDocument()
+  expect(screen.queryByText(/Analyse de la semaine/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Établir le bilan sans attendre' }))
+  expect(establishNow).toHaveBeenCalledTimes(1)
+})
+
+test('avertit quand la montre n a rien envoyé depuis 2 jours', () => {
+  setHook({
+    stats: { ...stats, health: { ...health, lastSyncAt: '2026-12-19T08:00:00Z' } },
+    sync: 'stale',
+  })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByRole('alert')).toHaveTextContent('La montre n’a rien envoyé depuis 2 jours.')
+})
+
+test('une montre arrêtée depuis 15 jours ne laisse qu une ligne discrète', () => {
+  setHook({
+    stats: { ...stats, health: { ...health, lastSyncAt: '2026-12-06T08:00:00Z' } },
+    sync: 'stopped',
+  })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText('Montre : aucun envoi depuis le 06/12.')).toBeInTheDocument()
+  expect(screen.queryByText(/Pas :/)).not.toBeInTheDocument()
+})
+
+test('sans synchronisation, aucune ligne de la montre', () => {
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.queryByText(/Montre/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Pas :/)).not.toBeInTheDocument()
 })
 
 test('la première semaine, la date du premier bilan est annoncée', () => {

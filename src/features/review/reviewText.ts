@@ -19,6 +19,24 @@ export function proposalTitle(proposal: ProposalContent, names: Record<string, s
   }
 }
 
+const WORKOUT_LABELS: Record<string, string> = {
+  'Outdoor Walk': 'marche',
+  'Indoor Walk': 'marche',
+  Walking: 'marche',
+  'Outdoor Cycle': 'vélo',
+  'Indoor Cycle': 'vélo',
+  Cycling: 'vélo',
+  'Outdoor Run': 'course',
+  Running: 'course',
+  'Traditional Strength Training': 'musculation',
+  'Functional Strength Training': 'musculation',
+}
+
+/** Nom d'une activité de la montre en français ; un type inconnu garde son nom. */
+export function workoutLabel(kind: string): string {
+  return WORKOUT_LABELS[kind] ?? kind
+}
+
 /** Un signal en une ligne, tel que le calcul l'a établi. */
 export function signalText(signal: Signal): string {
   switch (signal.kind) {

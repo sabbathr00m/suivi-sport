@@ -58,3 +58,21 @@ test('au-delà de 1000 séries sur six semaines, le bilan voit les séances les 
   const mondayExercise = data.exercises.find((exercise) => exercise.slug === 'jour1-ex0')
   expect(mondayExercise?.entries.at(-1)).toMatchObject({ day: '2026-12-14', load: 35 })
 })
+
+test('les données de la montre et la dernière synchronisation non vide sont lues', async () => {
+  Object.assign(backend.tables, {
+    health_daily: [{ day: '2026-12-20', metric: 'steps', value: 9000 }],
+    health_sleep: [{ night: '2026-12-20', asleep_h: 7.5 }],
+    health_workouts: [{ kind: 'Outdoor Walk', started_at: '2026-12-20T10:00:00+00:00', duration_s: 3600 }],
+    health_syncs: [{ received_at: '2026-12-21T05:12:00+00:00', days: 3 }],
+  })
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.health).toEqual({
+    daily: [{ day: '2026-12-20', metric: 'steps', value: 9000 }],
+    nights: [{ night: '2026-12-20', asleepH: 7.5 }],
+    workouts: [{ kind: 'Outdoor Walk', startedAt: '2026-12-20T10:00:00+00:00', durationS: 3600 }],
+    lastSyncAt: '2026-12-21T05:12:00.000Z',
+  })
+})

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { syncState, type SyncState } from '../../lib/domain/health'
 import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../../lib/domain/proposals'
 import { detectSignals, type Signal } from '../../lib/domain/signals'
 import { parisDay } from '../../lib/domain/week'
-import { firstReviewDay, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
+import { firstReviewDay, hasData, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
 import * as api from './reviewApi'
 import type { ReviewProposal } from './reviewApi'
 
@@ -28,6 +29,14 @@ export type ReviewState = {
   generationError: string | null
   /** Relance l'analyse après un échec, sans masquer les chiffres déjà affichés. */
   retryGeneration(): void
+  /** La lecture de la semaine, une phrase par entrée ; vide tant que le bilan n'est pas établi. */
+  commentary: string[]
+  /** État de la synchronisation de la montre à l'ouverture de l'écran. */
+  sync: SyncState
+  /** Vrai quand le bilan attend la synchronisation du jour. */
+  waitingForSync: boolean
+  /** Établit le bilan sans attendre la montre. */
+  establishNow(): void
   accept(id: string): Promise<void>
   refuse(id: string): Promise<void>
 }
@@ -60,6 +69,15 @@ export function useWeeklyReview(date: Date): ReviewState {
   const [proposals, setProposals] = useState<ReviewProposal[]>([])
   const [generating, setGenerating] = useState(false)
   const [generationError, setGenerationError] = useState<string | null>(null)
+  const [commentary, setCommentary] = useState<string[]>([])
+  const [sync, setSync] = useState<SyncState>('never')
+  const [waitingForSync, setWaitingForSync] = useState(false)
+  // Levée de l'attente : une fois demandée, elle vaut pour la durée de l'écran.
+  const skipWait = useRef(false)
+  const now = useRef(date)
+  useEffect(() => {
+    now.current = date
+  })
 
   useEffect(() => {
     let active = true
@@ -68,7 +86,7 @@ export function useWeeklyReview(date: Date): ReviewState {
       const [{ data, names: exerciseNames }, { pending, history }, reviewed] = await Promise.all([
         api.fetchReviewData(today),
         api.fetchProposals(),
-        api.hasReview(weekOf),
+        api.fetchReview(weekOf),
       ])
       if (!active) return
 
@@ -84,21 +102,38 @@ export function useWeeklyReview(date: Date): ReviewState {
       setSignals(detected)
       setNames(exerciseNames)
       setProposals(visible(pending, history, today))
+      const synced = syncState(data.health?.lastSyncAt ?? null, now.current)
+      setSync(synced)
+      if (reviewed) setCommentary(reviewed.commentary)
       setError(false)
       setLoading(false)
 
-      // Le modèle n'est sollicité qu'avec quelque chose à interpréter, et une fois par semaine.
-      if (nothingYet || reviewed || detected.length === 0) {
+      // Le modèle n'est sollicité qu'avec quelque chose à lire, et une fois par semaine.
+      if (nothingYet || reviewed || !hasData(figures)) {
         // Une analyse lancée par un chargement précédent ne concerne plus celui-ci.
         setGenerating(false)
+        setWaitingForSync(false)
         return
       }
 
+      // Le raccourci de la montre ne tourne qu'une fois par jour : on laisse sa chance au
+      // chiffre du jour, sauf si la personne préfère ne pas attendre.
+      if (!skipWait.current && synced === 'waiting') {
+        setGenerating(false)
+        setWaitingForSync(true)
+        return
+      }
+
+      setWaitingForSync(false)
       setGenerating(true)
       setGenerationError(null)
       try {
-        const { proposals: fresh } = await api.requestReview({ signals: detected, summary: figures })
+        const { proposals: fresh, commentary: lines } = await api.requestReview({
+          signals: detected,
+          summary: figures,
+        })
         if (!active) return
+        setCommentary(lines)
         setProposals((current) => [
           ...current,
           ...visible(fresh, history, today).filter((proposal) => !current.some((known) => known.id === proposal.id)),
@@ -128,6 +163,13 @@ export function useWeeklyReview(date: Date): ReviewState {
   // Les données sont relues sans masquer la page : seule l'attente de l'analyse s'affiche.
   const retryGeneration = useCallback(() => {
     setGenerationError(null)
+    setGenerating(true)
+    setAttempt((count) => count + 1)
+  }, [])
+
+  const establishNow = useCallback(() => {
+    skipWait.current = true
+    setWaitingForSync(false)
     setGenerating(true)
     setAttempt((count) => count + 1)
   }, [])
@@ -172,6 +214,10 @@ export function useWeeklyReview(date: Date): ReviewState {
     generating,
     generationError,
     retryGeneration,
+    commentary,
+    sync,
+    waitingForSync,
+    establishNow,
     accept,
     refuse,
   }

@@ -1,6 +1,7 @@
 import type { Json } from '../../lib/database.types'
 import type { ProposalContent, ProposalRecord, ProposalStatus } from '../../lib/domain/proposals'
 import type { Signal } from '../../lib/domain/signals'
+import { HEALTH_METRICS, type HealthMetric } from '../../lib/domain/healthMetrics'
 import { addDays } from '../../lib/domain/week'
 import type { ReviewData, WeekStats } from '../../lib/domain/weeklyReview'
 import { supabase } from '../../lib/supabase'
@@ -24,10 +25,36 @@ export type ReviewProposal = ProposalContent & {
  */
 const LOOKBACK_DAYS = 42
 
+/**
+ * Données de la montre lues : neuf semaines, pour la référence des 28 jours qui précèdent la
+ * période et la forme cardio d'il y a 8 semaines (à une semaine près).
+ */
+export const HEALTH_LOOKBACK_DAYS = 63
+
+const isHealthMetric = (metric: string): metric is HealthMetric =>
+  (HEALTH_METRICS as readonly string[]).includes(metric)
+
 export async function fetchReviewData(
   today: string,
 ): Promise<{ data: ReviewData; names: Record<string, string> }> {
   const since = addDays(today, -LOOKBACK_DAYS)
+  const healthSince = addDays(today, -HEALTH_LOOKBACK_DAYS)
+  // Lues en même temps que le reste ; un échec ici fait échouer le bilan, comme les autres lectures.
+  const healthReads = Promise.all([
+    supabase.from('health_daily').select('day, metric, value').gte('day', healthSince),
+    supabase.from('health_sleep').select('night, asleep_h').gte('night', healthSince),
+    supabase
+      .from('health_workouts')
+      .select('kind, started_at, duration_s')
+      .gte('started_at', `${healthSince}T00:00:00Z`),
+    // Une synchronisation vide (aucun jour reçu) ne prouve pas que la montre a parlé.
+    supabase
+      .from('health_syncs')
+      .select('received_at')
+      .gt('days', 0)
+      .order('received_at', { ascending: false })
+      .limit(1),
+  ])
   const [profile, program, sessions, sets, nutrition, measurements, catalogue] = await Promise.all([
     supabase.from('profile').select('protein_target_g').single(),
     supabase
@@ -60,6 +87,11 @@ export async function fetchReviewData(
   if (nutrition.error) throw nutrition.error
   if (measurements.error) throw measurements.error
   if (catalogue.error) throw catalogue.error
+  const [daily, sleep, workouts, syncs] = await healthReads
+  if (daily.error) throw daily.error
+  if (sleep.error) throw sleep.error
+  if (workouts.error) throw workouts.error
+  if (syncs.error) throw syncs.error
 
   const programExercises = program.data.flatMap((day) => day.program_exercises)
   const targets = Object.fromEntries(
@@ -102,6 +134,18 @@ export async function fetchReviewData(
     })),
     weighIns: measurements.data.map((row) => ({ day: row.measured_on, value: row.weight_kg })),
     waists: measurements.data.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+    health: {
+      daily: daily.data.flatMap((row) =>
+        isHealthMetric(row.metric) ? [{ day: row.day, metric: row.metric, value: row.value }] : [],
+      ),
+      nights: sleep.data.map((row) => ({ night: row.night, asleepH: row.asleep_h })),
+      workouts: workouts.data.map((row) => ({
+        kind: row.kind,
+        startedAt: row.started_at,
+        durationS: row.duration_s,
+      })),
+      lastSyncAt: syncs.data[0] ? new Date(syncs.data[0].received_at).toISOString() : null,
+    },
   }
   const names = Object.fromEntries(catalogue.data.map((row) => [row.slug, row.name]))
   return { data, names }
@@ -170,25 +214,29 @@ export async function fetchProposals(): Promise<{
   }
 }
 
-/** Vrai si le bilan de la semaine (clé : son lundi) a déjà été établi. */
-export async function hasReview(weekOf: string): Promise<boolean> {
+/** Le bilan de la semaine (clé : son lundi) s'il a déjà été établi, avec son commentaire. */
+export async function fetchReview(weekOf: string): Promise<{ commentary: string[] } | null> {
   const { data, error } = await supabase
     .from('weekly_reviews')
-    .select('id')
+    .select('commentary')
     .eq('week_of', weekOf)
     .maybeSingle()
   if (error) throw error
-  return data !== null
+  if (data === null) return null
+  const commentary = data.commentary
+  return {
+    commentary: Array.isArray(commentary) ? commentary.filter((line) => typeof line === 'string') : [],
+  }
 }
 
 // Une seule demande à la fois : un écran remonté deux fois ne paie pas deux bilans.
-let inFlight: Promise<{ proposals: ReviewProposal[] }> | null = null
+let inFlight: Promise<{ proposals: ReviewProposal[]; commentary: string[] }> | null = null
 
 /** Demande le bilan de la semaine au serveur, qui interroge le modèle au plus une fois. */
 export function requestReview(body: {
   signals: Signal[]
   summary: WeekStats
-}): Promise<{ proposals: ReviewProposal[] }> {
+}): Promise<{ proposals: ReviewProposal[]; commentary: string[] }> {
   inFlight ??= (async () => {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
@@ -200,8 +248,9 @@ export function requestReview(body: {
       body: JSON.stringify(body),
     })
     if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
-    const result = (await response.json()) as { proposals: ReviewProposal[] }
+    const result = (await response.json()) as { proposals: ReviewProposal[]; commentary?: string[] }
     return {
+      commentary: result.commentary ?? [],
       proposals: result.proposals.map(({ id, kind, target, change, rationale, status, proposedOn }) => ({
         id,
         kind,
