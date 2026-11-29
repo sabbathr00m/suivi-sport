@@ -1,4 +1,4 @@
-// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan).
+// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan, 0007_sante).
 // Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
 // à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
 
@@ -80,6 +80,55 @@ type WeeklyReviewRow = {
   model: string | null
   input_tokens: number | null
   output_tokens: number | null
+  /** Commentaire du bilan sur les données de santé. */
+  commentary: Json
+}
+
+type HealthDailyRow = {
+  user_id: string
+  day: string
+  /** 'steps' | 'resting_hr' | 'hrv' | 'vo2max' | 'distance_km' | 'flights' | 'exercise_min' | 'stand_hours' | 'hr_recovery' */
+  metric: string
+  value: number
+  updated_at: string
+}
+
+type HealthSleepRow = {
+  user_id: string
+  night: string
+  asleep_h: number
+  deep_h: number | null
+  core_h: number | null
+  rem_h: number | null
+  awake_h: number | null
+  in_bed_h: number | null
+  sleep_start: string | null
+  sleep_end: string | null
+  updated_at: string
+}
+
+type HealthWorkoutRow = {
+  user_id: string
+  external_id: string
+  kind: string
+  started_at: string
+  ended_at: string
+  duration_s: number
+  avg_hr: number | null
+  max_hr: number | null
+  distance_km: number | null
+  updated_at: string
+}
+
+type HealthSyncRow = {
+  id: string
+  user_id: string
+  received_at: string
+  automation: string | null
+  days: number
+  nights: number
+  workouts: number
+  ignored: string[]
 }
 
 type ProgramVersionRow = {
@@ -205,6 +254,28 @@ export type Database = {
         | 'model'
         | 'input_tokens'
         | 'output_tokens'
+        | 'commentary'
+      >
+      health_daily: Table<HealthDailyRow, 'user_id' | 'updated_at'>
+      health_sleep: Table<
+        HealthSleepRow,
+        | 'user_id'
+        | 'deep_h'
+        | 'core_h'
+        | 'rem_h'
+        | 'awake_h'
+        | 'in_bed_h'
+        | 'sleep_start'
+        | 'sleep_end'
+        | 'updated_at'
+      >
+      health_workouts: Table<
+        HealthWorkoutRow,
+        'user_id' | 'avg_hr' | 'max_hr' | 'distance_km' | 'updated_at'
+      >
+      health_syncs: Table<
+        HealthSyncRow,
+        'id' | 'user_id' | 'received_at' | 'automation' | 'days' | 'nights' | 'workouts' | 'ignored'
       >
       program_versions: Table<
         ProgramVersionRow,
