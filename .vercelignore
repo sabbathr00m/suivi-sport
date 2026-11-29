@@ -1,0 +1,8 @@
+# Fichiers inutiles au build : Vercel ne lit pas .gitignore, ils partiraient sinon avec le déploiement.
+# Les variables d'environnement viennent des réglages du projet Vercel, jamais de ces fichiers.
+.env*
+.superpowers
+.vitest
+.claude
+dist
+docs
