@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Signal } from '../../src/lib/domain/signals.js'
 import type { WeekStats } from '../../src/lib/domain/weeklyReview.js'
+import { COMMENTARY_MAX_SENTENCES } from './commentary.js'
 
 /**
  * Longueur maximale d'un raisonnement : large devant les deux à quatre phrases demandées,
@@ -50,8 +51,11 @@ export type Proposal = z.infer<typeof ProposalSchema>
 /** Propositions retenues au plus par bilan : le prompt en demande trois, le code y veille. */
 export const MAX_PROPOSALS = 3
 
-/** Sortie attendue du modèle : quelques propositions, ou aucune. */
-export const ReviewOutputSchema = z.object({ proposals: z.array(ProposalSchema).max(MAX_PROPOSALS) })
+/** Sortie attendue du modèle : un commentaire de quelques phrases, puis des propositions ou aucune. */
+export const ReviewOutputSchema = z.object({
+  commentary: z.array(z.string()).max(COMMENTARY_MAX_SENTENCES),
+  proposals: z.array(ProposalSchema).max(MAX_PROPOSALS),
+})
 
 const count = z.int().min(0).max(100)
 

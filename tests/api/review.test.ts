@@ -82,7 +82,12 @@ function memoryStore(context: { guard?: GuardContext; history?: ProposalRecord[]
     proposalsOf: vi.fn(async (reviewId: string) => proposals.filter((p) => p.reviewId === reviewId)),
     loadContext: vi.fn(async () => ({ guard: context.guard ?? guard(), history: context.history ?? [] })),
     saveReview: vi.fn(async (review: NewReview) => {
-      const record = { id: `bilan-${reviews.length + 1}`, weekOf: review.weekOf, createdAt: NOW.toISOString() }
+      const record = {
+        id: `bilan-${reviews.length + 1}`,
+        weekOf: review.weekOf,
+        createdAt: NOW.toISOString(),
+        commentary: review.commentary,
+      }
       reviews.push(record)
       return record
     }),
@@ -134,7 +139,7 @@ beforeEach(() => {
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   anthropic.callModel.mockReset()
-  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [deload] }))
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [deload] }))
   store = memoryStore()
   stores.supabaseReviewStore.mockReset()
   stores.supabaseReviewStore.mockImplementation(() => store)
@@ -230,7 +235,7 @@ test('le bilan est enregistré avec ce qui a été envoyé et son coût', async 
 
 test('une sortie de modèle hors schéma est écartée sans exception', async () => {
   const calories = { kind: 'calories', target: 'total', change: { kcal: 1500 }, rationale: 'Manger moins.' }
-  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [calories, deload] }))
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [calories, deload] }))
 
   const { status, body } = await review()
 
@@ -245,7 +250,7 @@ const rationaleOf = (length: number) => `${'Trois séances à 40 kg sans valider
 
 test('un raisonnement de 2000 caractères est gardé avec sa proposition', async () => {
   const verbose = { ...deload, rationale: rationaleOf(2000) }
-  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [verbose] }))
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [verbose] }))
 
   await review()
 
@@ -255,7 +260,7 @@ test('un raisonnement de 2000 caractères est gardé avec sa proposition', async
 
 test('au-delà de 2000 caractères, la proposition reste écartée', async () => {
   const runaway = { ...deload, rationale: rationaleOf(2001) }
-  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [runaway] }))
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [runaway] }))
 
   await review()
 
@@ -267,7 +272,7 @@ test('au plus trois propositions : le modèle en est prévenu, et la quatrième 
   const volume: Proposal = { ...deload, kind: 'volume', change: { sets: 3, reps: 12 } }
   const protein: Proposal = { ...deload, kind: 'protein_target', target: 'protein', change: { grams: 110 } }
   const swap: Proposal = { ...deload, kind: 'exercise_swap', change: { replacementSlug: 'hack-squat' } }
-  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [deload, volume, protein, swap] }))
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [deload, volume, protein, swap] }))
 
   await review()
 
@@ -356,13 +361,104 @@ test('un bilan déjà établi cette semaine est renvoyé sans nouvel appel au mo
   expect(body.proposals).toMatchObject([{ id: 'proposition-1' }])
 })
 
-test('sans signal, aucun appel au modèle et aucune proposition', async () => {
-  const { status, body } = await review({ signals: [], summary })
+test('une semaine sans aucune donnée n appelle pas le modèle', async () => {
+  const empty: WeekStats = {
+    ...summary,
+    sessions: { done: 0, planned: 0 },
+    protein: { daysMet: 0, daysLogged: 0, targetG: 120 },
+    weight: { averageKg: null, trendKgPerWeek: null },
+  }
+
+  const { status, body } = await review({ signals: [], summary: empty })
 
   expect(status).toBe(200)
-  expect(body).toEqual({ review: null, proposals: [] })
+  expect(body).toEqual({ review: null, proposals: [], commentary: [] })
   expect(anthropic.callModel).not.toHaveBeenCalled()
   expect(store.saveReview).not.toHaveBeenCalled()
+})
+
+const lowSteps: Signal = {
+  kind: 'low_steps',
+  detail: { averagePerDay: 7450, daysMeasured: 7, target: 8000 },
+}
+const stepsSentence = 'Vos pas ont reculé de 9 100 à 7 450 par jour.'
+
+test('sans signal d entraînement, le modèle rédige le commentaire et toute proposition est écartée', async () => {
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [stepsSentence], proposals: [deload] }))
+
+  const { body } = await review({ signals: [lowSteps], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('ne proposez aucun ajustement')
+  expect(body.proposals).toEqual([])
+  expect(body.commentary).toEqual([stepsSentence])
+  expect(store.insertProposals).not.toHaveBeenCalled()
+  expect(store.saveReview.mock.calls[0][0].commentary).toEqual([stepsSentence])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: deload, reason: 'no_trigger_signal' }])
+})
+
+test('le commentaire est filtré avant d être enregistré', async () => {
+  anthropic.callModel.mockResolvedValue(
+    modelReply({
+      commentary: ['Pensez à bien dormir.', 'Deux nuits sous 6 h cette semaine.'],
+      proposals: [],
+    }),
+  )
+
+  const { body } = await review()
+
+  expect(body.commentary).toEqual(['Deux nuits sous 6 h cette semaine.'])
+  expect(store.saveReview.mock.calls[0][0].commentary).toEqual(['Deux nuits sous 6 h cette semaine.'])
+  expect(store.saveReview.mock.calls[0][0].discarded).toContainEqual({
+    proposal: 'Pensez à bien dormir.',
+    reason: 'commentary:no_figure',
+  })
+})
+
+test('une hausse de charge est écartée quand la récupération est mauvaise', async () => {
+  const sleep: Signal = { kind: 'short_sleep', detail: { averageHours: 5.4, nightsMeasured: 6, shortNights: 4 } }
+  const raise = { ...deload, change: { loadKg: 42 } }
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [raise] }))
+
+  const { body } = await review({ signals: [stagnation, sleep], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('aucune hausse de charge ni de volume')
+  expect(body.proposals).toEqual([])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: raise, reason: 'poor_recovery' }])
+})
+
+test('un bilan déjà établi renvoie son commentaire sans appeler le modèle', async () => {
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [stepsSentence], proposals: [] }))
+  await review()
+  anthropic.callModel.mockClear()
+
+  const { body } = await review()
+
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+  expect(body.commentary).toEqual([stepsSentence])
+})
+
+test('les chiffres de la montre figurent dans le message au modèle', async () => {
+  const health = {
+    steps: { averagePerDay: 7450, daysMeasured: 7, daysAtTarget: 2, target: 8000 },
+    sleep: { averageHours: 6.8, nightsMeasured: 6, shortNights: 1 },
+    restingHr: { averageBpm: 61, daysMeasured: 6, baselineBpm: 56 },
+    hrv: { averageMs: null, daysMeasured: 0, baselineMs: null },
+    vo2max: { last: 41.2, delta8Weeks: 0.6 },
+    workouts: [{ kind: 'Marche', count: 3, minutes: 95 }],
+    missingDays: 1,
+    lastSyncAt: '2026-12-21T05:12:00Z',
+  }
+
+  await review({ signals: [stagnation], summary: { ...summary, health } })
+
+  const content = anthropic.callModel.mock.calls[0][1].messages[0].content
+  expect(content).toContain('Pas : 7450 par jour en moyenne')
+  expect(content).toContain('Fréquence cardiaque au repos : 61 bpm (référence 56)')
+  expect(content).toContain('Marche × 3 (95 min)')
+  expect(content).toContain('Jours sans données de la montre : 1 sur 7.')
+  expect(content).toContain('Variabilité cardiaque : non mesuré')
 })
 
 test('un corps invalide répond 400 sans appel au modèle', async () => {

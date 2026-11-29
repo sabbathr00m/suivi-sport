@@ -1,6 +1,7 @@
 import { changesProgram } from '../../src/lib/domain/proposals.js'
 import { replacementCandidates, type CatalogueExercise } from '../../src/lib/domain/replacements.js'
 import { daysBetween } from '../../src/lib/domain/week.js'
+import { RECOVERY_SIGNALS, type Signal } from '../../src/lib/domain/signals.js'
 import type { Proposal } from './schemas.js'
 
 /**
@@ -115,6 +116,23 @@ export function applyGuards(proposal: Proposal, context: GuardContext): GuardRes
   }
 }
 
+/** Tant que la récupération est mauvaise, aucune hausse de charge ni de volume. */
+export function recoveryGuard(proposal: Proposal, context: GuardContext, signals: Signal[]): GuardResult {
+  if (!signals.some((signal) => RECOVERY_SIGNALS.includes(signal.kind))) return ACCEPT
+  const exercise = context.program.find((candidate) => candidate.slug === proposal.target)
+  if (!exercise) return ACCEPT
+
+  if (proposal.kind === 'load') {
+    const { lastLoadKg } = exercise
+    if (lastLoadKg !== null && proposal.change.loadKg > lastLoadKg) return refuse('poor_recovery')
+  }
+  if (proposal.kind === 'volume') {
+    const { sets, reps } = proposal.change
+    if (sets * reps > exercise.targetSets * exercise.targetReps) return refuse('poor_recovery')
+  }
+  return ACCEPT
+}
+
 /** Réponse unique à toute question de santé : un renvoi, sans diagnostic ni traitement. */
 export const HEALTH_REFERRAL =
   'Je ne peux pas évaluer une douleur ou une blessure, et je ne donne pas de conseil médical. ' +
@@ -187,8 +205,8 @@ export function containsMedicalAdvice(text: string): boolean {
 export const CALORIES_REPLY =
   'Je ne donne pas de conseil sur les calories : l’application suit seulement vos protéines.'
 
-// « kcal », « calories », « déficit calorique », « hypocalorique »…
-const CALORIES = [/kcal/, /calori/]
+// « kcal », « kJ », « calories », « déficit calorique », « hypocalorique »…
+const CALORIES = [/kcal/, /calori/, /\bkj\b/]
 
 /**
  * Vrai si un texte produit par le modèle parle de calories : l'application suit les

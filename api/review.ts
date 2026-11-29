@@ -1,16 +1,19 @@
 import { formatNumber } from '../src/lib/format.js'
 import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
+import { SHORT_NIGHT_HOURS, type HealthStats } from '../src/lib/domain/health.js'
 import { replacementCandidates } from '../src/lib/domain/replacements.js'
-import type { Signal } from '../src/lib/domain/signals.js'
+import { RECOVERY_SIGNALS, TRIGGER_SIGNALS, type Signal } from '../src/lib/domain/signals.js'
 import { addDays, parisDay } from '../src/lib/domain/week.js'
-import { reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyReview.js'
+import { hasData, reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyReview.js'
 import { callModel, type ModelReply } from './_lib/anthropic.js'
 import { bearerToken, verifyRequest } from './_lib/auth.js'
+import { COMMENTARY_MAX_LENGTH, keepCommentary } from './_lib/commentary.js'
 import {
   applyGuards,
   BEGINNER_PERIOD_DAYS,
   PROGRAM_CHANGE_MIN_DAYS,
   PROTEIN_FLOOR_G,
+  recoveryGuard,
   type GuardContext,
 } from './_lib/guards.js'
 import { supabaseReviewStore, type DiscardedProposal } from './_lib/reviewStore.js'
@@ -22,7 +25,7 @@ import {
   type Proposal,
 } from './_lib/schemas.js'
 
-const RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle (quatre séances par semaine, du lundi au jeudi) pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de les interpréter et de proposer au plus trois ajustements, ou aucun si rien ne le justifie. Brayan acceptera ou refusera chacun.
+const RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle (quatre séances par semaine, du lundi au jeudi) pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de commenter la semaine, d’interpréter les signaux et de proposer au plus trois ajustements, ou aucun si rien ne le justifie. Brayan acceptera ou refusera chacun.
 
 Forme d’une proposition :
 - kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse.
@@ -31,6 +34,13 @@ Forme d’une proposition :
 - kind "exercise_swap" : remplacer un exercice par l’un de ses remplaçants permis, dans change.replacementSlug.
 - target : l’identifiant d’un exercice du programme actif, ou "protein".
 - rationale : deux à quatre phrases qui s’appuient sur les chiffres fournis et les citent, en vouvoyant Brayan.
+
+Commentaire de la semaine (champ commentary, une chaîne par phrase) :
+- Deux à quatre phrases, de ${COMMENTARY_MAX_LENGTH} caractères au plus ; chacune cite au moins un chiffre fourni.
+- Reliez entraînement, protéines, poids et montre quand les données s’y prêtent.
+- Jamais de calories.
+- Aucune conclusion médicale : une fréquence cardiaque au repos en hausse ou une variabilité en baisse se lit seulement comme une récupération moins bonne.
+- Des données incomplètes se signalent, elles ne s’interprètent pas.
 
 Règles vérifiées par l’application, qui écartera toute proposition contraire :
 - Le programme ne change pas plus d’une fois toutes les deux semaines.
@@ -51,8 +61,17 @@ function longDay(day: string): string {
 }
 
 /** Consignes du jour : ce que les garde-fous refuseront de toute façon, dit au modèle. */
-function systemPrompt(guard: GuardContext, history: ProposalRecord[]): string {
+function systemPrompt(guard: GuardContext, history: ProposalRecord[], signals: Signal[]): string {
   const lines = [RULES]
+
+  if (!signals.some((signal) => TRIGGER_SIGNALS.includes(signal.kind))) {
+    lines.push(
+      '- Aucun signal d’entraînement ni de nutrition cette semaine : ne proposez aucun ajustement, rédigez seulement le commentaire.',
+    )
+  }
+  if (signals.some((signal) => RECOVERY_SIGNALS.includes(signal.kind))) {
+    lines.push('- Récupération moins bonne cette semaine : aucune hausse de charge ni de volume.')
+  }
 
   const unlockedOn = addDays(guard.programSince, PROGRAM_CHANGE_MIN_DAYS)
   if (guard.today < unlockedOn) {
@@ -110,6 +129,23 @@ function describeSignal(signal: Signal): string {
   }
 }
 
+function describeHealth(health: HealthStats): string[] {
+  const measured = (value: number | null, text: (value: number) => string) =>
+    value === null ? 'non mesuré' : text(value)
+  const reference = (value: number | null) =>
+    value === null ? 'référence non mesurée' : `référence ${fr(value, 0)}`
+  const { steps, sleep, restingHr, hrv, vo2max, workouts } = health
+  return [
+    `- Pas : ${measured(steps.averagePerDay, (avg) => `${fr(avg, 0)} par jour en moyenne sur ${steps.daysMeasured} jours mesurés (objectif ${steps.target})`)}.`,
+    `- Sommeil : ${measured(sleep.averageHours, (avg) => `${fr(avg, 1)} h par nuit en moyenne sur ${sleep.nightsMeasured} nuits mesurées, dont ${sleep.shortNights} sous ${SHORT_NIGHT_HOURS} h`)}.`,
+    `- Fréquence cardiaque au repos : ${measured(restingHr.averageBpm, (avg) => `${fr(avg, 0)} bpm (${reference(restingHr.baselineBpm)})`)}.`,
+    `- Variabilité cardiaque : ${measured(hrv.averageMs, (avg) => `${fr(avg, 0)} ms (${reference(hrv.baselineMs)})`)}.`,
+    `- Forme cardio (VO2 max) : ${measured(vo2max.last, (last) => `${fr(last, 1)}${vo2max.delta8Weeks === null ? '' : ` (${fr(vo2max.delta8Weeks, 1)} sur 8 semaines)`}`)}.`,
+    `- Activités : ${workouts.length === 0 ? 'aucune' : workouts.map((workout) => `${workout.kind} × ${workout.count} (${workout.minutes} min)`).join(', ')}.`,
+    `- Jours sans données de la montre : ${health.missingDays} sur 7.`,
+  ]
+}
+
 function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext): string {
   const { sessions, protein, weight, waist } = summary
   const lines = [
@@ -127,6 +163,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
     `- Tour de taille : ${waist.lastCm === null ? 'non mesuré' : `${fr(waist.lastCm)} cm`}${
       waist.deltaCm4Weeks === null ? '' : ` (${fr(waist.deltaCm4Weeks)} cm sur 4 semaines)`
     }.`,
+    ...(summary.health ? describeHealth(summary.health) : []),
     '',
     `Programme actif, en place depuis le ${longDay(guard.programSince)} :`,
     ...guard.program.map((exercise) => {
@@ -158,12 +195,13 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
 }
 
 /**
- * Trie la sortie du modèle : schéma, refus répétés, doublons, garde-fous, puis plafond de
- * trois. Seul ce qui passe tout est retenu ; le reste part au journal avec son motif.
+ * Trie la sortie du modèle : signal déclencheur, schéma, refus répétés, doublons,
+ * garde-fous, récupération, puis plafond de trois. Seul ce qui passe tout est retenu ; le reste part au journal avec son motif.
  */
-function sortProposals(reply: ModelReply, guard: GuardContext, history: ProposalRecord[]) {
+function sortProposals(reply: ModelReply, guard: GuardContext, history: ProposalRecord[], signals: Signal[]) {
   const accepted: Proposal[] = []
   const discarded: DiscardedProposal[] = []
+  const triggered = signals.some((signal) => TRIGGER_SIGNALS.includes(signal.kind))
 
   const output = reply.json
   const items =
@@ -172,8 +210,12 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
       : null
   if (!items) {
     discarded.push({ proposal: reply.text, reason: `invalid_output:${reply.stopReason ?? 'unknown'}` })
-    return { accepted, discarded }
+    return { accepted, discarded, commentary: [] as string[] }
   }
+  const { kept: commentary, discarded: commentaryDiscarded } = keepCommentary(
+    (output as { commentary?: unknown }).commentary,
+  )
+  discarded.push(...commentaryDiscarded)
 
   const silenced = silencedKeys(history)
   // Une proposition expirée ne bloque plus sa paire : le bilan repart de données à jour.
@@ -184,6 +226,11 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
   )
 
   for (const item of items) {
+    // Sans signal d'entraînement ou de nutrition, le bilan ne fait que commenter.
+    if (!triggered) {
+      discarded.push({ proposal: item, reason: 'no_trigger_signal' })
+      continue
+    }
     const parsed = ProposalSchema.safeParse(item)
     if (!parsed.success) {
       discarded.push({ proposal: item, reason: 'schema' })
@@ -204,6 +251,11 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
       discarded.push({ proposal, reason: verdict.reason })
       continue
     }
+    const recovery = recoveryGuard(proposal, guard, signals)
+    if (!recovery.ok) {
+      discarded.push({ proposal, reason: recovery.reason })
+      continue
+    }
     // Dans l'ordre du modèle : les premières propositions valides sont gardées.
     if (accepted.length >= MAX_PROPOSALS) {
       discarded.push({ proposal, reason: 'over_limit' })
@@ -213,7 +265,7 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
     pending.add(key)
     accepted.push(proposal)
   }
-  return { accepted, discarded }
+  return { accepted, discarded, commentary }
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -235,23 +287,28 @@ export async function POST(request: Request): Promise<Response> {
     // Un bilan par semaine : le rouvrir ne coûte aucun appel au modèle.
     const existing = await store.findReview(weekOf)
     if (existing) {
-      return Response.json({ review: existing, proposals: await store.proposalsOf(existing.id) })
+      return Response.json({
+        review: existing,
+        proposals: await store.proposalsOf(existing.id),
+        commentary: existing.commentary,
+      })
     }
     // Rien à interpréter, rien à payer.
-    if (signals.length === 0) return Response.json({ review: null, proposals: [] })
+    if (!hasData(summary)) return Response.json({ review: null, proposals: [], commentary: [] })
 
     const { guard, history } = await store.loadContext(today)
     const reply = await callModel('deep', {
-      system: systemPrompt(guard, history),
+      system: systemPrompt(guard, history, signals),
       messages: [{ role: 'user', content: describeWeek(signals, summary, guard) }],
       schema: ReviewOutputSchema,
     })
-    const { accepted, discarded } = sortProposals(reply, guard, history)
+    const { accepted, discarded, commentary } = sortProposals(reply, guard, history, signals)
 
     const review = await store.saveReview({
       weekOf,
       signals,
       summary,
+      commentary,
       discarded,
       model: reply.model,
       inputTokens: reply.usage.inputTokens,
@@ -260,7 +317,11 @@ export async function POST(request: Request): Promise<Response> {
     if (!review) {
       // Un autre appel a établi le bilan entre-temps : c'est le sien qui fait foi.
       const current = await store.findReview(weekOf)
-      return Response.json({ review: current, proposals: current ? await store.proposalsOf(current.id) : [] })
+      return Response.json({
+        review: current,
+        proposals: current ? await store.proposalsOf(current.id) : [],
+        commentary: current?.commentary ?? [],
+      })
     }
 
     if (discarded.length > 0) console.info('Propositions écartées', JSON.stringify(discarded))
@@ -273,7 +334,7 @@ export async function POST(request: Request): Promise<Response> {
       await store.deleteReview(review.id).catch((cleanup) => console.error('Annulation du bilan en échec', cleanup))
       throw error
     }
-    return Response.json({ review, proposals })
+    return Response.json({ review, proposals, commentary })
   } catch (error) {
     console.error('Bilan en échec', error)
     return Response.json({ error: 'Bilan indisponible pour le moment.' }, { status: 502 })

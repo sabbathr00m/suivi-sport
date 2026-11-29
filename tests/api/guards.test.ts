@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
-import { applyGuards, mentionsPainOrInjury, type GuardContext } from '../../api/_lib/guards'
+import { applyGuards, mentionsPainOrInjury, recoveryGuard, type GuardContext } from '../../api/_lib/guards'
 import type { Proposal } from '../../api/_lib/schemas'
+import type { Signal } from '../../src/lib/domain/signals'
 
 const TODAY = '2026-12-21'
 
@@ -227,4 +228,41 @@ test.each([
   'Ça lance bien la semaine',
 ])('une phrase sans douleur n est pas détectée : %s', (message) => {
   expect(mentionsPainOrInjury(message)).toBe(false)
+})
+
+const shortSleep: Signal = {
+  kind: 'short_sleep',
+  detail: { averageHours: 5.4, nightsMeasured: 6, shortNights: 4 },
+}
+const restingHrUp: Signal = { kind: 'resting_hr_up', detail: { averageBpm: 64, baselineBpm: 56 } }
+
+test('une hausse de charge est écartée quand la récupération est mauvaise', () => {
+  expect(recoveryGuard(load(42), context(), [shortSleep])).toEqual({ ok: false, reason: 'poor_recovery' })
+})
+
+test('une baisse de charge passe malgré une mauvaise récupération', () => {
+  expect(recoveryGuard(load(36), context(), [shortSleep])).toEqual({ ok: true })
+})
+
+test('une hausse de volume est écartée quand la récupération est mauvaise', () => {
+  expect(recoveryGuard(volume(4, 12), context(), [restingHrUp])).toEqual({
+    ok: false,
+    reason: 'poor_recovery',
+  })
+  expect(recoveryGuard(volume(3, 10), context(), [restingHrUp])).toEqual({ ok: true })
+})
+
+test('sans signal de récupération, une hausse de charge passe', () => {
+  expect(recoveryGuard(load(42), context(), [])).toEqual({ ok: true })
+})
+
+test('la cible de protéines n est pas concernée', () => {
+  expect(recoveryGuard(protein(130), context(), [shortSleep])).toEqual({ ok: true })
+})
+
+test('une mesure en kilojoules compte comme des calories', () => {
+  expect(applyGuards({ ...load(42), rationale: 'Vous dépensez 9 600 kJ par jour.' }, context())).toEqual({
+    ok: false,
+    reason: 'calories',
+  })
 })

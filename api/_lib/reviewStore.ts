@@ -7,7 +7,7 @@ import type { WeekStats } from '../../src/lib/domain/weeklyReview.js'
 import type { GuardContext, ProgramExerciseInfo } from './guards.js'
 import { ProposalSchema, type Proposal } from './schemas.js'
 
-export type ReviewRecord = { id: string; weekOf: string; createdAt: string }
+export type ReviewRecord = { id: string; weekOf: string; createdAt: string; commentary: string[] }
 
 export type StoredProposal = Proposal & {
   id: string
@@ -23,6 +23,7 @@ export type NewReview = {
   weekOf: string
   signals: Signal[]
   summary: WeekStats
+  commentary: string[]
   discarded: DiscardedProposal[]
   model: string
   inputTokens: number
@@ -52,6 +53,11 @@ type ProposalRow = Pick<
   Database['public']['Tables']['proposals']['Row'],
   'id' | 'type' | 'content' | 'reasoning' | 'status' | 'review_id' | 'proposed_on'
 >
+
+/** Relit le commentaire stocké : seules les chaînes sont gardées. */
+function commentaryOf(value: Json): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
 
 function contentOf(content: Json): { target?: unknown; change?: unknown } {
   return content !== null && typeof content === 'object' && !Array.isArray(content) ? content : {}
@@ -107,11 +113,18 @@ export function supabaseReviewStore(token: string): ReviewStore {
     async findReview(weekOf) {
       const { data, error } = await db
         .from('weekly_reviews')
-        .select('id, week_of, created_at')
+        .select('id, week_of, created_at, commentary')
         .eq('week_of', weekOf)
         .maybeSingle()
       if (error) throw error
-      return data && { id: data.id, weekOf: data.week_of, createdAt: data.created_at }
+      return (
+        data && {
+          id: data.id,
+          weekOf: data.week_of,
+          createdAt: data.created_at,
+          commentary: commentaryOf(data.commentary),
+        }
+      )
     },
 
     async proposalsOf(reviewId) {
@@ -204,18 +217,24 @@ export function supabaseReviewStore(token: string): ReviewStore {
           week_of: review.weekOf,
           signals: review.signals as unknown as Json,
           summary: review.summary as unknown as Json,
+          commentary: review.commentary,
           discarded: review.discarded as unknown as Json,
           model: review.model,
           input_tokens: review.inputTokens,
           output_tokens: review.outputTokens,
         })
-        .select('id, week_of, created_at')
+        .select('id, week_of, created_at, commentary')
         .single()
       if (error) {
         if (error.code === UNIQUE_VIOLATION) return null
         throw error
       }
-      return { id: data.id, weekOf: data.week_of, createdAt: data.created_at }
+      return {
+        id: data.id,
+        weekOf: data.week_of,
+        createdAt: data.created_at,
+        commentary: commentaryOf(data.commentary),
+      }
     },
 
     async deleteReview(reviewId) {
