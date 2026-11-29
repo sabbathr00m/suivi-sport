@@ -33,7 +33,7 @@ Application mono-utilisateur, à usage strictement personnel.
 - Pas d'application native ni de passage par l'App Store
 - Pas de fonctionnement hors-ligne dans la première version
 - Pas de scan de code-barres dans la première version
-- Pas de synchronisation avec Apple Santé
+- ~~Pas de synchronisation avec Apple Santé~~ — *révisé le 29 novembre 2026 : Brayan veut les données de son Apple Watch dans le bilan ; voir `docs/superpowers/specs/2026-11-29-raccord-apple-sante-design.md`.*
 
 ## 4. Anti-objectifs
 
