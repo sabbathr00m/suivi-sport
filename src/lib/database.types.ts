@@ -110,6 +110,8 @@ type ProgramExerciseRow = {
   target_reps_min: number
   target_reps_max: number
   note: string | null
+  /** Charge de départ fixée par une proposition acceptée (migration 0005). */
+  target_load_kg: number | null
 }
 
 type SessionRow = {
@@ -216,7 +218,7 @@ export type Database = {
       >
       program_exercises: Table<
         ProgramExerciseRow,
-        'id' | 'user_id' | 'note',
+        'id' | 'user_id' | 'note' | 'target_load_kg',
         [
           Rel<'program_exercises_exercise_id_fkey', 'exercise_id', 'exercises'>,
           Rel<'program_exercises_program_day_id_fkey', 'program_day_id', 'program_days'>,
@@ -256,7 +258,10 @@ export type Database = {
       >
     }
     Views: { [_ in never]: never }
-    Functions: { [_ in never]: never }
+    Functions: {
+      /** Accepte une proposition : nouvelle version du programme, ou nouvelle cible de protéines. */
+      accept_proposal: { Args: { p_proposal_id: string }; Returns: string | null }
+    }
     Enums: {
       session_status: SessionStatus
       proposal_status: ProposalStatus

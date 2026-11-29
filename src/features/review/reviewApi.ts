@@ -1,0 +1,232 @@
+import type { Json } from '../../lib/database.types'
+import type { ProposalContent, ProposalRecord, ProposalStatus } from '../../lib/domain/proposals'
+import type { Signal } from '../../lib/domain/signals'
+import { addDays } from '../../lib/domain/week'
+import type { ReviewData, WeekStats } from '../../lib/domain/weeklyReview'
+import { supabase } from '../../lib/supabase'
+import { summarizeHistory } from '../session/history'
+
+export type ReviewProposal = ProposalContent & {
+  id: string
+  rationale: string
+  status: ProposalStatus
+  /** Échec de la dernière décision, à afficher sur la proposition. */
+  error?: string | null
+  saving?: boolean
+}
+
+/**
+ * Données lues pour le bilan : six semaines suffisent aux signaux (stagnation sur les
+ * dernières séances, tendance sur 3 semaines, tour de taille sur 4). Les séances sont lues
+ * en entier : la montée en charge part de la toute première.
+ */
+const LOOKBACK_DAYS = 42
+
+export async function fetchReviewData(
+  today: string,
+): Promise<{ data: ReviewData; names: Record<string, string> }> {
+  const since = addDays(today, -LOOKBACK_DAYS)
+  const [profile, program, sessions, sets, nutrition, measurements, catalogue] = await Promise.all([
+    supabase.from('profile').select('protein_target_g').single(),
+    supabase
+      .from('program_days')
+      .select(
+        `weekday, program_versions!inner(is_active),
+         program_exercises(target_sets, target_reps_max, exercises(id, slug, name, tracks_load))`,
+      )
+      .eq('program_versions.is_active', true),
+    supabase.from('sessions').select('session_date, program_day_id, status'),
+    supabase
+      .from('session_sets')
+      .select('exercise_id, load_kg, reps, sessions!inner(session_date)')
+      .gte('sessions.session_date', since)
+      .lt('sessions.session_date', today),
+    supabase
+      .from('nutrition_days')
+      .select('day, protein_g, target_met, deviation_declared')
+      .gte('day', since),
+    supabase.from('measurements').select('measured_on, weight_kg, waist_cm').gte('measured_on', since),
+    supabase.from('exercises').select('slug, name'),
+  ])
+  if (profile.error) throw profile.error
+  if (program.error) throw program.error
+  if (sessions.error) throw sessions.error
+  if (sets.error) throw sets.error
+  if (nutrition.error) throw nutrition.error
+  if (measurements.error) throw measurements.error
+  if (catalogue.error) throw catalogue.error
+
+  const programExercises = program.data.flatMap((day) => day.program_exercises)
+  const targets = Object.fromEntries(
+    programExercises.map((row) => [
+      row.exercises.id,
+      { targetSets: row.target_sets, targetReps: row.target_reps_max },
+    ]),
+  )
+  const history = summarizeHistory(
+    sets.data.map((row) => ({
+      exerciseId: row.exercise_id,
+      sessionDate: row.sessions.session_date,
+      loadKg: row.load_kg,
+      reps: row.reps,
+    })),
+    targets,
+  )
+
+  const data: ReviewData = {
+    today,
+    programWeekdays: [...new Set(program.data.map((day) => day.weekday))],
+    proteinTargetG: profile.data.protein_target_g,
+    sessions: sessions.data.map((row) => ({
+      day: row.session_date,
+      programDayId: row.program_day_id,
+      status: row.status,
+    })),
+    exercises: programExercises
+      .filter((row) => row.exercises.tracks_load)
+      .map((row) => ({
+        slug: row.exercises.slug,
+        name: row.exercises.name,
+        entries: history[row.exercises.id] ?? [],
+      })),
+    nutrition: nutrition.data.map((row) => ({
+      day: row.day,
+      proteinG: row.protein_g,
+      targetMet: row.target_met,
+      deviationDeclared: row.deviation_declared,
+    })),
+    weighIns: measurements.data.map((row) => ({ day: row.measured_on, value: row.weight_kg })),
+    waists: measurements.data.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+  }
+  const names = Object.fromEntries(catalogue.data.map((row) => [row.slug, row.name]))
+  return { data, names }
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+/** Relit une proposition stockée ; une ligne de forme inattendue est ignorée. */
+function toProposal(row: {
+  id: string
+  type: string
+  content: Json
+  reasoning: string
+  status: ProposalStatus
+}): ReviewProposal | null {
+  const content = row.content
+  if (content === null || typeof content !== 'object' || Array.isArray(content)) return null
+  const target = content.target
+  const change = content.change
+  if (typeof target !== 'string' || change === null || typeof change !== 'object' || Array.isArray(change)) {
+    return null
+  }
+  const base = { id: row.id, target, rationale: row.reasoning, status: row.status }
+  switch (row.type) {
+    case 'load':
+      return isNumber(change.loadKg) ? { ...base, kind: 'load', change: { loadKg: change.loadKg } } : null
+    case 'volume':
+      return isNumber(change.sets) && isNumber(change.reps)
+        ? { ...base, kind: 'volume', change: { sets: change.sets, reps: change.reps } }
+        : null
+    case 'protein_target':
+      return isNumber(change.grams)
+        ? { ...base, kind: 'protein_target', change: { grams: change.grams } }
+        : null
+    case 'exercise_swap':
+      return typeof change.replacementSlug === 'string'
+        ? { ...base, kind: 'exercise_swap', change: { replacementSlug: change.replacementSlug } }
+        : null
+    default:
+      return null
+  }
+}
+
+/** Propositions en attente, et l'historique complet pour compter les refus. */
+export async function fetchProposals(): Promise<{
+  pending: ReviewProposal[]
+  history: ProposalRecord[]
+}> {
+  const { data, error } = await supabase
+    .from('proposals')
+    .select('id, type, content, reasoning, status')
+    .order('created_at')
+  if (error) throw error
+
+  const proposals = data.flatMap((row) => toProposal(row) ?? [])
+  return {
+    pending: proposals.filter((proposal) => proposal.status === 'pending'),
+    history: proposals.map(({ kind, target, status }) => ({ kind, target, status })),
+  }
+}
+
+/** Vrai si le bilan de la semaine (clé : son lundi) a déjà été établi. */
+export async function hasReview(weekOf: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('weekly_reviews')
+    .select('id')
+    .eq('week_of', weekOf)
+    .maybeSingle()
+  if (error) throw error
+  return data !== null
+}
+
+// Une seule demande à la fois : un écran remonté deux fois ne paie pas deux bilans.
+let inFlight: Promise<{ proposals: ReviewProposal[] }> | null = null
+
+/** Demande le bilan de la semaine au serveur, qui interroge le modèle au plus une fois. */
+export function requestReview(body: {
+  signals: Signal[]
+  summary: WeekStats
+}): Promise<{ proposals: ReviewProposal[] }> {
+  inFlight ??= (async () => {
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) throw new Error('Session expirée.')
+
+    const response = await fetch('/api/review', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
+    const result = (await response.json()) as { proposals: ReviewProposal[] }
+    return {
+      proposals: result.proposals.map(({ id, kind, target, change, rationale, status }) => ({
+        id,
+        kind,
+        target,
+        change,
+        rationale,
+        status,
+      })) as ReviewProposal[],
+    }
+  })().finally(() => {
+    inFlight = null
+  })
+  return inFlight
+}
+
+/**
+ * Accepte une proposition. Le versionnement se fait en base, d'un bloc : nouvelle version
+ * du programme et ancienne version gardée intacte, ou rien du tout.
+ */
+export async function acceptProposal(id: string): Promise<void> {
+  const { error } = await supabase.rpc('accept_proposal', { p_proposal_id: id })
+  if (error) {
+    // Les refus de la base (garde-fous) ont un message en français ; le reste est un incident.
+    throw new Error(
+      error.code === 'P0001'
+        ? error.message
+        : 'La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.',
+    )
+  }
+}
+
+/** Refuse une proposition : le programme ne bouge pas, le refus est compté. */
+export async function refuseProposal(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('proposals')
+    .update({ status: 'rejected', decided_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('status', 'pending')
+  if (error) throw new Error('La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.')
+}

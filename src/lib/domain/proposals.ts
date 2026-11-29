@@ -3,6 +3,13 @@ export type ProposalKind = 'load' | 'volume' | 'protein_target' | 'exercise_swap
 
 export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
 
+/** Contenu d'une proposition : sur quoi elle porte, et le changement proposé. */
+export type ProposalContent =
+  | { kind: 'load'; target: string; change: { loadKg: number } }
+  | { kind: 'volume'; target: string; change: { sets: number; reps: number } }
+  | { kind: 'protein_target'; target: string; change: { grams: number } }
+  | { kind: 'exercise_swap'; target: string; change: { replacementSlug: string } }
+
 /** Ce qu'il faut savoir d'une proposition passée pour décider des suivantes. */
 export type ProposalRecord = { kind: string; target: string; status: ProposalStatus }
 

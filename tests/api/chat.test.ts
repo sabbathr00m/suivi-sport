@@ -231,3 +231,35 @@ test('un échec de l appel au modèle répond 502', async () => {
   expect(status).toBe(502)
   expect(body.error).toBeTruthy()
 })
+
+const proposalContext = {
+  kind: 'proposal',
+  proposal: {
+    kind: 'load',
+    title: 'Charge de travail · Presse à cuisses : 36 kg',
+    rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg pour reconstruire.',
+  },
+}
+
+test('discuter une proposition : le modèle la reçoit, et aucune déclaration n est possible', async () => {
+  anthropic.callModel.mockResolvedValue(
+    modelOutput({
+      reply: 'Redescendre permet de refaire toutes les séries proprement.',
+      replacementSlug: 'hack-squat',
+      action: 'declare_deviation',
+    }),
+  )
+
+  const { status, body } = await ask('Pourquoi baisser la charge ?', { context: proposalContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('Presse à cuisses : 36 kg')
+  expect(request.system).toContain('Trois séances à 40 kg sans valider')
+  expect(status).toBe(200)
+  expect(body).toEqual({
+    reply: 'Redescendre permet de refaire toutes les séries proprement.',
+    replacement: null,
+    action: 'none',
+    missedReason: null,
+  })
+})

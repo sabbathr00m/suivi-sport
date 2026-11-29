@@ -1,3 +1,5 @@
+import type { ProposalKind } from '../../lib/domain/proposals'
+
 export type ExerciseOption = {
   slug: string
   name: string
@@ -8,16 +10,25 @@ export type ExerciseOption = {
 /** Exercice depuis lequel le chat est ouvert, avec les remplaçants permis par le catalogue. */
 export type ChatExercise = ExerciseOption & { alternatives: ExerciseOption[] }
 
-/** D'où le chat est ouvert : la séance du jour, depuis un exercice ou non. */
-export type ChatContext = {
-  kind: 'session'
-  /** Jour calendaire à Paris, `yyyy-MM-dd`. */
-  day: string
-  /** Jour de programme du jour, ou `null` un jour de repos. */
-  programDayId: string | null
-  sessionName: string | null
-  exerciseId: string | null
-}
+/** D'où le chat est ouvert : la séance du jour (depuis un exercice ou non), ou une proposition du bilan. */
+export type ChatContext =
+  | {
+      kind: 'session'
+      /** Jour calendaire à Paris, `yyyy-MM-dd`. */
+      day: string
+      /** Jour de programme du jour, ou `null` un jour de repos. */
+      programDayId: string | null
+      sessionName: string | null
+      exerciseId: string | null
+    }
+  | {
+      kind: 'proposal'
+      proposalId: string
+      proposalKind: ProposalKind
+      /** Intitulé lisible : « Charge de travail · Presse à cuisses : 36 kg ». */
+      title: string
+      rationale: string
+    }
 
 export type ChatActionType = 'declare_deviation' | 'declare_missed_session'
 
@@ -43,12 +54,9 @@ export type ChatTurn = { role: 'user' | 'assistant'; content: string }
 export type ChatRequest = {
   message: string
   history: ChatTurn[]
-  context: {
-    kind: 'session'
-    day: string
-    sessionName: string | null
-    exercise: ChatExercise | null
-  }
+  context:
+    | { kind: 'session'; day: string; sessionName: string | null; exercise: ChatExercise | null }
+    | { kind: 'proposal'; proposal: { kind: ProposalKind; title: string; rationale: string } }
 }
 
 /** Réponse de `/api/chat`, déjà passée par les garde-fous du serveur. */

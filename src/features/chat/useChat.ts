@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { declareDeviation } from '../nutrition/nutritionApi'
 import { declareMissedSession } from '../session/sessionApi'
 import * as api from './chatApi'
-import type { ChatAction, ChatContext, ChatExercise, ChatMessage, ChatState } from './types'
+import type {
+  ChatAction,
+  ChatContext,
+  ChatExercise,
+  ChatMessage,
+  ChatRequest,
+  ChatState,
+} from './types'
 
 /** Messages précédents renvoyés avec chaque question : assez pour suivre le fil, pas plus. */
 const HISTORY_LIMIT = 10
@@ -10,8 +17,24 @@ const HISTORY_LIMIT = 10
 let nextId = 0
 const newId = () => `message-${++nextId}`
 
+/** Ce qui part au serveur pour situer la question : jamais l'historique complet des données. */
+function requestContext(context: ChatContext, exercise: ChatExercise | null): ChatRequest['context'] {
+  if (context.kind === 'proposal') {
+    const { proposalKind, title, rationale } = context
+    return { kind: 'proposal', proposal: { kind: proposalKind, title, rationale } }
+  }
+  return { kind: 'session', day: context.day, sessionName: context.sessionName, exercise }
+}
+
 export function useChat(context: ChatContext): ChatState {
-  const { day, programDayId, sessionName, exerciseId } = context
+  const exerciseId = context.kind === 'session' ? context.exerciseId : null
+  // Une discussion sur une proposition y reste rattachée dans l'historique.
+  const proposalId = context.kind === 'proposal' ? context.proposalId : null
+  // Dernier contexte connu, lu par les gestes de l'utilisateur (jamais pendant le rendu).
+  const contextRef = useRef(context)
+  useEffect(() => {
+    contextRef.current = context
+  })
 
   const [loading, setLoading] = useState(exerciseId !== null)
   const [exercise, setExercise] = useState<ChatExercise | null>(null)
@@ -65,7 +88,7 @@ export function useChat(context: ChatContext): ChatState {
         const answer = await api.ask({
           message,
           history,
-          context: { kind: 'session', day, sessionName, exercise },
+          context: requestContext(contextRef.current, exercise),
         })
         const reply: ChatMessage = {
           id: newId(),
@@ -84,7 +107,7 @@ export function useChat(context: ChatContext): ChatState {
               { role: 'user', content: message },
               { role: 'assistant', content: answer.reply },
             ],
-            null,
+            proposalId,
           )
           .catch(() => {})
       } catch {
@@ -94,7 +117,7 @@ export function useChat(context: ChatContext): ChatState {
         setPending(false)
       }
     },
-    [day, sessionName, exercise, update],
+    [proposalId, exercise, update],
   )
 
   const confirm = useCallback(
@@ -113,18 +136,25 @@ export function useChat(context: ChatContext): ChatState {
 
       setStatus('saving')
       try {
+        // Les déclarations n'existent que dans le chat de la séance.
+        const current = contextRef.current
+        if (current.kind !== 'session') throw new Error('Aucune déclaration hors séance.')
         if (action.type === 'declare_deviation') {
-          await declareDeviation(day)
+          await declareDeviation(current.day)
         } else {
-          if (programDayId === null) throw new Error('Aucune séance au programme ce jour-là.')
-          await declareMissedSession({ day, programDayId, reason: action.reason ?? null })
+          if (current.programDayId === null) throw new Error('Aucune séance au programme ce jour-là.')
+          await declareMissedSession({
+            day: current.day,
+            programDayId: current.programDayId,
+            reason: action.reason ?? null,
+          })
         }
         setStatus('done')
       } catch {
         setStatus('failed')
       }
     },
-    [day, programDayId, update],
+    [update],
   )
 
   return { loading, exercise, messages, pending, error, send, confirm }

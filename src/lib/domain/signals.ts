@@ -1,6 +1,6 @@
-import type { LoadHistoryEntry } from './progression'
-import { addDays, daysBetween, isoWeekday } from './week'
-import { trendPoints, WEIGH_IN_TOLERANCE_DAYS, weightTrend, type DayPoint } from './weight'
+import type { LoadHistoryEntry } from './progression.js'
+import { addDays, daysBetween, isoWeekday } from './week.js'
+import { trendPoints, WEIGH_IN_TOLERANCE_DAYS, weightTrend, type DayPoint } from './weight.js'
 
 // Spec §9 : le calcul est déterministe, l'IA ne fait qu'interpréter ce qui sort d'ici.
 // Toutes les fenêtres se terminent la veille de `today` : la journée en cours n'est pas finie.
@@ -166,28 +166,60 @@ function plannedWeekdays(week: number, programWeekdays: number[]): number[] {
   return step ? programWeekdays.filter((day) => step.weekdays.includes(day)) : programWeekdays
 }
 
-function lowAdherence({ today, sessions, programWeekdays }: SignalInput): Signal[] {
-  const programSessions = sessions.filter((session) => session.programDayId !== null)
-  if (programSessions.length === 0) return []
+/** Première séance de programme (faite ou déclarée manquée), ou `null` avant de commencer. */
+function programStart(sessions: SessionRecord[]): string | null {
+  const days = sessions.filter((session) => session.programDayId !== null).map((session) => session.day)
+  return days.length > 0 ? days.sort()[0] : null
+}
 
-  const start = programSessions.map((session) => session.day).sort()[0]
-  const windowStart = addDays(today, -ADHERENCE_WINDOW_DAYS)
-  // Moins de 14 jours de programme : la mesure sur 14 jours n'a pas encore de sens.
-  if (start > windowStart) return []
+/**
+ * Séances prévues du `from` au `to` inclus : jours du programme, montée en charge comptée
+ * depuis la semaine de la première séance. Rien n'est prévu avant cette première séance.
+ */
+export function plannedDays(
+  sessions: SessionRecord[],
+  programWeekdays: number[],
+  from: string,
+  to: string,
+): number {
+  const start = programStart(sessions)
+  if (start === null) return 0
 
   const firstMonday = addDays(start, 1 - isoWeekday(start))
   let planned = 0
-  for (let day = windowStart; day < today; day = addDays(day, 1)) {
+  for (let day = from > start ? from : start; day <= to; day = addDays(day, 1)) {
     const week = Math.floor(daysBetween(firstMonday, day) / 7) + 1
     if (plannedWeekdays(week, programWeekdays).includes(isoWeekday(day))) planned++
   }
-  if (planned === 0) return []
+  return planned
+}
 
-  const done = new Set(
-    programSessions
-      .filter((session) => session.status !== 'skipped' && session.day >= windowStart && session.day < today)
+/** Jours avec une séance de programme faite, même en partie, du `from` au `to` inclus. */
+export function doneDays(sessions: SessionRecord[], from: string, to: string): number {
+  return new Set(
+    sessions
+      .filter(
+        (session) =>
+          session.programDayId !== null &&
+          session.status !== 'skipped' &&
+          session.day >= from &&
+          session.day <= to,
+      )
       .map((session) => session.day),
   ).size
+}
+
+function lowAdherence({ today, sessions, programWeekdays }: SignalInput): Signal[] {
+  const start = programStart(sessions)
+  const windowStart = addDays(today, -ADHERENCE_WINDOW_DAYS)
+  // Moins de 14 jours de programme : la mesure sur 14 jours n'a pas encore de sens.
+  if (start === null || start > windowStart) return []
+
+  const yesterday = addDays(today, -1)
+  const planned = plannedDays(sessions, programWeekdays, windowStart, yesterday)
+  if (planned === 0) return []
+
+  const done = doneDays(sessions, windowStart, yesterday)
   // Une séance déplacée d'un jour reste une séance faite : on plafonne à 100 %.
   const rate = Math.min(1, done / planned)
   if (rate >= ADHERENCE_MIN_RATE) return []

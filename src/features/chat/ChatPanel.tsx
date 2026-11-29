@@ -50,7 +50,9 @@ export function ChatPanel({ context, title, onClose }: Props) {
 
         {messages.length === 0 && (
           <p className="muted">
-            Machine prise, séance manquée, écart au repas : dites-le ici.
+            {context.kind === 'proposal'
+              ? 'Posez vos questions sur cette proposition, puis décidez dans le bilan.'
+              : 'Machine prise, séance manquée, écart au repas : dites-le ici.'}
           </p>
         )}
 

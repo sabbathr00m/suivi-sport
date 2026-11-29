@@ -1,4 +1,4 @@
-import { addDays, daysBetween } from './week'
+import { addDays, daysBetween } from './week.js'
 
 export type DayPoint = { day: string; value: number }
 

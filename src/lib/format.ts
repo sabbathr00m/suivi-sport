@@ -13,3 +13,10 @@ export function parseDecimal(text: string): number {
 export function formatShortDay(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}`
 }
+
+/** Écart signé, avec un vrai signe moins : `−1`, `+0,3`, `0`. */
+export function formatSigned(value: number, digits = 2): string {
+  const rounded = Number(value.toFixed(digits))
+  if (rounded === 0) return '0'
+  return `${rounded < 0 ? '−' : '+'}${formatNumber(Math.abs(rounded), digits)}`
+}

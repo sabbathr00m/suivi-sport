@@ -4,6 +4,7 @@ import { PasswordForm } from './features/auth/PasswordForm'
 import { useSession } from './features/auth/useSession'
 import { MeasurementsPage } from './features/measurements/MeasurementsPage'
 import { NutritionPage } from './features/nutrition/NutritionPage'
+import { WeeklyReviewPage } from './features/review/WeeklyReviewPage'
 import { SessionPage } from './features/session/SessionPage'
 import { parisDay } from './lib/domain/week'
 import { supabase } from './lib/supabase'
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'session', label: 'Séance' },
   { id: 'nutrition', label: 'Protéines' },
   { id: 'measurements', label: 'Mesures' },
+  { id: 'review', label: 'Bilan' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -46,6 +48,7 @@ export default function App() {
         {tab === 'session' && <SessionPage date={today} />}
         {tab === 'nutrition' && <NutritionPage date={today} />}
         {tab === 'measurements' && <MeasurementsPage date={today} />}
+        {tab === 'review' && <WeeklyReviewPage date={today} />}
         <div className="page">
           <details className="card">
             <summary>Mot de passe</summary>

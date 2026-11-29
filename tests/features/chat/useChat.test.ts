@@ -214,3 +214,33 @@ test('ouvert hors exercice, le chat n a pas d exercice en contexte', async () =>
     expect.objectContaining({ context: expect.objectContaining({ exercise: null }) }),
   )
 })
+
+const fromProposal: ChatContext = {
+  kind: 'proposal',
+  proposalId: 'p1',
+  proposalKind: 'load',
+  title: 'Charge de travail · Presse à cuisses : 36 kg',
+  rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg.',
+}
+
+test('ouvert sur une proposition, le chat la transmet et y rattache les messages', async () => {
+  chat.ask.mockResolvedValue(answer({ reply: 'Pour refaire toutes les séries.', replacement: null }))
+  const { result } = await ready(fromProposal)
+
+  await act(() => result.current.send('Pourquoi baisser ?'))
+
+  expect(chat.fetchExerciseContext).not.toHaveBeenCalled()
+  expect(chat.ask).toHaveBeenCalledWith({
+    message: 'Pourquoi baisser ?',
+    history: [],
+    context: {
+      kind: 'proposal',
+      proposal: {
+        kind: 'load',
+        title: 'Charge de travail · Presse à cuisses : 36 kg',
+        rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg.',
+      },
+    },
+  })
+  expect(chat.saveMessages).toHaveBeenCalledWith(expect.any(Array), 'p1')
+})

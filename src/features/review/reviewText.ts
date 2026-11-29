@@ -1,0 +1,40 @@
+import type { ProposalContent } from '../../lib/domain/proposals'
+import type { Signal } from '../../lib/domain/signals'
+import { formatNumber, formatSigned } from '../../lib/format'
+
+/** Intitulé d'une proposition : sur quoi elle porte, et le changement proposé. */
+export function proposalTitle(proposal: ProposalContent, names: Record<string, string>): string {
+  const name = names[proposal.target] ?? proposal.target
+  switch (proposal.kind) {
+    case 'load':
+      return `Charge de travail · ${name} : ${formatNumber(proposal.change.loadKg)} kg`
+    case 'volume':
+      return `Volume · ${name} : ${proposal.change.sets} × ${proposal.change.reps}`
+    case 'protein_target':
+      return `Cible de protéines : ${proposal.change.grams} g par jour`
+    case 'exercise_swap': {
+      const { replacementSlug } = proposal.change
+      return `Remplacement · ${name} → ${names[replacementSlug] ?? replacementSlug}`
+    }
+  }
+}
+
+/** Un signal en une ligne, tel que le calcul l'a établi. */
+export function signalText(signal: Signal): string {
+  switch (signal.kind) {
+    case 'stagnation': {
+      const { exercise, sessions, loadKg } = signal.detail
+      return `${exercise} : ${sessions} séances de suite à ${formatNumber(loadKg)} kg sans valider`
+    }
+    case 'protein_deficit': {
+      const { missedDays, loggedDays } = signal.detail
+      return `Protéines : cible manquée ${missedDays} jours sur ${loggedDays} saisis`
+    }
+    case 'low_adherence': {
+      const { done, planned, windowDays } = signal.detail
+      return `Assiduité : ${done} séances sur ${planned} prévues en ${windowDays} jours`
+    }
+    case 'weight_plateau':
+      return `Poids : ${formatSigned(signal.detail.slopeKgPerWeek)} kg par semaine sur 3 semaines, il ne baisse plus`
+  }
+}

@@ -1,5 +1,7 @@
-// Extension explicite : ce module est aussi chargé par la fonction serveur, en ESM natif.
-import { addDays, isoWeekday } from './week.js'
+// Extensions explicites : ce module est aussi chargé par la fonction serveur, en ESM natif.
+import { doneDays, PLATEAU_WEEKS, plannedDays, type SignalInput } from './signals.js'
+import { addDays, daysBetween, isoWeekday } from './week.js'
+import { latestPerDay, trendPoints, weightTrend, type DayPoint } from './weight.js'
 
 /**
  * Période d'un bilan ouvert le jour `today` : les sept jours complets qui précèdent. Un seul
@@ -21,4 +23,65 @@ export type WeekStats = {
   protein: { daysMet: number; daysLogged: number; targetG: number }
   weight: { averageKg: number | null; trendKgPerWeek: number | null }
   waist: { lastCm: number | null; deltaCm4Weeks: number | null }
+}
+
+/** Tout ce que le bilan lit : les entrées des signaux, plus les tours de taille. */
+export type ReviewData = SignalInput & { waists: DayPoint[] }
+
+/** Spec §9 : le tour de taille se lit en delta sur 4 semaines, à 3 jours près. */
+export const WAIST_DELTA_DAYS = 28
+const WAIST_TOLERANCE_DAYS = 3
+
+const round = (value: number, digits: number) => Number(value.toFixed(digits))
+
+/** Point le plus proche de `day`, à `tolerance` jours près au plus. */
+function closest(points: DayPoint[], day: string, tolerance: number): DayPoint | null {
+  let best: DayPoint | null = null
+  for (const point of points) {
+    const gap = Math.abs(daysBetween(point.day, day))
+    if (gap <= tolerance && (!best || gap < Math.abs(daysBetween(best.day, day)))) best = point
+  }
+  return best
+}
+
+export function weekStats(data: ReviewData): WeekStats {
+  const { from, to } = reviewPeriod(data.today)
+
+  // Comme pour les signaux : un jour sans aucune saisie n'est pas une donnée.
+  const logged = data.nutrition.filter(
+    (record) => record.day >= from && record.day <= to && (record.proteinG > 0 || record.targetMet),
+  )
+
+  const weighIns = latestPerDay(data.weighIns.filter((point) => point.day <= to))
+  const periodWeighIns = weighIns.filter((point) => point.day >= from)
+  const averageKg =
+    periodWeighIns.length > 0
+      ? round(periodWeighIns.reduce((total, point) => total + point.value, 0) / periodWeighIns.length, 1)
+      : null
+  const trendKgPerWeek =
+    trendPoints(weighIns, PLATEAU_WEEKS).length >= 2 ? round(weightTrend(weighIns, PLATEAU_WEEKS), 2) : null
+
+  const waists = latestPerDay(data.waists.filter((point) => point.day <= to))
+  const lastWaist = waists.at(-1) ?? null
+  const earlier =
+    lastWaist && closest(waists, addDays(lastWaist.day, -WAIST_DELTA_DAYS), WAIST_TOLERANCE_DAYS)
+
+  return {
+    from,
+    to,
+    sessions: {
+      done: doneDays(data.sessions, from, to),
+      planned: plannedDays(data.sessions, data.programWeekdays, from, to),
+    },
+    protein: {
+      daysMet: logged.filter((record) => record.targetMet).length,
+      daysLogged: logged.length,
+      targetG: data.proteinTargetG,
+    },
+    weight: { averageKg, trendKgPerWeek },
+    waist: {
+      lastCm: lastWaist?.value ?? null,
+      deltaCm4Weeks: lastWaist && earlier ? round(lastWaist.value - earlier.value, 1) : null,
+    },
+  }
 }

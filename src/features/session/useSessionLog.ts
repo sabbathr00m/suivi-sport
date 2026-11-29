@@ -99,10 +99,14 @@ export function useSessionLog(date: Date): SessionLog {
           ...base,
           exercises: base.exercises.map((exercise) => {
             const past = history[exercise.exerciseId] ?? []
+            // Une charge fixée par une proposition acceptée vaut pour la première séance de
+            // la nouvelle version ; ensuite, la règle de progression reprend la main.
+            const fixed =
+              exercise.targetLoadKg !== null && !past.some((entry) => entry.day >= base.since)
             return {
               ...exercise,
               lastLoad: past.length > 0 ? past[past.length - 1].load : null,
-              suggestedLoad: nextLoad(past, LOAD_INCREMENT_KG),
+              suggestedLoad: fixed ? exercise.targetLoadKg : nextLoad(past, LOAD_INCREMENT_KG),
             }
           }),
         },

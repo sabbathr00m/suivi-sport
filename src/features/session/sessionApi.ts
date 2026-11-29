@@ -1,10 +1,16 @@
+import { parisDay } from '../../lib/domain/week'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory, type ExerciseTargets, type LoadHistory } from './history'
 import type { ProgramDay, ProgramExercise } from './types'
 
 /** Jour de programme tel qu'il est en base, avant enrichissement par l'historique. */
 export type ProgramDayBase = Omit<ProgramDay, 'exercises'> & {
-  exercises: Omit<ProgramExercise, 'lastLoad' | 'suggestedLoad'>[]
+  /** Jour (Paris) où la version active du programme a pris effet. */
+  since: string
+  exercises: (Omit<ProgramExercise, 'lastLoad' | 'suggestedLoad'> & {
+    /** Charge de départ fixée par une proposition acceptée, ou `null`. */
+    targetLoadKg: number | null
+  })[]
 }
 
 export type StoredSet = {
@@ -22,8 +28,8 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
     .from('program_days')
     .select(
       `id, name, weekday,
-       program_versions!inner(is_active),
-       program_exercises(position, target_sets, target_reps_max, note,
+       program_versions!inner(is_active, created_at),
+       program_exercises(position, target_sets, target_reps_max, note, target_load_kg,
          exercises(id, name, unit, tracks_load))`,
     )
     .eq('weekday', weekday)
@@ -36,6 +42,7 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
     id: data.id,
     name: data.name,
     weekday: data.weekday,
+    since: parisDay(new Date(data.program_versions.created_at)),
     exercises: data.program_exercises
       .map((row) => ({
         exerciseId: row.exercises.id,
@@ -46,6 +53,7 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
         unit: row.exercises.unit,
         tracksLoad: row.exercises.tracks_load,
         note: row.note,
+        targetLoadKg: row.target_load_kg,
       }))
       .sort((a, b) => a.position - b.position),
   }

@@ -1,0 +1,179 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { ReviewData } from '../../../src/lib/domain/weeklyReview'
+
+const api = vi.hoisted(() => ({
+  fetchReviewData: vi.fn(),
+  fetchProposals: vi.fn(),
+  hasReview: vi.fn(),
+  requestReview: vi.fn(),
+  acceptProposal: vi.fn(),
+  refuseProposal: vi.fn(),
+}))
+
+vi.mock('../../../src/features/review/reviewApi', () => api)
+
+import { useWeeklyReview } from '../../../src/features/review/useWeeklyReview'
+
+// Lundi 21 décembre 2026, 10 h à Paris : la période va du 14 au 20.
+const date = new Date('2026-12-21T09:00:00Z')
+
+const empty: ReviewData = {
+  today: '2026-12-21',
+  programWeekdays: [1, 2, 3, 4],
+  proteinTargetG: 120,
+  sessions: [],
+  exercises: [],
+  nutrition: [],
+  weighIns: [],
+  waists: [],
+}
+
+const presseAt40 = ['2026-11-30', '2026-12-07', '2026-12-14'].map((day) => ({
+  day,
+  load: 40,
+  allRepsCompleted: false,
+}))
+
+// Trois séances à 40 kg sans valider : une stagnation, de quoi demander un bilan.
+const stagnating: ReviewData = {
+  ...empty,
+  sessions: presseAt40.map(({ day }) => ({ day, programDayId: 'd1', status: 'partial' as const })),
+  exercises: [{ slug: 'presse-cuisses', name: 'Presse à cuisses', entries: presseAt40 }],
+}
+
+const names = { 'presse-cuisses': 'Presse à cuisses', 'hack-squat': 'Hack squat' }
+
+const deload = {
+  id: 'p1',
+  kind: 'load' as const,
+  target: 'presse-cuisses',
+  change: { loadKg: 36 },
+  rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg pour reconstruire.',
+  status: 'pending' as const,
+}
+
+const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const }
+
+beforeEach(() => {
+  Object.values(api).forEach((fn) => fn.mockReset())
+  api.fetchReviewData.mockResolvedValue({ data: stagnating, names })
+  api.fetchProposals.mockResolvedValue({ pending: [], history: [] })
+  api.hasReview.mockResolvedValue(false)
+  api.requestReview.mockResolvedValue({ proposals: [deload] })
+  api.acceptProposal.mockResolvedValue(undefined)
+  api.refuseProposal.mockResolvedValue(undefined)
+})
+
+async function ready() {
+  const view = renderHook(() => useWeeklyReview(date))
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  await waitFor(() => expect(view.result.current.generating).toBe(false))
+  return view
+}
+
+test('un historique vide donne un état initial, sans demander de bilan', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: empty, names })
+
+  const { result } = await ready()
+
+  expect(result.current.empty).toBe(true)
+  expect(result.current.proposals).toEqual([])
+  expect(api.requestReview).not.toHaveBeenCalled()
+})
+
+test('les chiffres de la période sont calculés à partir des données', async () => {
+  const { result } = await ready()
+
+  expect(result.current.stats).toMatchObject({
+    from: '2026-12-14',
+    to: '2026-12-20',
+    sessions: { done: 1 },
+  })
+  expect(result.current.signals.map((signal) => signal.kind)).toContain('stagnation')
+})
+
+test('avec des signaux et sans bilan cette semaine, le bilan est demandé une fois', async () => {
+  const { result } = await ready()
+
+  expect(api.hasReview).toHaveBeenCalledWith('2026-12-21')
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+  expect(api.requestReview).toHaveBeenCalledWith({
+    signals: expect.arrayContaining([expect.objectContaining({ kind: 'stagnation' })]),
+    summary: expect.objectContaining({ from: '2026-12-14', to: '2026-12-20' }),
+  })
+  expect(result.current.proposals).toEqual([deload])
+})
+
+test('un bilan déjà établi cette semaine n est pas redemandé', async () => {
+  api.hasReview.mockResolvedValue(true)
+  api.fetchProposals.mockResolvedValue({ pending: [deload], history: [] })
+
+  const { result } = await ready()
+
+  expect(api.requestReview).not.toHaveBeenCalled()
+  expect(result.current.proposals).toEqual([deload])
+})
+
+test('sans signal, aucun bilan n est demandé', async () => {
+  const quiet: ReviewData = {
+    ...empty,
+    nutrition: [{ day: '2026-12-18', proteinG: 130, targetMet: true, deviationDeclared: false }],
+  }
+  api.fetchReviewData.mockResolvedValue({ data: quiet, names })
+
+  const { result } = await ready()
+
+  expect(result.current.empty).toBe(false)
+  expect(api.requestReview).not.toHaveBeenCalled()
+})
+
+test('accepter une proposition crée une nouvelle version de programme', async () => {
+  const { result } = await ready()
+
+  await act(() => result.current.accept('p1'))
+
+  // Le versionnement se fait en base, d'un bloc (fonction accept_proposal).
+  expect(api.acceptProposal).toHaveBeenCalledWith('p1')
+  expect(result.current.proposals[0].status).toBe('accepted')
+})
+
+test('refuser une proposition ne modifie pas le programme', async () => {
+  const { result } = await ready()
+
+  await act(() => result.current.refuse('p1'))
+
+  expect(api.refuseProposal).toHaveBeenCalledWith('p1')
+  expect(api.acceptProposal).not.toHaveBeenCalled()
+  expect(result.current.proposals[0].status).toBe('rejected')
+})
+
+test('une proposition refusée trois fois n est plus proposée', async () => {
+  api.hasReview.mockResolvedValue(true)
+  api.fetchProposals.mockResolvedValue({ pending: [deload], history: [rejected, rejected, rejected] })
+
+  const { result } = await ready()
+
+  expect(result.current.proposals).toEqual([])
+})
+
+test('un versionnement refusé par la base est signalé sur la proposition', async () => {
+  api.acceptProposal.mockRejectedValue(new Error('programme modifié il y a moins de deux semaines'))
+  const { result } = await ready()
+
+  await act(() => result.current.accept('p1'))
+
+  expect(result.current.proposals[0]).toMatchObject({
+    status: 'pending',
+    error: expect.stringMatching(/deux semaines/),
+  })
+})
+
+test('un échec de l analyse est signalé, les chiffres restent affichés', async () => {
+  api.requestReview.mockRejectedValue(new Error('Bilan indisponible (502).'))
+
+  const { result } = await ready()
+
+  expect(result.current.generationError).toBeTruthy()
+  expect(result.current.stats).not.toBeNull()
+})

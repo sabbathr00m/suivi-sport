@@ -18,11 +18,12 @@ const monday = new Date('2026-11-16T18:00:00Z')
 // Vendredi 20 novembre 2026, 19h à Paris.
 const friday = new Date('2026-11-20T18:00:00Z')
 
-const base = { unit: 'reps', tracksLoad: true, note: null }
+const base = { unit: 'reps', tracksLoad: true, note: null, targetLoadKg: null }
 const programDay = {
   id: 'd1',
   name: 'Bas du corps A',
   weekday: 1,
+  since: '2026-11-01',
   exercises: [
     { ...base, exerciseId: 'presse', name: 'Presse à cuisses', position: 1, targetSets: 4, targetReps: 10 },
     { ...base, exerciseId: 'curl', name: 'Leg curl allongé', position: 2, targetSets: 3, targetReps: 12 },
@@ -288,4 +289,39 @@ test('une dernière série non synchronisée ne termine pas la séance', async (
   })
 
   expect(api.markSessionDone).not.toHaveBeenCalled()
+})
+
+// Une proposition « charge » acceptée fixe la charge de départ dans la nouvelle version.
+const withTargetLoad = (targetLoadKg: number) => ({
+  ...programDay,
+  since: '2026-11-14',
+  exercises: programDay.exercises.map((exercise) => ({
+    ...exercise,
+    targetLoadKg: exercise.exerciseId === 'presse' ? targetLoadKg : null,
+  })),
+})
+
+test('une charge fixée par une proposition acceptée est proposée à la séance suivante', async () => {
+  api.fetchProgramDay.mockResolvedValue(withTargetLoad(36))
+  api.fetchLoadHistory.mockResolvedValue({
+    presse: [{ day: '2026-11-09', load: 40, allRepsCompleted: false }],
+  })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 40, suggestedLoad: 36 })
+})
+
+test('après une séance à la charge fixée, la règle de progression reprend la main', async () => {
+  api.fetchProgramDay.mockResolvedValue(withTargetLoad(36))
+  api.fetchLoadHistory.mockResolvedValue({
+    presse: [
+      { day: '2026-11-09', load: 40, allRepsCompleted: false },
+      { day: '2026-11-14', load: 36, allRepsCompleted: true },
+    ],
+  })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 36, suggestedLoad: 38.5 })
 })

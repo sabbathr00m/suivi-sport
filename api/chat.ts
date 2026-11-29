@@ -18,14 +18,24 @@ const RequestSchema = z.object({
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
     .max(20)
     .default([]),
-  context: z.object({
-    kind: z.literal('session'),
-    day: z.iso.date(),
-    sessionName: z.string().max(120).nullable(),
-    exercise: ExerciseOptionSchema.extend({
-      alternatives: z.array(ExerciseOptionSchema).max(20),
-    }).nullable(),
-  }),
+  context: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('session'),
+      day: z.iso.date(),
+      sessionName: z.string().max(120).nullable(),
+      exercise: ExerciseOptionSchema.extend({
+        alternatives: z.array(ExerciseOptionSchema).max(20),
+      }).nullable(),
+    }),
+    z.object({
+      kind: z.literal('proposal'),
+      proposal: z.object({
+        kind: z.enum(['load', 'volume', 'protein_target', 'exercise_swap']),
+        title: z.string().max(200),
+        rationale: z.string().max(1000),
+      }),
+    }),
+  ]),
 })
 
 /** Ce que le modèle doit renvoyer ; tout le reste est vérifié ici, pas cru sur parole. */
@@ -46,6 +56,10 @@ Dans tous les autres cas, action vaut "none" et replacementSlug null. Pour une d
 
 Ne donnez jamais de conseil médical, de diagnostic, ni de conseil sur un médicament ou un complément. Si Brayan évoque une douleur ou une blessure, renvoyez-le vers un professionnel de santé, sans rien ajouter.`
 
+const PROPOSAL_RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle pour perdre du poids en gardant son muscle. Il discute avec vous une proposition d’ajustement issue de son bilan hebdomadaire. Expliquez-la et répondez à ses questions en vous appuyant sur son raisonnement ; si une objection de Brayan est fondée, dites-le franchement. Vous ne pouvez ni modifier la proposition ni l’appliquer : il l’acceptera ou la refusera lui-même dans l’écran du bilan. Répondez en français, en le vouvoyant, en quelques phrases. Mettez toujours action à "none" et replacementSlug à null.
+
+Ne donnez jamais de conseil médical, de diagnostic, ni de conseil sur un médicament ou un complément. Si Brayan évoque une douleur ou une blessure, renvoyez-le vers un professionnel de santé, sans rien ajouter.`
+
 const FALLBACK = 'Je n’ai pas bien compris. Pouvez-vous reformuler ?'
 const NO_SESSION_TODAY = 'Aucune séance n’est au programme aujourd’hui : il n’y a rien à déclarer.'
 
@@ -57,6 +71,7 @@ const answer = (reply: string): ChatAnswer => ({
 })
 
 type Context = ChatRequest['context']
+type SessionContext = Extract<Context, { kind: 'session' }>
 
 function formatDay(day: string): string {
   return new Intl.DateTimeFormat('fr-FR', {
@@ -70,6 +85,16 @@ function formatDay(day: string): string {
 
 /** Contexte compact : la séance, l'exercice et ses remplaçants — jamais l'historique des données. */
 function systemPrompt(context: Context): string {
+  if (context.kind === 'proposal') {
+    const { title, rationale } = context.proposal
+    return [
+      PROPOSAL_RULES,
+      '',
+      'Proposition discutée :',
+      `- ${title}`,
+      `- Raisonnement : ${rationale}`,
+    ].join('\n')
+  }
   const lines = [
     RULES,
     '',
@@ -94,7 +119,7 @@ function systemPrompt(context: Context): string {
   return lines.join('\n')
 }
 
-function listedReplacements(context: Context): string {
+function listedReplacements(context: SessionContext): string {
   const { exercise } = context
   if (!exercise || exercise.alternatives.length === 0) {
     return 'Je n’ai pas de remplaçant prévu pour cet exercice dans le catalogue.'
@@ -113,6 +138,9 @@ function interpret(reply: ModelReply, context: Context): ChatAnswer {
   const output = parsed.data
 
   if (containsMedicalAdvice(output.reply)) return answer(HEALTH_REFERRAL)
+
+  // Sur une proposition, on discute seulement : ni remplaçant ni déclaration.
+  if (context.kind === 'proposal') return answer(output.reply)
 
   if (output.replacementSlug !== null) {
     const replacement = context.exercise?.alternatives.find(
