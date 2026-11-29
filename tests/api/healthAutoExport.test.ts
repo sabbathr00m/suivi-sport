@@ -1,0 +1,107 @@
+// @vitest-environment node
+import { expect, test } from 'vitest'
+import { fromHealthAutoExport, haeDate, HAE_METRIC_NAMES } from '../../api/_lib/healthAutoExport'
+import { metricsPayload, workoutsPayload } from './healthAutoExportFixtures'
+
+const metricsOf = (...metrics: unknown[]) => ({ data: { metrics } })
+
+test('les cumuls gardent la plus grande valeur du jour, les autres la moyenne', () => {
+  expect(fromHealthAutoExport(metricsPayload)!.daily).toEqual(expect.arrayContaining([
+    { day: '2026-11-27', metric: 'steps', value: 9120 },
+    { day: '2026-11-28', metric: 'steps', value: 7015 },
+    { day: '2026-11-28', metric: 'resting_hr', value: 57 },
+    { day: '2026-11-28', metric: 'hrv', value: 47 },
+  ]))
+})
+
+test('les mesures de la liste blanche donnent exactement cinq lignes', () => {
+  expect(fromHealthAutoExport(metricsPayload)!.daily).toHaveLength(5)
+})
+
+test('une distance en mètres ou en miles est convertie en kilomètres', () => {
+  const day = '2026-11-28 00:00:00 +0100'
+  expect(fromHealthAutoExport(metricsPayload)!.daily).toContainEqual(
+    { day: '2026-11-28', metric: 'distance_km', value: 5.4 })
+  const miles = fromHealthAutoExport(metricsOf(
+    { name: 'walking_running_distance', units: 'mi', data: [{ date: day, qty: 2 }] }))!
+  expect(miles.daily).toEqual([{ day: '2026-11-28', metric: 'distance_km', value: 3.219 }])
+})
+
+test('une unité de distance inconnue est ignorée et signalée par nom', () => {
+  const batch = fromHealthAutoExport(metricsOf(
+    { name: 'walking_running_distance', units: 'ft', data: [{ date: '2026-11-28 00:00:00 +0100', qty: 900 }] }))!
+  expect(batch.daily.filter((row) => row.metric === 'distance_km')).toEqual([])
+  expect(batch.ignored).toContain('walking_running_distance (ft)')
+})
+
+test('calories et données médicales sont ignorées et signalées par nom', () => {
+  expect(fromHealthAutoExport(metricsPayload)!.ignored).toEqual(['active_energy', 'blood_oxygen_saturation'])
+})
+
+test('les noms ignorés sont uniques et triés', () => {
+  const entry = { date: '2026-11-28 00:00:00 +0100', qty: 1 }
+  const batch = fromHealthAutoExport(metricsOf(
+    { name: 'zinc', units: 'mg', data: [entry] },
+    { name: 'active_energy', units: 'kcal', data: [entry] },
+    { name: 'zinc', units: 'mg', data: [entry] }))!
+  expect(batch.ignored).toEqual(['active_energy', 'zinc'])
+})
+
+test('les deux noms de la récupération cardio donnent hr_recovery', () => {
+  expect(HAE_METRIC_NAMES.cardio_recovery).toBe('hr_recovery')
+  expect(HAE_METRIC_NAMES.heart_rate_recovery_one_minute).toBe('hr_recovery')
+})
+
+test('une nuit est datée du jour du réveil', () => {
+  expect(fromHealthAutoExport(metricsPayload)!.nights).toEqual([{
+    night: '2026-11-29', asleepH: 6.75, deepH: 1.05, coreH: 3.9, remH: 1.8, awakeH: 0.4, inBedH: 7.3,
+    sleepStart: '2026-11-28T23:52:00+01:00', sleepEnd: '2026-11-29T07:10:00+01:00',
+  }])
+})
+
+test('une nuit au lit sans sommeil mesuré est ignorée', () => {
+  const batch = fromHealthAutoExport(metricsOf({ name: 'sleep_analysis', units: 'hr', data: [{
+    date: '2026-11-29 00:00:00 +0100', totalSleep: 0, inBed: 8.1,
+    sleepStart: '2026-11-28 23:00:00 +0100', sleepEnd: '2026-11-29 07:00:00 +0100' }] }))!
+  expect(batch.nights).toEqual([])
+})
+
+test('un entraînement garde durée, fréquence cardiaque et distance, jamais ses calories', () => {
+  const { workouts } = fromHealthAutoExport(workoutsPayload)!
+  expect(workouts).toEqual([
+    { externalId: 'A1B2-C3', kind: 'Outdoor Walk', startedAt: '2026-11-28T17:05:00+01:00',
+      endedAt: '2026-11-28T17:52:00+01:00', durationS: 2820, avgHr: 112, maxHr: 131, distanceKm: 3.9 },
+    { externalId: 'D4E5-F6', kind: 'Traditional Strength Training', startedAt: '2026-11-27T19:02:00+01:00',
+      endedAt: '2026-11-27T19:55:00+01:00', durationS: 3180, avgHr: null, maxHr: null, distanceKm: null },
+  ])
+  expect(JSON.stringify(workouts)).not.toMatch(/energy|kcal|calor/i)
+})
+
+test('la fréquence cardiaque à plat et la distance en miles sont lues', () => {
+  const batch = fromHealthAutoExport({ data: { workouts: [{
+    id: 'X1', name: 'Running', start: '2026-11-28 10:00:00 +0100', end: '2026-11-28 10:30:00 +0100',
+    duration: 1800, avgHeartRate: { qty: 150, units: 'count/min' }, maxHeartRate: { qty: 170, units: 'count/min' },
+    distance: { qty: 2, units: 'mi' } }] } })!
+  expect(batch.workouts[0]).toMatchObject({ avgHr: 150, maxHr: 170, distanceKm: 3.219 })
+})
+
+test('une date en heure d été garde son jour local', () => {
+  expect(haeDate('2026-03-29 00:30:00 +0200')).toEqual({ day: '2026-03-29', iso: '2026-03-29T00:30:00+02:00' })
+})
+
+test('une date illisible vaut null', () => {
+  expect(haeDate('hier soir')).toBeNull()
+})
+
+test('une valeur négative ou non numérique est ignorée', () => {
+  const date = '2026-11-28 00:00:00 +0100'
+  const batch = fromHealthAutoExport(metricsOf(
+    { name: 'step_count', units: 'count', data: [{ date, qty: -5 }, { date, qty: 'abc' }] }))!
+  expect(batch.daily).toEqual([])
+})
+
+test('un corps sans data n est pas un envoi Health Auto Export', () => {
+  expect(fromHealthAutoExport({})).toBeNull()
+  expect(fromHealthAutoExport(null)).toBeNull()
+  expect(fromHealthAutoExport({ data: 3 })).toBeNull()
+})

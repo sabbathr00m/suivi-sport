@@ -1,0 +1,199 @@
+import { CUMULATIVE_METRICS, type HealthMetric } from '../../src/lib/domain/healthMetrics.js'
+
+/**
+ * Adaptateur Health Auto Export : transforme le JSON de l'app iOS en lignes de notre modèle.
+ * Module pur (aucune entrée-sortie). Lecture tolérante : une entrée invalide est sautée,
+ * le reste passe. Les calories, le tracé GPS et les données médicales ne sont jamais lus.
+ */
+
+export type DailyRow = { day: string; metric: HealthMetric; value: number }
+export type SleepRow = {
+  night: string
+  asleepH: number
+  deepH: number | null
+  coreH: number | null
+  remH: number | null
+  awakeH: number | null
+  inBedH: number | null
+  sleepStart: string | null
+  sleepEnd: string | null
+}
+export type WorkoutRow = {
+  externalId: string
+  kind: string
+  startedAt: string
+  endedAt: string
+  durationS: number
+  avgHr: number | null
+  maxHr: number | null
+  distanceKm: number | null
+}
+export type HealthBatch = {
+  daily: DailyRow[]
+  nights: SleepRow[]
+  workouts: WorkoutRow[]
+  /** Noms des mesures reçues mais écartées, uniques et triés. */
+  ignored: string[]
+}
+
+/**
+ * Liste blanche : nom JSON de Health Auto Export (snake_case) → notre mesure. Le nom de la
+ * récupération cardio est incertain dans la documentation : on accepte les deux.
+ */
+export const HAE_METRIC_NAMES: Record<string, HealthMetric> = {
+  step_count: 'steps',
+  resting_heart_rate: 'resting_hr',
+  heart_rate_variability: 'hrv',
+  vo2_max: 'vo2max',
+  walking_running_distance: 'distance_km',
+  flights_climbed: 'flights',
+  apple_exercise_time: 'exercise_min',
+  apple_stand_hour: 'stand_hours',
+  cardio_recovery: 'hr_recovery',
+  heart_rate_recovery_one_minute: 'hr_recovery',
+}
+
+const KM_PER_UNIT: Record<string, number> = { km: 1, m: 0.001, mi: 1.609344 }
+
+type Obj = Record<string, unknown>
+
+const isObject = (value: unknown): value is Obj =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const round3 = (value: number) => Math.round(value * 1000) / 1000
+
+/** Nombre fini et positif ou nul, sinon `null`. */
+function quantity(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+const DATE_PATTERN = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) ([+-])(\d{2})(\d{2})$/
+
+/** « 2026-11-28 23:52:00 +0100 » → jour local et instant ISO ; `null` si illisible. */
+export function haeDate(text: string): { day: string; iso: string } | null {
+  const match = DATE_PATTERN.exec(typeof text === 'string' ? text.trim() : '')
+  if (!match) return null
+  const [, day, time, sign, offsetHours, offsetMinutes] = match
+  const iso = `${day}T${time}${sign}${offsetHours}:${offsetMinutes}`
+  if (Number.isNaN(Date.parse(iso))) return null
+  return { day, iso }
+}
+
+const dateOf = (value: unknown) => (typeof value === 'string' ? haeDate(value) : null)
+
+/** Distance en kilomètres (3 décimales), `null` si la quantité ou l'unité est inutilisable. */
+function toKilometres(qty: unknown, units: unknown): number | null {
+  const amount = quantity(qty)
+  const factor = typeof units === 'string' ? KM_PER_UNIT[units] : undefined
+  if (amount === null || factor === undefined) return null
+  return round3(amount * factor)
+}
+
+function readSleep(entry: unknown): SleepRow | null {
+  if (!isObject(entry)) return null
+  const asleepH = quantity(entry.totalSleep)
+  if (asleepH === null || asleepH <= 0) return null
+  const start = dateOf(entry.sleepStart)
+  const end = dateOf(entry.sleepEnd)
+  const night = (end ?? dateOf(entry.date))?.day
+  if (!night) return null
+  return {
+    night,
+    asleepH,
+    deepH: quantity(entry.deep),
+    coreH: quantity(entry.core),
+    remH: quantity(entry.rem),
+    awakeH: quantity(entry.awake),
+    inBedH: quantity(entry.inBed),
+    sleepStart: start?.iso ?? null,
+    sleepEnd: end?.iso ?? null,
+  }
+}
+
+function readWorkout(entry: unknown): WorkoutRow | null {
+  if (!isObject(entry)) return null
+  const start = dateOf(entry.start)
+  const end = dateOf(entry.end)
+  const durationS = quantity(entry.duration)
+  if (typeof entry.id !== 'string' || entry.id === '') return null
+  if (typeof entry.name !== 'string' || !start || !end || durationS === null) return null
+
+  const heartRate = isObject(entry.heartRate) ? entry.heartRate : {}
+  const qtyOf = (value: unknown) => (isObject(value) ? quantity(value.qty) : null)
+  const distance = isObject(entry.distance) ? entry.distance : {}
+
+  return {
+    externalId: entry.id,
+    kind: entry.name,
+    startedAt: start.iso,
+    endedAt: end.iso,
+    durationS,
+    avgHr: qtyOf(heartRate.avg) ?? qtyOf(entry.avgHeartRate),
+    maxHr: qtyOf(heartRate.max) ?? qtyOf(entry.maxHeartRate),
+    distanceKm: toKilometres(distance.qty, distance.units),
+  }
+}
+
+/** Plusieurs valeurs pour un même jour : maximum pour un cumul, moyenne sinon. */
+function mergeDaily(values: Map<string, number[]>): DailyRow[] {
+  const rows: DailyRow[] = []
+  for (const [key, list] of values) {
+    const [day, metric] = key.split('|') as [string, HealthMetric]
+    const value = CUMULATIVE_METRICS.includes(metric)
+      ? Math.max(...list)
+      : round3(list.reduce((sum, item) => sum + item, 0) / list.length)
+    rows.push({ day, metric, value })
+  }
+  return rows
+}
+
+/** `null` si le corps n'a pas la forme `{ data: { metrics?, workouts? } }`. */
+export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
+  if (!isObject(payload) || !isObject(payload.data)) return null
+  const { metrics, workouts } = payload.data
+
+  const dailyValues = new Map<string, number[]>()
+  const nights: SleepRow[] = []
+  const ignored = new Set<string>()
+
+  for (const metric of Array.isArray(metrics) ? metrics : []) {
+    if (!isObject(metric) || typeof metric.name !== 'string') continue
+    const entries = Array.isArray(metric.data) ? metric.data : []
+
+    if (metric.name === 'sleep_analysis') {
+      for (const entry of entries) {
+        const night = readSleep(entry)
+        if (night) nights.push(night)
+      }
+      continue
+    }
+
+    const ours = Object.hasOwn(HAE_METRIC_NAMES, metric.name) ? HAE_METRIC_NAMES[metric.name] : undefined
+    if (!ours) {
+      ignored.add(metric.name)
+      continue
+    }
+    if (ours === 'distance_km' && !(typeof metric.units === 'string' && metric.units in KM_PER_UNIT)) {
+      ignored.add(`${metric.name} (${String(metric.units)})`)
+      continue
+    }
+
+    for (const entry of entries) {
+      if (!isObject(entry)) continue
+      const when = dateOf(entry.date)
+      const qty = quantity(entry.qty)
+      if (!when || qty === null) continue
+      const value = ours === 'distance_km' ? toKilometres(qty, metric.units) : qty
+      if (value === null) continue
+      const key = `${when.day}|${ours}`
+      dailyValues.set(key, [...(dailyValues.get(key) ?? []), value])
+    }
+  }
+
+  return {
+    daily: mergeDaily(dailyValues),
+    nights,
+    workouts: (Array.isArray(workouts) ? workouts : []).flatMap((entry) => readWorkout(entry) ?? []),
+    ignored: [...ignored].sort(),
+  }
+}
