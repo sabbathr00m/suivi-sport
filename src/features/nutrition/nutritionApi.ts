@@ -54,6 +54,15 @@ export async function saveDay(input: SaveDayInput): Promise<void> {
   if (error) throw error
 }
 
+/** Marque la journée comme écart, sans toucher aux saisies déjà faites ce jour-là. */
+export async function declareDeviation(day: string): Promise<void> {
+  // L'upsert ne réécrit que les colonnes envoyées : les repas du jour restent en place.
+  const { error } = await supabase
+    .from('nutrition_days')
+    .upsert({ day, deviation_declared: true }, { onConflict: 'user_id,day' })
+  if (error) throw error
+}
+
 export async function saveQuickMeals(meals: Meal[]): Promise<void> {
   const { data: auth } = await supabase.auth.getUser()
   if (!auth.user) throw new Error('Session expirée.')

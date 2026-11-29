@@ -126,6 +126,43 @@ function sessionIdFor(day: string, programDayId: string): Promise<string> {
   return pending
 }
 
+export type MissedSessionInput = { day: string; programDayId: string; reason: string | null }
+
+/**
+ * Marque la séance prévue ce jour-là comme manquée. Refusé si des séries y sont déjà
+ * enregistrées : une séance commencée n'est pas une séance manquée.
+ */
+export async function declareMissedSession(input: MissedSessionInput): Promise<void> {
+  const existing = await supabase
+    .from('sessions')
+    .select('id, session_sets(id)')
+    .eq('session_date', input.day)
+    .eq('program_day_id', input.programDayId)
+    .limit(1)
+    .maybeSingle()
+  if (existing.error) throw existing.error
+
+  if (existing.data) {
+    if (existing.data.session_sets.length > 0) {
+      throw new Error('Des séries sont déjà enregistrées pour cette séance.')
+    }
+    const { error } = await supabase
+      .from('sessions')
+      .update({ status: 'skipped', skip_reason: input.reason })
+      .eq('id', existing.data.id)
+    if (error) throw error
+    return
+  }
+
+  const { error } = await supabase.from('sessions').insert({
+    session_date: input.day,
+    program_day_id: input.programDayId,
+    status: 'skipped',
+    skip_reason: input.reason,
+  })
+  if (error) throw error
+}
+
 /** Écrit une série. Rejouable sans doublon : même séance, même exercice, même numéro. */
 export async function saveSet(input: SaveSetInput): Promise<void> {
   const sessionId = await sessionIdFor(input.day, input.programDayId)

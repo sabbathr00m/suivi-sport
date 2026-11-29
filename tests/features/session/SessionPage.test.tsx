@@ -9,6 +9,23 @@ vi.mock('../../../src/features/session/useSessionLog', () => ({
   useSessionLog: () => hook.value,
 }))
 
+// Le panneau de chat est rendu pour de vrai ; seul son accès au réseau est remplacé.
+const chatHook = vi.hoisted(() => ({ contexts: [] as unknown[] }))
+vi.mock('../../../src/features/chat/useChat', () => ({
+  useChat: (context: unknown) => {
+    chatHook.contexts.push(context)
+    return {
+      loading: false,
+      exercise: null,
+      messages: [],
+      pending: false,
+      error: null,
+      send: async () => {},
+      confirm: async () => {},
+    }
+  },
+}))
+
 import { SessionPage } from '../../../src/features/session/SessionPage'
 
 const exercise = (overrides: Partial<ProgramExercise>): ProgramExercise => ({
@@ -195,4 +212,47 @@ test('une erreur de chargement propose de réessayer au lieu d annoncer un repos
   await user.click(screen.getByRole('button', { name: 'Réessayer' }))
 
   expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('chaque exercice ouvre l assistant sur cet exercice', async () => {
+  const user = userEvent.setup()
+  render(<SessionPage date={mondayDate} />)
+
+  await user.click(within(card('Presse à cuisses')).getByRole('button', { name: 'Demander à l’assistant' }))
+
+  expect(screen.getByRole('dialog', { name: /Presse à cuisses/ })).toBeInTheDocument()
+  expect(chatHook.contexts.at(-1)).toEqual({
+    kind: 'session',
+    day: '2026-11-16',
+    programDayId: 'd1',
+    sessionName: 'Bas du corps A',
+    exerciseId: 'presse',
+  })
+})
+
+test('l assistant de la séance s ouvre sans exercice, puis se referme', async () => {
+  const user = userEvent.setup()
+  render(<SessionPage date={mondayDate} />)
+
+  await user.click(screen.getByRole('button', { name: 'Assistant' }))
+
+  expect(chatHook.contexts.at(-1)).toMatchObject({ programDayId: 'd1', exerciseId: null })
+  await user.click(screen.getByRole('button', { name: 'Fermer' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('un jour de repos, l assistant reste accessible', async () => {
+  setHook({ day: null })
+  const user = userEvent.setup()
+  render(<SessionPage date={new Date('2026-11-20T18:00:00Z')} />)
+
+  await user.click(screen.getByRole('button', { name: 'Assistant' }))
+
+  expect(chatHook.contexts.at(-1)).toEqual({
+    kind: 'session',
+    day: '2026-11-20',
+    programDayId: null,
+    sessionName: null,
+    exerciseId: null,
+  })
 })

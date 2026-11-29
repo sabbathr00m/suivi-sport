@@ -1,13 +1,19 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import { parisDay } from '../../lib/domain/week'
 import { formatNumber } from '../../lib/format'
+import { ChatPanel } from '../chat/ChatPanel'
 import { SetRow } from './SetRow'
 import type { ProgramExercise, SessionSet, SetInput } from './types'
 import { useSessionLog } from './useSessionLog'
 
 type Props = { date: Date }
 
+/** Chat ouvert depuis la séance : sur un exercice précis, ou en général. */
+type ChatTarget = { exerciseId: string | null; title: string }
+
 export function SessionPage({ date }: Props) {
   const { loading, error, reload, day, sets, logSet, retryFailed } = useSessionLog(date)
+  const [chat, setChat] = useState<ChatTarget | null>(null)
 
   if (loading) return <main className="page" aria-busy="true" />
 
@@ -25,11 +31,40 @@ export function SessionPage({ date }: Props) {
     )
   }
 
+  const header = (title: string) => (
+    <div className="row row--between">
+      <h1>{title}</h1>
+      <button
+        type="button"
+        className="button button--ghost"
+        onClick={() => setChat({ exerciseId: null, title: 'Assistant' })}
+      >
+        Assistant
+      </button>
+    </div>
+  )
+
+  const chatPanel = chat && (
+    <ChatPanel
+      key={chat.exerciseId ?? 'assistant'}
+      context={{
+        kind: 'session',
+        day: parisDay(date),
+        programDayId: day?.id ?? null,
+        sessionName: day?.name ?? null,
+        exerciseId: chat.exerciseId,
+      }}
+      title={chat.title}
+      onClose={() => setChat(null)}
+    />
+  )
+
   if (!day) {
     return (
       <main className="page">
-        <h1>Repos</h1>
+        {header('Repos')}
         <p className="muted">Pas de séance au programme aujourd’hui. C’est là que le muscle se construit.</p>
+        {chatPanel}
       </main>
     )
   }
@@ -38,7 +73,7 @@ export function SessionPage({ date }: Props) {
 
   return (
     <main className="page">
-      <h1>{day.name}</h1>
+      {header(day.name)}
 
       {hasFailed && (
         <div className="notice notice--warn stack">
@@ -58,8 +93,11 @@ export function SessionPage({ date }: Props) {
             // Optimiste : on n'attend pas le réseau, l'échec se lit sur la série.
             void logSet(input).catch(() => {})
           }}
+          onAsk={() => setChat({ exerciseId: exercise.exerciseId, title: exercise.name })}
         />
       ))}
+
+      {chatPanel}
     </main>
   )
 }
@@ -68,10 +106,12 @@ function ExerciseCard({
   exercise,
   sets,
   onLog,
+  onAsk,
 }: {
   exercise: ProgramExercise
   sets: SessionSet[]
   onLog(input: SetInput): void
+  onAsk(): void
 }) {
   const titleId = useId()
   const unit = exercise.unit === 'seconds' ? ' s' : ''
@@ -114,6 +154,10 @@ function ExerciseCard({
       )}
 
       <SetRow exercise={exercise} onLog={onLog} />
+
+      <button type="button" className="button button--ghost" onClick={onAsk}>
+        Demander à l’assistant
+      </button>
     </section>
   )
 }
