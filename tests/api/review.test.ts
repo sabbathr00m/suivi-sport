@@ -428,6 +428,19 @@ test('une hausse de charge est écartée quand la récupération est mauvaise', 
   expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: raise, reason: 'poor_recovery' }])
 })
 
+test('un commentaire de cinq phrases garde les quatre premières et les propositions', async () => {
+  const sentences = [1, 2, 3, 4, 5].map((n) => `Séance numéro ${n} validée.`)
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: sentences, proposals: [deload] }))
+
+  const { body } = await review()
+
+  expect(body.commentary).toEqual(sentences.slice(0, 4))
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: sentences[4], reason: 'commentary:over_limit' },
+  ])
+})
+
 test('un bilan déjà établi renvoie son commentaire sans appeler le modèle', async () => {
   anthropic.callModel.mockResolvedValue(modelReply({ commentary: [stepsSentence], proposals: [] }))
   await review()
