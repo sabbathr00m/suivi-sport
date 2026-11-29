@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 
-const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), verifyOtp: vi.fn() }))
+const auth = vi.hoisted(() => ({ signInWithPassword: vi.fn(), signInWithOtp: vi.fn() }))
 
 vi.mock('../../../src/lib/supabase', () => ({ supabase: { auth } }))
 
@@ -11,132 +11,125 @@ import { LoginPage } from '../../../src/features/auth/LoginPage'
 type User = ReturnType<typeof userEvent.setup>
 
 beforeEach(() => {
+  auth.signInWithPassword.mockReset()
   auth.signInWithOtp.mockReset()
-  auth.verifyOtp.mockReset()
-  auth.signInWithOtp.mockResolvedValue({ error: null })
-  auth.verifyOtp.mockResolvedValue({ data: { session: {}, user: {} }, error: null })
+  auth.signInWithPassword.mockResolvedValue({ data: { session: {}, user: {} }, error: null })
+  auth.signInWithOtp.mockResolvedValue({ data: { session: null, user: null }, error: null })
 })
 
-async function submit(email: string): Promise<User> {
+async function fill(email: string, password: string): Promise<User> {
   const user = userEvent.setup()
   render(<LoginPage />)
-  await user.type(screen.getByLabelText('Adresse e-mail'), email)
-  await user.click(screen.getByRole('button', { name: 'Recevoir le lien' }))
+  if (email) await user.type(screen.getByLabelText('Adresse e-mail'), email)
+  if (password) await user.type(screen.getByLabelText('Mot de passe'), password)
   return user
 }
 
-async function enterCode(user: User, code: string) {
-  const field = await screen.findByLabelText('Code reçu par e-mail')
-  if (code) await user.type(field, code)
-  await user.click(screen.getByRole('button', { name: 'Se connecter' }))
-}
+const signIn = (user: User) => user.click(screen.getByRole('button', { name: 'Se connecter' }))
+const askLink = (user: User) =>
+  user.click(screen.getByRole('button', { name: 'Recevoir un lien par e-mail' }))
 
-test('envoie un lien magique sans créer de compte et confirme l envoi', async () => {
-  await submit('moi@example.com')
+test('connecte avec l adresse et le mot de passe, tel que saisi', async () => {
+  const user = await fill('moi@example.com', ' un mot de passe solide ')
+
+  await signIn(user)
+
+  expect(auth.signInWithPassword).toHaveBeenCalledWith({
+    email: 'moi@example.com',
+    password: ' un mot de passe solide ',
+  })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('signale une adresse ou un mot de passe incorrect et permet de réessayer', async () => {
+  auth.signInWithPassword.mockResolvedValue({
+    data: { session: null, user: null },
+    error: { status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' },
+  })
+  const user = await fill('moi@example.com', 'mauvais mot de passe')
+
+  await signIn(user)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/incorrect/)
+  expect(screen.getByRole('button', { name: 'Se connecter' })).toBeEnabled()
+})
+
+test('distingue un réseau coupé d un mot de passe refusé', async () => {
+  auth.signInWithPassword.mockResolvedValue({
+    data: { session: null, user: null },
+    error: { status: 0, message: 'Failed to fetch' },
+  })
+  const user = await fill('moi@example.com', 'un mot de passe solide')
+
+  await signIn(user)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/réseau/)
+})
+
+test('signale des tentatives trop rapprochées', async () => {
+  auth.signInWithPassword.mockResolvedValue({
+    data: { session: null, user: null },
+    error: { status: 429, code: 'over_request_rate_limit', message: 'Request rate limit reached' },
+  })
+  const user = await fill('moi@example.com', 'un mot de passe solide')
+
+  await signIn(user)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Trop de tentatives/)
+})
+
+test('demande l adresse et le mot de passe avant d appeler le serveur', async () => {
+  const user = await fill('moi@example.com', '')
+
+  await signIn(user)
+
+  expect(screen.getByRole('alert')).toHaveTextContent(/mot de passe/)
+  expect(auth.signInWithPassword).not.toHaveBeenCalled()
+})
+
+test('envoie un lien de connexion en secours, sans créer de compte', async () => {
+  const user = await fill('moi@example.com', '')
+
+  await askLink(user)
 
   expect(auth.signInWithOtp).toHaveBeenCalledWith({
     email: 'moi@example.com',
     options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
   })
   expect(await screen.findByRole('status')).toHaveTextContent('moi@example.com')
+  expect(auth.signInWithPassword).not.toHaveBeenCalled()
 })
 
-test('affiche une erreur si l adresse est refusée', async () => {
+test('demande l adresse avant d envoyer un lien', async () => {
+  const user = await fill('', '')
+
+  await askLink(user)
+
+  expect(screen.getByRole('alert')).toHaveTextContent(/adresse/)
+  expect(auth.signInWithOtp).not.toHaveBeenCalled()
+})
+
+test('signale une adresse refusée pour le lien', async () => {
   auth.signInWithOtp.mockResolvedValue({
+    data: { session: null, user: null },
     error: { status: 422, code: 'otp_disabled', message: 'Signups not allowed for otp' },
   })
+  const user = await fill('autre@example.com', '')
 
-  await submit('autre@example.com')
+  await askLink(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(/adresse/)
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Code reçu par e-mail')).not.toBeInTheDocument()
 })
 
-test('distingue un réseau coupé d une adresse refusée', async () => {
-  auth.signInWithOtp.mockResolvedValue({ error: { status: 0, message: 'Failed to fetch' } })
-
-  await submit('moi@example.com')
-
-  expect(await screen.findByRole('alert')).toHaveTextContent(/réseau/)
-})
-
-test('signale une demande trop rapprochée sans masquer le code déjà reçu', async () => {
-  const user = await submit('moi@example.com')
-  await screen.findByLabelText('Code reçu par e-mail')
+test('signale une demande de lien trop rapprochée', async () => {
   auth.signInWithOtp.mockResolvedValue({
+    data: { session: null, user: null },
     error: { status: 429, code: 'over_email_send_rate_limit', message: 'email rate limit exceeded' },
   })
+  const user = await fill('moi@example.com', '')
 
-  await user.click(screen.getByRole('button', { name: 'Recevoir le lien' }))
+  await askLink(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent(/Trop de demandes/)
-  expect(screen.getByLabelText('Code reçu par e-mail')).toBeInTheDocument()
-})
-
-test('après l envoi, connecte avec le code reçu par e-mail', async () => {
-  const user = userEvent.setup()
-  render(<LoginPage />)
-  expect(screen.queryByLabelText('Code reçu par e-mail')).not.toBeInTheDocument()
-
-  await user.type(screen.getByLabelText('Adresse e-mail'), 'moi@example.com')
-  await user.click(screen.getByRole('button', { name: 'Recevoir le lien' }))
-  await enterCode(user, ' 123 456 ')
-
-  expect(auth.verifyOtp).toHaveBeenCalledWith({
-    email: 'moi@example.com',
-    token: '123456',
-    type: 'email',
-  })
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-})
-
-test('vérifie le code avec l adresse à laquelle il a été envoyé', async () => {
-  const user = await submit('moi@example.com')
-  const emailField = screen.getByLabelText('Adresse e-mail')
-  await user.clear(emailField)
-  await user.type(emailField, 'autre@example.com')
-
-  await enterCode(user, '123456')
-
-  expect(auth.verifyOtp).toHaveBeenCalledWith(
-    expect.objectContaining({ email: 'moi@example.com' }),
-  )
-})
-
-test.each(['', '12', 'abc123'])(
-  'refuse un code mal formé (%s) sans appeler le serveur',
-  async (code) => {
-    const user = await submit('moi@example.com')
-
-    await enterCode(user, code)
-
-    expect(screen.getByRole('alert')).toHaveTextContent(/chiffres/)
-    expect(auth.verifyOtp).not.toHaveBeenCalled()
-  },
-)
-
-test('signale un code invalide ou expiré et permet de réessayer', async () => {
-  auth.verifyOtp.mockResolvedValue({
-    data: { session: null, user: null },
-    error: { status: 403, code: 'otp_expired', message: 'Token has expired or is invalid' },
-  })
-  const user = await submit('moi@example.com')
-
-  await enterCode(user, '123456')
-
-  expect(await screen.findByRole('alert')).toHaveTextContent(/invalide ou expiré/)
-  expect(screen.getByRole('button', { name: 'Se connecter' })).toBeEnabled()
-})
-
-test('distingue un réseau coupé d un code refusé', async () => {
-  auth.verifyOtp.mockResolvedValue({
-    data: { session: null, user: null },
-    error: { status: 0, message: 'Failed to fetch' },
-  })
-  const user = await submit('moi@example.com')
-
-  await enterCode(user, '123456')
-
-  expect(await screen.findByRole('alert')).toHaveTextContent(/réseau/)
 })

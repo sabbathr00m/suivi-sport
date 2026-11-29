@@ -150,7 +150,7 @@ Règles codées en dur, non négociables par l'IA :
 
 Arbitrages que je tranche ici pour que l'implémentation ne reste pas bloquée :
 
-- **Authentification** : Supabase Auth par lien magique sur l'adresse mail de Brayan. Compte unique, pas d'inscription ouverte.
+- **Authentification** : Supabase Auth par adresse mail et mot de passe, rangé dans le gestionnaire de mots de passe de Brayan ; un lien magique par e-mail reste disponible en secours. Compte unique, pas d'inscription ouverte. *Révisé le 29 novembre 2026 : le lien magique seul ne convient pas. Ouvert depuis Mail, il connecte Safari et non l'app ajoutée à l'écran d'accueil, et le service d'e-mail gratuit de Supabase ne permet pas d'envoyer un code à la place.*
 - **Fuseau et semaine** : Europe/Paris, semaine du lundi au dimanche.
 - **Unités** : kilogrammes et centimètres.
 - **Déclenchement du bilan** : à l'ouverture par Brayan. Une relance par mail via une fonction planifiée est une amélioration ultérieure, pas une exigence de la v1.

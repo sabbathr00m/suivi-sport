@@ -16,7 +16,7 @@ test('affiche la page de connexion quand la session est nulle', () => {
 
   render(<App />)
 
-  expect(screen.getByRole('button', { name: 'Recevoir le lien' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Se connecter' })).toBeInTheDocument()
 })
 
 test('n affiche ni connexion ni application pendant le chargement', () => {
@@ -24,7 +24,7 @@ test('n affiche ni connexion ni application pendant le chargement', () => {
 
   render(<App />)
 
-  expect(screen.queryByRole('button', { name: 'Recevoir le lien' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Se connecter' })).not.toBeInTheDocument()
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
 })
 
@@ -34,5 +34,17 @@ test('affiche l application quand une session existe', () => {
   render(<App />)
 
   expect(screen.getByRole('navigation')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Recevoir le lien' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Se connecter' })).not.toBeInTheDocument()
+})
+
+test('propose de définir le mot de passe du compte connecté', () => {
+  state.value = {
+    session: { user: { id: 'u1', email: 'moi@example.com' } } as unknown as Session,
+    loading: false,
+  }
+
+  render(<App />)
+
+  expect(screen.getByText('Mot de passe', { selector: 'summary' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Compte')).toHaveValue('moi@example.com')
 })

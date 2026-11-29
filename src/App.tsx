@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
+import { PasswordForm } from './features/auth/PasswordForm'
 import { useSession } from './features/auth/useSession'
 import { MeasurementsPage } from './features/measurements/MeasurementsPage'
 import { NutritionPage } from './features/nutrition/NutritionPage'
@@ -46,6 +47,12 @@ export default function App() {
         {tab === 'nutrition' && <NutritionPage date={today} />}
         {tab === 'measurements' && <MeasurementsPage date={today} />}
         <div className="page">
+          <details className="card">
+            <summary>Mot de passe</summary>
+            <div className="details__body">
+              <PasswordForm email={session.user.email ?? ''} />
+            </div>
+          </details>
           <button type="button" className="button button--ghost" onClick={() => supabase.auth.signOut()}>
             Se déconnecter
           </button>
