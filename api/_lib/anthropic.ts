@@ -4,16 +4,26 @@ import type { ZodType } from 'zod'
 
 export type Tier = 'fast' | 'deep'
 
-type Route = { model: string; maxTokens: number; effort: 'low' | 'medium'; timeoutMs: number }
+type Route = {
+  model: string
+  maxTokens: number
+  effort: 'low' | 'medium'
+  timeoutMs: number
+  maxRetries: number
+}
 
 /**
  * Routage des modèles (spec §7.6 et §12) : un Haiku pour le chat en séance, rapide et
  * économique ; un Sonnet pour le bilan hebdomadaire, seul appel qui demande de l'analyse.
  * Identifiants vérifiés le 29 novembre 2026 : ils évoluent, ne les changer qu'ici.
+ *
+ * Une fonction Vercel s'arrête à 300 s : délai × (1 + nouvelles tentatives) doit tenir
+ * dessous, sinon la génération est facturée sans que rien ne soit enregistré. Le bilan ne
+ * retente donc pas ; le chat, court, retente une fois.
  */
 const ROUTES: Record<Tier, Route> = {
-  fast: { model: 'claude-haiku-5-5', maxTokens: 4_000, effort: 'low', timeoutMs: 45_000 },
-  deep: { model: 'claude-sonnet-5-5', maxTokens: 16_000, effort: 'medium', timeoutMs: 240_000 },
+  fast: { model: 'claude-haiku-5-5', maxTokens: 4_000, effort: 'low', timeoutMs: 30_000, maxRetries: 1 },
+  deep: { model: 'claude-sonnet-5-5', maxTokens: 16_000, effort: 'medium', timeoutMs: 200_000, maxRetries: 0 },
 }
 
 export type ModelRequest = {
@@ -43,7 +53,7 @@ export async function callModel(tier: Tier, request: ModelRequest): Promise<Mode
   }
 
   const route = ROUTES[tier]
-  const client = new Anthropic({ apiKey, timeout: route.timeoutMs })
+  const client = new Anthropic({ apiKey, timeout: route.timeoutMs, maxRetries: route.maxRetries })
   const response = await client.messages.create({
     model: route.model,
     max_tokens: route.maxTokens,

@@ -34,8 +34,9 @@ export function WeeklyReviewPage({ date }: Props) {
       <main className="page">
         <h1>Bilan</h1>
         <p className="muted">
-          Le premier bilan arrivera après votre première semaine : enregistrez vos séances, vos
-          protéines et une pesée.
+          {review.firstReviewOn
+            ? `Le premier bilan arrivera le ${formatShortDay(review.firstReviewOn)}, après une semaine de données.`
+            : 'Le premier bilan arrivera après votre première semaine : enregistrez vos séances, vos protéines et une pesée.'}
         </p>
       </main>
     )

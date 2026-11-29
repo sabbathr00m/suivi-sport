@@ -28,6 +28,19 @@ export type WeekStats = {
 /** Tout ce que le bilan lit : les entrées des signaux, plus les tours de taille. */
 export type ReviewData = SignalInput & { waists: DayPoint[] }
 
+/** Le premier bilan attend une semaine de données : avant, il n'y a rien à interpréter. */
+export const FIRST_REVIEW_AFTER_DAYS = 7
+
+/** Jour à partir duquel un premier bilan a du sens, ou `null` sans aucune donnée. */
+export function firstReviewDay(data: ReviewData): string | null {
+  const days = [
+    ...data.sessions.map((session) => session.day),
+    ...data.nutrition.map((record) => record.day),
+    ...data.weighIns.map((point) => point.day),
+  ].sort()
+  return days.length > 0 ? addDays(days[0], FIRST_REVIEW_AFTER_DAYS) : null
+}
+
 /** Spec §9 : le tour de taille se lit en delta sur 4 semaines, à 3 jours près. */
 export const WAIST_DELTA_DAYS = 28
 const WAIST_TOLERANCE_DAYS = 3

@@ -51,6 +51,7 @@ const deload = {
   change: { loadKg: 36 },
   rationale,
   status: 'pending' as const,
+  proposedOn: '2026-12-21',
 }
 
 const accept = vi.fn()
@@ -62,6 +63,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     error: false,
     reload: vi.fn(),
     empty: false,
+    firstReviewOn: null,
     stats,
     signals: [stagnation],
     names: { 'presse-cuisses': 'Presse à cuisses' },
@@ -182,4 +184,12 @@ test('un échec de l analyse est signalé sans masquer les chiffres', () => {
 
   expect(screen.getByRole('alert')).toHaveTextContent('analyse')
   expect(screen.getByRole('region', { name: 'Chiffres de la semaine' })).toBeInTheDocument()
+})
+
+test('la première semaine, la date du premier bilan est annoncée', () => {
+  setHook({ empty: true, firstReviewOn: '2026-12-25', proposals: [] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText(/premier bilan arrivera le 25\/12/i)).toBeInTheDocument()
 })

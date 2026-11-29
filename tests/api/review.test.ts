@@ -84,6 +84,10 @@ function memoryStore(context: { guard?: GuardContext; history?: ProposalRecord[]
       reviews.push(record)
       return record
     }),
+    deleteReview: vi.fn(async (reviewId: string) => {
+      const index = reviews.findIndex((review) => review.id === reviewId)
+      if (index >= 0) reviews.splice(index, 1)
+    }),
     insertProposals: vi.fn(async (reviewId: string, accepted: Proposal[]) => {
       const rows = accepted.map((proposal, i) => ({
         ...proposal,
@@ -240,7 +244,7 @@ test('une proposition refusée est journalisée avec son motif', async () => {
 })
 
 test('une proposition refusée trois fois n est plus jamais formulée', async () => {
-  const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const }
+  const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const, proposedOn: '2026-11-30' }
   store = memoryStore({ history: [rejected, rejected, rejected] })
   stores.supabaseReviewStore.mockImplementation(() => store)
 
@@ -256,7 +260,9 @@ test('une proposition refusée trois fois n est plus jamais formulée', async ()
 })
 
 test('une proposition déjà en attente n est pas reformulée en double', async () => {
-  store = memoryStore({ history: [{ kind: 'load', target: 'presse-cuisses', status: 'pending' }] })
+  store = memoryStore({
+    history: [{ kind: 'load', target: 'presse-cuisses', status: 'pending', proposedOn: '2026-12-20' }],
+  })
   stores.supabaseReviewStore.mockImplementation(() => store)
 
   const { body } = await review()
@@ -303,4 +309,25 @@ test('un échec de l appel au modèle répond 502 et n enregistre rien', async (
   expect(status).toBe(502)
   expect(store.saveReview).not.toHaveBeenCalled()
   expect(store.insertProposals).not.toHaveBeenCalled()
+})
+
+test('si les propositions ne s enregistrent pas, le bilan est annulé pour pouvoir être refait', async () => {
+  store.insertProposals.mockRejectedValueOnce(new Error('réseau'))
+
+  const { status } = await review()
+
+  expect(status).toBe(502)
+  expect(store.deleteReview).toHaveBeenCalledWith('bilan-1')
+  expect(store.reviews).toEqual([])
+})
+
+test('une proposition en attente depuis une semaine a expiré et ne bloque plus sa paire', async () => {
+  store = memoryStore({
+    history: [{ kind: 'load', target: 'presse-cuisses', status: 'pending', proposedOn: '2026-12-10' }],
+  })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review()
+
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
 })

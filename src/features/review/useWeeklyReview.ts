@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { proposalKey, silencedKeys, type ProposalRecord } from '../../lib/domain/proposals'
+import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../../lib/domain/proposals'
 import { detectSignals, type Signal } from '../../lib/domain/signals'
 import { parisDay } from '../../lib/domain/week'
-import { reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
+import { firstReviewDay, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
 import * as api from './reviewApi'
 import type { ReviewProposal } from './reviewApi'
 
@@ -11,8 +11,13 @@ export type ReviewState = {
   /** Vrai si la lecture a échoué : à distinguer d'un historique vide. */
   error: boolean
   reload(): void
-  /** Aucune donnée encore : le bilan affiche un état initial, sans rien demander au modèle. */
+  /**
+   * Moins d'une semaine de données (ou aucune) : le bilan affiche un état initial, sans
+   * rien demander au modèle.
+   */
   empty: boolean
+  /** Jour du premier bilan possible, pendant la première semaine ; `null` sinon. */
+  firstReviewOn: string | null
   stats: WeekStats | null
   signals: Signal[]
   /** Nom des exercices par identifiant, pour lire les propositions. */
@@ -25,10 +30,17 @@ export type ReviewState = {
   refuse(id: string): Promise<void>
 }
 
-/** Spec §7.2 : une proposition refusée trois fois n'est plus jamais montrée. */
-function visible(proposals: ReviewProposal[], history: ProposalRecord[]): ReviewProposal[] {
+/**
+ * Propositions à montrer : ni réduites au silence par trois refus (spec §7.2), ni expirées
+ * (au-delà d'une semaine, leurs chiffres sont périmés).
+ */
+function visible(proposals: ReviewProposal[], history: ProposalRecord[], today: string): ReviewProposal[] {
   const silenced = silencedKeys(history)
-  return proposals.filter((proposal) => !silenced.has(proposalKey(proposal.kind, proposal.target)))
+  return proposals.filter(
+    (proposal) =>
+      !silenced.has(proposalKey(proposal.kind, proposal.target)) &&
+      !(proposal.status === 'pending' && isExpired(proposal.proposedOn, today)),
+  )
 }
 
 export function useWeeklyReview(date: Date): ReviewState {
@@ -39,6 +51,7 @@ export function useWeeklyReview(date: Date): ReviewState {
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [empty, setEmpty] = useState(false)
+  const [firstReviewOn, setFirstReviewOn] = useState<string | null>(null)
   const [stats, setStats] = useState<WeekStats | null>(null)
   const [signals, setSignals] = useState<Signal[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -59,14 +72,16 @@ export function useWeeklyReview(date: Date): ReviewState {
 
       const detected = detectSignals(data)
       const figures = weekStats(data)
-      const nothingYet =
-        data.sessions.length === 0 && data.nutrition.length === 0 && data.weighIns.length === 0
+      // Première semaine (ou aucune donnée) : état initial, aucun bilan demandé.
+      const firstDay = firstReviewDay(data)
+      const nothingYet = firstDay === null || today < firstDay
 
       setEmpty(nothingYet)
+      setFirstReviewOn(nothingYet ? firstDay : null)
       setStats(figures)
       setSignals(detected)
       setNames(exerciseNames)
-      setProposals(visible(pending, history))
+      setProposals(visible(pending, history, today))
       setError(false)
       setLoading(false)
 
@@ -80,7 +95,7 @@ export function useWeeklyReview(date: Date): ReviewState {
         if (!active) return
         setProposals((current) => [
           ...current,
-          ...visible(fresh, history).filter((proposal) => !current.some((known) => known.id === proposal.id)),
+          ...visible(fresh, history, today).filter((proposal) => !current.some((known) => known.id === proposal.id)),
         ])
       } catch {
         if (active) setGenerationError('L’analyse de la semaine n’a pas abouti. Réessayez plus tard.')
@@ -136,6 +151,7 @@ export function useWeeklyReview(date: Date): ReviewState {
     error,
     reload,
     empty,
+    firstReviewOn,
     stats,
     signals,
     names,

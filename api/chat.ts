@@ -168,8 +168,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return Response.json({ error: 'Requête invalide.' }, { status: 400 })
   const { message, history, context } = parsed.data
 
-  // Détectée avant le modèle : une douleur n'est jamais soumise à l'IA.
-  if (mentionsPainOrInjury(message)) return Response.json(answer(HEALTH_REFERRAL))
+  // Détectée avant le modèle : une douleur n'est jamais soumise à l'IA, ni dans le message,
+  // ni plus tôt dans la conversation (« du coup je fais quoi à la place ? »).
+  const painMentioned = [message, ...history.filter((turn) => turn.role === 'user').map((turn) => turn.content)]
+    .some(mentionsPainOrInjury)
+  if (painMentioned) return Response.json(answer(HEALTH_REFERRAL))
 
   // L'API exige que la conversation commence par un message de l'utilisateur.
   const firstUserTurn = history.findIndex((turn) => turn.role === 'user')

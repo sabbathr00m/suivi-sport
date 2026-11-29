@@ -1,3 +1,6 @@
+// Extension explicite : ce module est aussi chargé par la fonction serveur, en ESM natif.
+import { daysBetween } from './week.js'
+
 /** Sortes de propositions du bilan (spec §10 : charge, volume, blocages ponctuels). */
 export type ProposalKind = 'load' | 'volume' | 'protein_target' | 'exercise_swap'
 
@@ -11,7 +14,23 @@ export type ProposalContent =
   | { kind: 'exercise_swap'; target: string; change: { replacementSlug: string } }
 
 /** Ce qu'il faut savoir d'une proposition passée pour décider des suivantes. */
-export type ProposalRecord = { kind: string; target: string; status: ProposalStatus }
+export type ProposalRecord = {
+  kind: string
+  target: string
+  status: ProposalStatus
+  /** Jour (Paris) où la proposition a été faite. */
+  proposedOn: string
+}
+
+/**
+ * Une proposition vaut une semaine : au-delà, ses chiffres sont périmés. Elle n'est plus
+ * montrée ni applicable, et ne bloque plus le bilan suivant, qui repart de données à jour.
+ */
+export const PROPOSAL_VALIDITY_DAYS = 7
+
+export function isExpired(proposedOn: string, today: string): boolean {
+  return daysBetween(proposedOn, today) >= PROPOSAL_VALIDITY_DAYS
+}
 
 /** Spec §7.2 : trois refus de la même proposition, et l'app cesse de la formuler. */
 export const REFUSALS_BEFORE_SILENCE = 3

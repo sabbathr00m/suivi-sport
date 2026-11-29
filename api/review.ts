@@ -1,5 +1,5 @@
 import { formatNumber } from '../src/lib/format.js'
-import { proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
+import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
 import { replacementCandidates } from '../src/lib/domain/replacements.js'
 import type { Signal } from '../src/lib/domain/signals.js'
 import { addDays, parisDay } from '../src/lib/domain/week.js'
@@ -159,8 +159,11 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
   }
 
   const silenced = silencedKeys(history)
+  // Une proposition expirée ne bloque plus sa paire : le bilan repart de données à jour.
   const pending = new Set(
-    history.filter((record) => record.status === 'pending').map((record) => proposalKey(record.kind, record.target)),
+    history
+      .filter((record) => record.status === 'pending' && !isExpired(record.proposedOn, guard.today))
+      .map((record) => proposalKey(record.kind, record.target)),
   )
 
   for (const item of items) {
@@ -239,7 +242,15 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     if (discarded.length > 0) console.info('Propositions écartées', JSON.stringify(discarded))
-    const proposals = accepted.length > 0 ? await store.insertProposals(review.id, accepted) : []
+    let proposals: Awaited<ReturnType<typeof store.insertProposals>> = []
+    try {
+      if (accepted.length > 0) proposals = await store.insertProposals(review.id, accepted)
+    } catch (error) {
+      // Sans ses propositions, le bilan ne doit pas compter pour la semaine : on l'annule,
+      // la prochaine ouverture le refera.
+      await store.deleteReview(review.id).catch((cleanup) => console.error('Annulation du bilan en échec', cleanup))
+      throw error
+    }
     return Response.json({ review, proposals })
   } catch (error) {
     console.error('Bilan en échec', error)

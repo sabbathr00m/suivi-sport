@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   changesProgram,
+  isExpired,
   proposalKey,
   silencedKeys,
   type ProposalRecord,
@@ -10,7 +11,7 @@ const record = (
   status: ProposalRecord['status'],
   kind = 'load',
   target = 'presse-cuisses',
-): ProposalRecord => ({ kind, target, status })
+): ProposalRecord => ({ kind, target, status, proposedOn: '2026-12-21' })
 
 test('une paire sorte et cible refusée trois fois n est plus jamais proposée', () => {
   const history = [record('rejected'), record('rejected'), record('rejected')]
@@ -44,4 +45,9 @@ test('charge, volume et remplacement changent le programme ; la cible protéines
   expect(changesProgram('volume')).toBe(true)
   expect(changesProgram('exercise_swap')).toBe(true)
   expect(changesProgram('protein_target')).toBe(false)
+})
+
+test('une proposition vaut une semaine : au septième jour, elle a expiré', () => {
+  expect(isExpired('2026-12-14', '2026-12-20')).toBe(false)
+  expect(isExpired('2026-12-14', '2026-12-21')).toBe(true)
 })

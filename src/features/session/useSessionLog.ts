@@ -100,9 +100,13 @@ export function useSessionLog(date: Date): SessionLog {
           exercises: base.exercises.map((exercise) => {
             const past = history[exercise.exerciseId] ?? []
             // Une charge fixée par une proposition acceptée vaut pour la première séance de
-            // la nouvelle version ; ensuite, la règle de progression reprend la main.
+            // la nouvelle version ; ensuite, la règle de progression reprend la main. On
+            // compare des heures, pas des jours : une proposition acceptée le soir d'une
+            // séance vaut pour la suivante.
+            const since = Date.parse(base.versionCreatedAt)
             const fixed =
-              exercise.targetLoadKg !== null && !past.some((entry) => entry.day >= base.since)
+              exercise.targetLoadKg !== null &&
+              !past.some((entry) => entry.performedAt !== undefined && Date.parse(entry.performedAt) > since)
             return {
               ...exercise,
               lastLoad: past.length > 0 ? past[past.length - 1].load : null,

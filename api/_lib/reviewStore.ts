@@ -38,6 +38,8 @@ export interface ReviewStore {
   loadContext(today: string): Promise<ReviewContext>
   /** `null` si un bilan existe déjà pour cette semaine (deux appels simultanés). */
   saveReview(review: NewReview): Promise<ReviewRecord | null>
+  /** Annule un bilan dont les propositions n'ont pas pu être enregistrées. */
+  deleteReview(reviewId: string): Promise<void>
   insertProposals(reviewId: string, proposals: Proposal[]): Promise<StoredProposal[]>
 }
 
@@ -136,7 +138,7 @@ export function supabaseReviewStore(token: string): ReviewStore {
           .limit(1)
           .maybeSingle(),
         db.from('profile').select('protein_target_g').single(),
-        db.from('proposals').select('type, content, status'),
+        db.from('proposals').select('type, content, status, proposed_on'),
       ])
       for (const result of [version, catalogue, firstSession, profile, proposals]) {
         if (result.error) throw result.error
@@ -190,6 +192,7 @@ export function supabaseReviewStore(token: string): ReviewStore {
           kind: row.type,
           target: String(contentOf(row.content).target ?? ''),
           status: row.status,
+          proposedOn: row.proposed_on,
         })),
       }
     },
@@ -213,6 +216,11 @@ export function supabaseReviewStore(token: string): ReviewStore {
         throw error
       }
       return { id: data.id, weekOf: data.week_of, createdAt: data.created_at }
+    },
+
+    async deleteReview(reviewId) {
+      const { error } = await db.from('weekly_reviews').delete().eq('id', reviewId)
+      if (error) throw error
     },
 
     async insertProposals(reviewId, accepted) {

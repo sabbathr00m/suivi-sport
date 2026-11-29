@@ -49,3 +49,15 @@ test('ignore les séries sans charge', () => {
 
   expect(history.planche).toBeUndefined()
 })
+
+test('chaque séance garde l heure de sa dernière série', () => {
+  const history = summarizeHistory(
+    [
+      { exerciseId: 'presse', sessionDate: '2026-11-09', loadKg: 40, reps: 10, performedAt: '2026-11-09T18:25:00+00:00' },
+      { exerciseId: 'presse', sessionDate: '2026-11-09', loadKg: 40, reps: 10, performedAt: '2026-11-09T18:10:00+00:00' },
+    ],
+    targets,
+  )
+
+  expect(history.presse[0].performedAt).toBe('2026-11-09T18:25:00+00:00')
+})

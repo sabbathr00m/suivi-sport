@@ -263,3 +263,16 @@ test('discuter une proposition : le modèle la reçoit, et aucune déclaration n
     missedReason: null,
   })
 })
+
+test('une douleur évoquée plus tôt dans la conversation garde le renvoi, sans appeler le modèle', async () => {
+  const history = [
+    { role: 'user', content: 'J’ai mal au genou sur la presse' },
+    { role: 'assistant', content: 'Je ne peux pas évaluer une douleur ou une blessure.' },
+  ]
+
+  const { body } = await ask('Du coup je fais quoi à la place ?', { history })
+
+  expect(body.reply).toMatch(/professionnel de santé/)
+  expect(body.replacement).toBeNull()
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+})

@@ -10,6 +10,8 @@ export type ReviewProposal = ProposalContent & {
   id: string
   rationale: string
   status: ProposalStatus
+  /** Jour (Paris) où la proposition a été faite : elle vaut une semaine. */
+  proposedOn: string
   /** Échec de la dernière décision, à afficher sur la proposition. */
   error?: string | null
   saving?: boolean
@@ -111,6 +113,7 @@ function toProposal(row: {
   content: Json
   reasoning: string
   status: ProposalStatus
+  proposed_on: string
 }): ReviewProposal | null {
   const content = row.content
   if (content === null || typeof content !== 'object' || Array.isArray(content)) return null
@@ -119,7 +122,13 @@ function toProposal(row: {
   if (typeof target !== 'string' || change === null || typeof change !== 'object' || Array.isArray(change)) {
     return null
   }
-  const base = { id: row.id, target, rationale: row.reasoning, status: row.status }
+  const base = {
+    id: row.id,
+    target,
+    rationale: row.reasoning,
+    status: row.status,
+    proposedOn: row.proposed_on,
+  }
   switch (row.type) {
     case 'load':
       return isNumber(change.loadKg) ? { ...base, kind: 'load', change: { loadKg: change.loadKg } } : null
@@ -147,14 +156,14 @@ export async function fetchProposals(): Promise<{
 }> {
   const { data, error } = await supabase
     .from('proposals')
-    .select('id, type, content, reasoning, status')
+    .select('id, type, content, reasoning, status, proposed_on')
     .order('created_at')
   if (error) throw error
 
   const proposals = data.flatMap((row) => toProposal(row) ?? [])
   return {
     pending: proposals.filter((proposal) => proposal.status === 'pending'),
-    history: proposals.map(({ kind, target, status }) => ({ kind, target, status })),
+    history: proposals.map(({ kind, target, status, proposedOn }) => ({ kind, target, status, proposedOn })),
   }
 }
 
@@ -190,13 +199,14 @@ export function requestReview(body: {
     if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
     const result = (await response.json()) as { proposals: ReviewProposal[] }
     return {
-      proposals: result.proposals.map(({ id, kind, target, change, rationale, status }) => ({
+      proposals: result.proposals.map(({ id, kind, target, change, rationale, status, proposedOn }) => ({
         id,
         kind,
         target,
         change,
         rationale,
         status,
+        proposedOn,
       })) as ReviewProposal[],
     }
   })().finally(() => {

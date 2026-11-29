@@ -130,3 +130,14 @@ test('une sortie tronquée ne lève pas d exception et ne produit pas de JSON', 
   expect(reply.stopReason).toBe('max_tokens')
   expect(reply.json).toBeUndefined()
 })
+
+test('nouvelles tentatives comprises, un appel tient dans la durée maximale d une fonction Vercel', async () => {
+  for (const tier of ['fast', 'deep'] as const) {
+    sdk.constructed.length = 0
+    await callModel(tier, request)
+
+    const options = sdk.constructed[0] as { timeout: number; maxRetries?: number }
+    // Sans réglage, le SDK refait deux tentatives ; une fonction Vercel s'arrête à 300 s.
+    expect(options.timeout * ((options.maxRetries ?? 2) + 1)).toBeLessThan(300_000)
+  }
+})

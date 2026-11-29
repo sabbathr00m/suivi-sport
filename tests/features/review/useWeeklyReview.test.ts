@@ -51,9 +51,10 @@ const deload = {
   change: { loadKg: 36 },
   rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg pour reconstruire.',
   status: 'pending' as const,
+  proposedOn: '2026-12-21',
 }
 
-const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const }
+const rejected = { kind: 'load', target: 'presse-cuisses', status: 'rejected' as const, proposedOn: '2026-11-30' }
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
@@ -118,7 +119,13 @@ test('un bilan déjà établi cette semaine n est pas redemandé', async () => {
 test('sans signal, aucun bilan n est demandé', async () => {
   const quiet: ReviewData = {
     ...empty,
-    nutrition: [{ day: '2026-12-18', proteinG: 130, targetMet: true, deviationDeclared: false }],
+    // Plus d'une semaine de données, toutes à la cible : rien à signaler.
+    nutrition: ['2026-12-10', '2026-12-18'].map((day) => ({
+      day,
+      proteinG: 130,
+      targetMet: true,
+      deviationDeclared: false,
+    })),
   }
   api.fetchReviewData.mockResolvedValue({ data: quiet, names })
 
@@ -176,4 +183,34 @@ test('un échec de l analyse est signalé, les chiffres restent affichés', asyn
 
   expect(result.current.generationError).toBeTruthy()
   expect(result.current.stats).not.toBeNull()
+})
+
+test('une proposition restée sans réponse une semaine n est plus affichée', async () => {
+  api.hasReview.mockResolvedValue(true)
+  api.fetchProposals.mockResolvedValue({ pending: [{ ...deload, proposedOn: '2026-12-14' }], history: [] })
+
+  const { result } = await ready()
+
+  expect(result.current.proposals).toEqual([])
+})
+
+test('pendant la première semaine de données, aucun bilan n est demandé', async () => {
+  // Trois jours de protéines manquées, du 18 au 20 : un signal, mais trois jours de recul seulement.
+  const firstDays: ReviewData = {
+    ...empty,
+    nutrition: ['2026-12-18', '2026-12-19', '2026-12-20'].map((day) => ({
+      day,
+      proteinG: 80,
+      targetMet: false,
+      deviationDeclared: false,
+    })),
+  }
+  api.fetchReviewData.mockResolvedValue({ data: firstDays, names })
+
+  const { result } = await ready()
+
+  expect(result.current.signals.map((signal) => signal.kind)).toContain('protein_deficit')
+  expect(api.requestReview).not.toHaveBeenCalled()
+  expect(result.current.empty).toBe(true)
+  expect(result.current.firstReviewOn).toBe('2026-12-25')
 })

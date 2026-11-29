@@ -5,11 +5,20 @@ export type PastSet = {
   sessionDate: string
   loadKg: number | null
   reps: number
+  /** Heure d'enregistrement de la série (ISO), quand on la connaît. */
+  performedAt?: string
 }
 
 export type ExerciseTargets = Record<string, { targetSets: number; targetReps: number }>
 
 export type LoadHistory = Record<string, LoadHistoryEntry[]>
+
+/** Heure de la dernière série de la séance, si les séries la portent. */
+function latestPerformedAt(sets: PastSet[]): { performedAt?: string } {
+  const times = sets.flatMap((set) => (set.performedAt ? [set.performedAt] : []))
+  if (times.length === 0) return {}
+  return { performedAt: times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) }
+}
 
 /**
  * Résume les séries passées en une entrée par séance et par exercice, en ordre
@@ -43,6 +52,7 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets): Loa
         day: sessionDate,
         load: Math.max(...sessionSets.map((set) => set.loadKg ?? 0)),
         allRepsCompleted,
+        ...latestPerformedAt(sessionSets),
       },
     ]
   }

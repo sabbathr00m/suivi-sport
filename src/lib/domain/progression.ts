@@ -3,6 +3,8 @@ export type LoadHistoryEntry = {
   day: string
   load: number
   allRepsCompleted: boolean
+  /** Heure de la dernière série de la séance (ISO), quand on la connaît. */
+  performedAt?: string
 }
 
 /**

@@ -23,7 +23,7 @@ const programDay = {
   id: 'd1',
   name: 'Bas du corps A',
   weekday: 1,
-  since: '2026-11-01',
+  versionCreatedAt: '2026-11-01T10:00:00+00:00',
   exercises: [
     { ...base, exerciseId: 'presse', name: 'Presse à cuisses', position: 1, targetSets: 4, targetReps: 10 },
     { ...base, exerciseId: 'curl', name: 'Leg curl allongé', position: 2, targetSets: 3, targetReps: 12 },
@@ -294,7 +294,7 @@ test('une dernière série non synchronisée ne termine pas la séance', async (
 // Une proposition « charge » acceptée fixe la charge de départ dans la nouvelle version.
 const withTargetLoad = (targetLoadKg: number) => ({
   ...programDay,
-  since: '2026-11-14',
+  versionCreatedAt: '2026-11-14T10:00:00+00:00',
   exercises: programDay.exercises.map((exercise) => ({
     ...exercise,
     targetLoadKg: exercise.exerciseId === 'presse' ? targetLoadKg : null,
@@ -304,7 +304,9 @@ const withTargetLoad = (targetLoadKg: number) => ({
 test('une charge fixée par une proposition acceptée est proposée à la séance suivante', async () => {
   api.fetchProgramDay.mockResolvedValue(withTargetLoad(36))
   api.fetchLoadHistory.mockResolvedValue({
-    presse: [{ day: '2026-11-09', load: 40, allRepsCompleted: false }],
+    presse: [
+      { day: '2026-11-09', load: 40, allRepsCompleted: false, performedAt: '2026-11-09T18:30:00+00:00' },
+    ],
   })
 
   const { result } = await ready()
@@ -316,12 +318,30 @@ test('après une séance à la charge fixée, la règle de progression reprend l
   api.fetchProgramDay.mockResolvedValue(withTargetLoad(36))
   api.fetchLoadHistory.mockResolvedValue({
     presse: [
-      { day: '2026-11-09', load: 40, allRepsCompleted: false },
-      { day: '2026-11-14', load: 36, allRepsCompleted: true },
+      { day: '2026-11-09', load: 40, allRepsCompleted: false, performedAt: '2026-11-09T18:30:00+00:00' },
+      { day: '2026-11-14', load: 36, allRepsCompleted: true, performedAt: '2026-11-14T18:30:00+00:00' },
     ],
   })
 
   const { result } = await ready()
 
   expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 36, suggestedLoad: 38.5 })
+})
+
+test('une charge acceptée le soir même d une séance vaut pour la séance suivante', async () => {
+  // Séance du lundi à 19 h 30, proposition acceptée à 20 h 45 le même jour.
+  api.fetchProgramDay.mockResolvedValue({
+    ...withTargetLoad(36),
+    versionCreatedAt: '2026-11-16T19:45:00+00:00',
+  })
+  api.fetchLoadHistory.mockResolvedValue({
+    presse: [
+      { day: '2026-11-16', load: 40, allRepsCompleted: false, performedAt: '2026-11-16T18:30:00+00:00' },
+    ],
+  })
+
+  // Lundi suivant : la charge fixée doit être proposée, pas la règle de progression.
+  const { result } = await ready(new Date('2026-11-23T18:00:00Z'))
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 40, suggestedLoad: 36 })
 })

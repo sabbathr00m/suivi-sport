@@ -1,12 +1,11 @@
-import { parisDay } from '../../lib/domain/week'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory, type ExerciseTargets, type LoadHistory } from './history'
 import type { ProgramDay, ProgramExercise } from './types'
 
 /** Jour de programme tel qu'il est en base, avant enrichissement par l'historique. */
 export type ProgramDayBase = Omit<ProgramDay, 'exercises'> & {
-  /** Jour (Paris) où la version active du programme a pris effet. */
-  since: string
+  /** Instant (ISO) où la version active du programme a pris effet. */
+  versionCreatedAt: string
   exercises: (Omit<ProgramExercise, 'lastLoad' | 'suggestedLoad'> & {
     /** Charge de départ fixée par une proposition acceptée, ou `null`. */
     targetLoadKg: number | null
@@ -42,7 +41,7 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
     id: data.id,
     name: data.name,
     weekday: data.weekday,
-    since: parisDay(new Date(data.program_versions.created_at)),
+    versionCreatedAt: data.program_versions.created_at,
     exercises: data.program_exercises
       .map((row) => ({
         exerciseId: row.exercises.id,
@@ -83,7 +82,7 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
 
   const { data, error } = await supabase
     .from('session_sets')
-    .select('exercise_id, load_kg, reps, sessions!inner(session_date)')
+    .select('exercise_id, load_kg, reps, performed_at, sessions!inner(session_date)')
     .in('exercise_id', exerciseIds)
     .lt('sessions.session_date', day)
   if (error) throw error
@@ -94,6 +93,7 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
       sessionDate: row.sessions.session_date,
       loadKg: row.load_kg,
       reps: row.reps,
+      performedAt: row.performed_at,
     })),
     targets,
   )
