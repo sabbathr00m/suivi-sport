@@ -15,6 +15,10 @@ export const SLEEP_TARGET_HOURS = 7
 export const SHORT_NIGHT_HOURS = 6
 export const SHORT_NIGHTS = 3
 
+/** Types d'activité gardés dans le résumé, et longueur maximale de leur nom. */
+export const MAX_WORKOUT_KINDS = 20
+export const MAX_WORKOUT_KIND_LENGTH = 80
+
 /** Référence : médiane des 28 jours qui précèdent la période, d'au moins 14 valeurs. */
 export const BASELINE_DAYS = 28
 export const BASELINE_MIN_VALUES = 14
@@ -111,10 +115,12 @@ function compute(health: HealthInput, from: string, to: string): Omit<HealthStat
   for (const workout of health.workouts) {
     const day = parisDay(new Date(workout.startedAt))
     if (day < from || day > to) continue
-    const group = grouped.get(workout.kind) ?? { count: 0, seconds: 0 }
+    // Un type aberrant ne doit pas faire refuser tout le bilan : nom tronqué, nombre de types borné.
+    const kind = workout.kind.slice(0, MAX_WORKOUT_KIND_LENGTH)
+    const group = grouped.get(kind) ?? { count: 0, seconds: 0 }
     group.count++
     group.seconds += workout.durationS
-    grouped.set(workout.kind, group)
+    grouped.set(kind, group)
   }
 
   return {
@@ -137,7 +143,8 @@ function compute(health: HealthInput, from: string, to: string): Omit<HealthStat
     },
     workouts: [...grouped]
       .map(([kind, { count, seconds }]) => ({ kind, count, minutes: Math.round(seconds / 60) }))
-      .sort((a, b) => b.minutes - a.minutes || a.kind.localeCompare(b.kind)),
+      .sort((a, b) => b.minutes - a.minutes || a.kind.localeCompare(b.kind))
+      .slice(0, MAX_WORKOUT_KINDS),
     missingDays: daysBetween(from, to) + 1 - steps.length,
   }
 }

@@ -197,3 +197,17 @@ test('inChunks découpe 1201 lignes en lots de 500, 500 et 201', () => {
   expect(inChunks(rows).map((chunk) => chunk.length)).toEqual([500, 500, 201])
   expect(inChunks([])).toEqual([])
 })
+
+test('la liste des mesures ignorées renvoyée est bornée', async () => {
+  const { store, syncs } = memoryStore()
+  stores.supabaseHealthStore.mockReturnValue(store)
+  const entry = { date: '2026-11-28 00:00:00 +0100', qty: 1 }
+  const metrics = Array.from({ length: 80 }, (_, i) => ({ name: `mesure_${i}${'x'.repeat(100)}`, data: [entry] }))
+
+  const response = await POST(post('/api/health', { data: { metrics } }, auth))
+
+  const body = (await response.json()) as { ignored: string[] }
+  expect(body.ignored).toHaveLength(50)
+  expect(body.ignored.every((name) => name.length <= 80)).toBe(true)
+  expect(syncs[0].ignored).toHaveLength(50)
+})

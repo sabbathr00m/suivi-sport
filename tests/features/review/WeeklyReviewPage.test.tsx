@@ -76,6 +76,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     generationError: null,
     retryGeneration,
     commentary: [],
+    established: false,
     sync: 'never',
     waitingForSync: false,
     establishNow,
@@ -320,4 +321,30 @@ test('la première semaine, la date du premier bilan est annoncée', () => {
   render(<WeeklyReviewPage date={date} />)
 
   expect(screen.getByText(/premier bilan arrivera le 25\/12/i)).toBeInTheDocument()
+})
+
+test('un bilan établi sans commentaire dit que la lecture est indisponible', () => {
+  setHook({ established: true, commentary: [] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  const section = screen.getByRole('heading', { name: 'Lecture de la semaine' }).closest('section')!
+  expect(within(section).getByText('Lecture indisponible cette semaine.')).toBeInTheDocument()
+})
+
+test('tant que le bilan n est pas établi, aucune lecture n est annoncée indisponible', () => {
+  setHook({ established: false, commentary: [] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.queryByText('Lecture indisponible cette semaine.')).not.toBeInTheDocument()
+})
+
+test('une nuit courte s écrit au singulier', () => {
+  const sleep: Signal = { kind: 'short_sleep', detail: { averageHours: 5.5, nightsMeasured: 6, shortNights: 1 } }
+  setHook({ signals: [sleep] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText('Sommeil : 5 h 30 par nuit en moyenne, 1 nuit sous 6 h')).toBeInTheDocument()
 })

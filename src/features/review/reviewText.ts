@@ -1,4 +1,5 @@
 import type { ProposalContent } from '../../lib/domain/proposals'
+import { SHORT_NIGHT_HOURS } from '../../lib/domain/health'
 import type { Signal } from '../../lib/domain/signals'
 import { formatCount, formatHours, formatNumber, formatSigned } from '../../lib/format'
 
@@ -60,7 +61,7 @@ export function signalText(signal: Signal): string {
     }
     case 'short_sleep': {
       const { averageHours, shortNights } = signal.detail
-      return `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, ${shortNights} nuits sous 6 h`
+      return `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, ${shortNights} ${shortNights > 1 ? 'nuits' : 'nuit'} sous ${SHORT_NIGHT_HOURS} h`
     }
     case 'resting_hr_up': {
       const { averageBpm, baselineBpm } = signal.detail

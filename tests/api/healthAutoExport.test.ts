@@ -134,3 +134,66 @@ test('une durée d entraînement fractionnaire est arrondie à la seconde', () =
   }
   expect(fromHealthAutoExport(payload)!.workouts[0].durationS).toBe(2820)
 })
+
+const sleepEntry = (extra: Record<string, unknown> = {}) => ({
+  date: '2026-11-29 00:00:00 +0100',
+  totalSleep: 7,
+  sleepStart: '2026-11-28 23:30:00 +0100',
+  sleepEnd: '2026-11-29 06:30:00 +0100',
+  ...extra,
+})
+
+test('une nuit dont une durée dépasse 24 h est écartée', () => {
+  for (const field of ['totalSleep', 'deep', 'core', 'rem', 'awake', 'inBed']) {
+    const batch = fromHealthAutoExport(metricsOf(
+      { name: 'sleep_analysis', units: 'hr', data: [sleepEntry({ [field]: 24.5 })] }))!
+    expect(batch.nights, field).toEqual([])
+  }
+})
+
+const workoutOf = (extra: Record<string, unknown> = {}) => ({
+  id: 'W1',
+  name: 'Outdoor Walk',
+  start: '2026-11-28 17:05:00 +0100',
+  end: '2026-11-28 17:52:00 +0100',
+  duration: 2820,
+  ...extra,
+})
+
+test('un entraînement dont la fin précède le début est écarté', () => {
+  const batch = fromHealthAutoExport({ data: { workouts: [workoutOf({ end: '2026-11-28 16:00:00 +0100' })] } })!
+  expect(batch.workouts).toEqual([])
+})
+
+test('deux entraînements de même identifiant : le dernier est gardé', () => {
+  const batch = fromHealthAutoExport({
+    data: { workouts: [workoutOf({ duration: 100 }), workoutOf({ duration: 200 })] },
+  })!
+  expect(batch.workouts).toHaveLength(1)
+  expect(batch.workouts[0].durationS).toBe(200)
+})
+
+test('une unité de distance qui est une clé de prototype ne donne jamais NaN', () => {
+  for (const units of ['constructor', 'toString', '__proto__']) {
+    const metrics = fromHealthAutoExport(metricsOf(
+      { name: 'walking_running_distance', units, data: [{ date: '2026-11-28 00:00:00 +0100', qty: 3 }] }))!
+    expect(metrics.daily, units).toEqual([])
+    const workout = fromHealthAutoExport({ data: { workouts: [workoutOf({ distance: { qty: 3, units } })] } })!
+    expect(workout.workouts[0].distanceKm, units).toBeNull()
+  }
+})
+
+test('une distance non finie donne null, jamais NaN', () => {
+  const workout = fromHealthAutoExport({
+    data: { workouts: [workoutOf({ distance: { qty: 1e308, units: 'mi' } })] },
+  })!
+  expect(workout.workouts[0].distanceKm).toBeNull()
+})
+
+test('les noms ignorés sont bornés à 50 noms de 80 caractères', () => {
+  const entry = { date: '2026-11-28 00:00:00 +0100', qty: 1 }
+  const many = Array.from({ length: 80 }, (_, i) => ({ name: `mesure_${String(i).padStart(3, '0')}${'x'.repeat(100)}`, data: [entry] }))
+  const batch = fromHealthAutoExport(metricsOf(...many))!
+  expect(batch.ignored).toHaveLength(50)
+  expect(batch.ignored.every((name) => name.length <= 80)).toBe(true)
+})

@@ -31,6 +31,8 @@ export type ReviewState = {
   retryGeneration(): void
   /** La lecture de la semaine, une phrase par entrée ; vide tant que le bilan n'est pas établi. */
   commentary: string[]
+  /** Vrai quand le bilan de la semaine est établi, avec ou sans commentaire. */
+  established: boolean
   /** État de la synchronisation de la montre à l'ouverture de l'écran. */
   sync: SyncState
   /** Vrai quand le bilan attend la synchronisation du jour. */
@@ -70,6 +72,7 @@ export function useWeeklyReview(date: Date): ReviewState {
   const [generating, setGenerating] = useState(false)
   const [generationError, setGenerationError] = useState<string | null>(null)
   const [commentary, setCommentary] = useState<string[]>([])
+  const [established, setEstablished] = useState(false)
   const [sync, setSync] = useState<SyncState>('never')
   const [waitingForSync, setWaitingForSync] = useState(false)
   // Levée de l'attente : une fois demandée, elle vaut pour la durée de l'écran.
@@ -105,6 +108,7 @@ export function useWeeklyReview(date: Date): ReviewState {
       const synced = syncState(data.health?.lastSyncAt ?? null, now.current)
       setSync(synced)
       if (reviewed) setCommentary(reviewed.commentary)
+      setEstablished(Boolean(reviewed))
       setError(false)
       setLoading(false)
 
@@ -134,6 +138,7 @@ export function useWeeklyReview(date: Date): ReviewState {
         })
         if (!active) return
         setCommentary(lines)
+        setEstablished(true)
         setProposals((current) => [
           ...current,
           ...visible(fresh, history, today).filter((proposal) => !current.some((known) => known.id === proposal.id)),
@@ -154,6 +159,16 @@ export function useWeeklyReview(date: Date): ReviewState {
       active = false
     }
   }, [today, weekOf, attempt])
+
+  // La montre envoie son chiffre une fois par jour : de retour dans l'app, on regarde s'il est arrivé.
+  useEffect(() => {
+    if (!waitingForSync) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setAttempt((count) => count + 1)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [waitingForSync])
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -215,6 +230,7 @@ export function useWeeklyReview(date: Date): ReviewState {
     generationError,
     retryGeneration,
     commentary,
+    established,
     sync,
     waitingForSync,
     establishNow,

@@ -511,3 +511,67 @@ test('une proposition en attente depuis une semaine a expiré et ne bloque plus 
 
   expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
 })
+
+const watchHealth = (overrides: Record<string, unknown> = {}) => ({
+  steps: { averagePerDay: 7450, daysMeasured: 7, daysAtTarget: 2, target: 8000 },
+  sleep: { averageHours: 6.8, nightsMeasured: 6, shortNights: 1 },
+  restingHr: { averageBpm: 61, daysMeasured: 6, baselineBpm: 56 },
+  hrv: { averageMs: null, daysMeasured: 0, baselineMs: null },
+  vo2max: { last: 41.2, delta8Weeks: 0.6 },
+  workouts: [],
+  missingDays: 1,
+  lastSyncAt: '2026-12-21T05:12:00Z',
+  ...overrides,
+})
+
+test('aucun chiffre de santé n apparaît dans les journaux du bilan', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  anthropic.callModel.mockResolvedValue(
+    modelReply({ commentary: ['Au repos 61 bpm, soit 2000 calories de moins.'], proposals: [] }),
+  )
+  await review({ signals: [stagnation], summary: { ...summary, health: watchHealth() } })
+
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [deload] }))
+  store = memoryStore()
+  stores.supabaseReviewStore.mockImplementation(() => store)
+  store.insertProposals.mockRejectedValueOnce(new Error('Failing row contains (… 61 …)'))
+  const { status } = await review({ signals: [stagnation], summary: { ...summary, health: watchHealth() } })
+
+  expect(status).toBe(502)
+  const printed = JSON.stringify([console.info, console.warn, error].flatMap((spy) => vi.mocked(spy).mock.calls))
+  expect(printed).toContain('commentary:calories')
+  expect(printed).not.toContain('61')
+})
+
+test('une moyenne sur trop peu de jours est signalée incomplète au modèle', async () => {
+  const health = watchHealth({ sleep: { averageHours: 5.7, nightsMeasured: 3, shortNights: 3 } })
+
+  await review({ signals: [stagnation], summary: { ...summary, health } })
+
+  const content = anthropic.callModel.mock.calls[0][1].messages[0].content as string
+  const lines = content.split('\n')
+  expect(lines.find((line) => line.startsWith('- Sommeil'))).toMatch(/\(données incomplètes\)$/)
+  expect(lines.find((line) => line.startsWith('- Pas'))).not.toContain('incomplètes')
+  expect(lines.find((line) => line.startsWith('- Variabilité'))).not.toContain('incomplètes')
+})
+
+test('l écart de forme cardio s écrit avec son signe', async () => {
+  await review({ signals: [stagnation], summary: { ...summary, health: watchHealth() } })
+  const first = anthropic.callModel.mock.calls[0][1].messages[0].content as string
+  expect(first).toContain('(+0,6 sur 8 semaines)')
+
+  anthropic.callModel.mockClear()
+  store = memoryStore()
+  stores.supabaseReviewStore.mockImplementation(() => store)
+  const down = watchHealth({ vo2max: { last: 40, delta8Weeks: -1.2 } })
+  await review({ signals: [stagnation], summary: { ...summary, health: down } })
+  expect(anthropic.callModel.mock.calls[0][1].messages[0].content).toContain('(−1,2 sur 8 semaines)')
+})
+
+test('un résumé envoyé sans health reste accepté', async () => {
+  const { health: _health, ...legacy } = summary
+
+  const { status } = await review({ signals: [stagnation], summary: legacy })
+
+  expect(status).toBe(200)
+})

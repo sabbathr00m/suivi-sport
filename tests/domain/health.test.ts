@@ -163,3 +163,17 @@ test('état de la synchronisation', () => {
 test('une synchronisation à 0 h 10 heure de Paris compte pour le jour même', () => {
   expect(syncState('2026-12-20T23:10:00Z', new Date('2026-12-21T09:00:00Z'))).toBe('fresh')
 })
+
+test('au plus 20 types d activité sont gardés, de 80 caractères au plus', () => {
+  const workouts = Array.from({ length: 30 }, (_, i) => ({
+    kind: `Activité ${i}`.padEnd(200, 'x'),
+    startedAt: '2026-12-15T17:00:00Z',
+    durationS: 600 + i,
+  }))
+
+  const kept = stats(input({ workouts })).workouts
+
+  expect(kept).toHaveLength(20)
+  expect(kept.every((workout) => workout.kind.length <= 80)).toBe(true)
+  expect(kept[0].minutes).toBeGreaterThanOrEqual(kept[19].minutes)
+})

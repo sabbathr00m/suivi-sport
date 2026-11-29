@@ -53,6 +53,10 @@ export const HAE_METRIC_NAMES: Record<string, HealthMetric> = {
   heart_rate_recovery_one_minute: 'hr_recovery',
 }
 
+const MAX_NIGHT_HOURS = 24
+const MAX_IGNORED = 50
+const MAX_IGNORED_LENGTH = 80
+
 const KM_PER_UNIT: Record<string, number> = { km: 1, m: 0.001, mi: 1.609344 }
 
 type Obj = Record<string, unknown>
@@ -84,9 +88,10 @@ const dateOf = (value: unknown) => (typeof value === 'string' ? haeDate(value) :
 /** Distance en kilomètres (3 décimales), `null` si la quantité ou l'unité est inutilisable. */
 function toKilometres(qty: unknown, units: unknown): number | null {
   const amount = quantity(qty)
-  const factor = typeof units === 'string' ? KM_PER_UNIT[units] : undefined
+  const factor = typeof units === 'string' && Object.hasOwn(KM_PER_UNIT, units) ? KM_PER_UNIT[units] : undefined
   if (amount === null || factor === undefined) return null
-  return round3(amount * factor)
+  const km = round3(amount * factor)
+  return Number.isFinite(km) ? km : null
 }
 
 function readSleep(entry: unknown): SleepRow | null {
@@ -97,7 +102,7 @@ function readSleep(entry: unknown): SleepRow | null {
   const end = dateOf(entry.sleepEnd)
   const night = (end ?? dateOf(entry.date))?.day
   if (!night) return null
-  return {
+  const row: SleepRow = {
     night,
     asleepH,
     deepH: quantity(entry.deep),
@@ -108,6 +113,9 @@ function readSleep(entry: unknown): SleepRow | null {
     sleepStart: start?.iso ?? null,
     sleepEnd: end?.iso ?? null,
   }
+  // Contrainte de la base : aucune durée ne dépasse 24 h.
+  const hours = [row.asleepH, row.deepH, row.coreH, row.remH, row.awakeH, row.inBedH]
+  return hours.some((value) => value !== null && value > MAX_NIGHT_HOURS) ? null : row
 }
 
 function readWorkout(entry: unknown): WorkoutRow | null {
@@ -118,6 +126,7 @@ function readWorkout(entry: unknown): WorkoutRow | null {
   const durationS = duration === null ? null : Math.round(duration)
   if (typeof entry.id !== 'string' || entry.id === '') return null
   if (typeof entry.name !== 'string' || !start || !end || durationS === null) return null
+  if (Date.parse(end.iso) < Date.parse(start.iso)) return null
 
   const heartRate = isObject(entry.heartRate) ? entry.heartRate : {}
   const qtyOf = (value: unknown) => (isObject(value) ? quantity(value.qty) : null)
@@ -182,7 +191,7 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
       ignored.add(metric.name)
       continue
     }
-    if (ours === 'distance_km' && !(typeof metric.units === 'string' && metric.units in KM_PER_UNIT)) {
+    if (ours === 'distance_km' && !(typeof metric.units === 'string' && Object.hasOwn(KM_PER_UNIT, metric.units))) {
       ignored.add(`${metric.name} (${String(metric.units)})`)
       continue
     }
@@ -199,10 +208,17 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
     }
   }
 
+  // Un identifiant par envoi (clé unique en base) : le dernier l'emporte.
+  const workoutsById = new Map<string, WorkoutRow>()
+  for (const entry of Array.isArray(workouts) ? workouts : []) {
+    const workout = readWorkout(entry)
+    if (workout) workoutsById.set(workout.externalId, workout)
+  }
+
   return {
     daily: mergeDaily(dailyValues),
     nights: [...nights.values()],
-    workouts: (Array.isArray(workouts) ? workouts : []).flatMap((entry) => readWorkout(entry) ?? []),
-    ignored: [...ignored].sort(),
+    workouts: [...workoutsById.values()],
+    ignored: [...ignored].sort().slice(0, MAX_IGNORED).map((name) => name.slice(0, MAX_IGNORED_LENGTH)),
   }
 }

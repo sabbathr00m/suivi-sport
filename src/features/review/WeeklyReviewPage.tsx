@@ -53,12 +53,14 @@ export function WeeklyReviewPage({ date }: Props) {
 
       <WeekFigures stats={review.stats} sync={review.sync} date={date} />
 
-      {review.commentary.length > 0 && (
+      {(review.commentary.length > 0 || review.established) && (
         <section className="stack">
           <h2>Lecture de la semaine</h2>
-          {review.commentary.map((sentence, index) => (
-            <p key={index}>{sentence}</p>
-          ))}
+          {review.commentary.length > 0 ? (
+            review.commentary.map((sentence, index) => <p key={index}>{sentence}</p>)
+          ) : (
+            <p className="muted">Lecture indisponible cette semaine.</p>
+          )}
         </section>
       )}
 

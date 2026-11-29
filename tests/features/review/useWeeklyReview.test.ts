@@ -310,3 +310,40 @@ test('pendant la première semaine de données, aucun bilan n est demandé', asy
   expect(result.current.empty).toBe(true)
   expect(result.current.firstReviewOn).toBe('2026-12-25')
 })
+
+test('au retour dans l app, l attente de la synchronisation relance le chargement', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-20T19:00:00Z'), names })
+  const { result } = await ready()
+  expect(result.current.waitingForSync).toBe(true)
+  expect(api.fetchReviewData).toHaveBeenCalledTimes(1)
+
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-21T05:12:00Z'), names })
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+  await waitFor(() => expect(api.fetchReviewData).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.waitingForSync).toBe(false))
+  await waitFor(() => expect(api.requestReview).toHaveBeenCalledTimes(1))
+})
+
+test('sans attente, le retour dans l app ne recharge rien', async () => {
+  await ready()
+  const calls = api.fetchReviewData.mock.calls.length
+
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+  expect(api.fetchReviewData).toHaveBeenCalledTimes(calls)
+})
+
+test('le bilan est dit établi quand il existe déjà ou vient d être reçu', async () => {
+  api.fetchReview.mockResolvedValue({ commentary: [] })
+  const first = await ready()
+  expect(first.result.current.established).toBe(true)
+
+  api.fetchReview.mockResolvedValue(null)
+  const second = await ready()
+  expect(second.result.current.established).toBe(true)
+})

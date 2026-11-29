@@ -157,7 +157,8 @@ const WeekStatsSchema = z.object({
     lastCm: z.number().positive().max(300).nullable(),
     deltaCm4Weeks: z.number().min(-300).max(300).nullable(),
   }),
-  health: HealthStatsSchema.nullable(),
+  // Un client resté sur l'ancienne version n'envoie pas `health` : absent, il vaut null.
+  health: HealthStatsSchema.nullable().default(null),
 })
 
 /** Corps de `/api/review` : les signaux déjà calculés et les chiffres de la semaine, rien d'autre. */

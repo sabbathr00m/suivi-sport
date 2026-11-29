@@ -1,6 +1,6 @@
-import { formatNumber } from '../src/lib/format.js'
+import { formatNumber, formatSigned } from '../src/lib/format.js'
 import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
-import { SHORT_NIGHT_HOURS, type HealthStats } from '../src/lib/domain/health.js'
+import { MIN_MEASURED_DAYS, SHORT_NIGHT_HOURS, type HealthStats } from '../src/lib/domain/health.js'
 import { replacementCandidates } from '../src/lib/domain/replacements.js'
 import { RECOVERY_SIGNALS, TRIGGER_SIGNALS, type Signal } from '../src/lib/domain/signals.js'
 import { addDays, parisDay } from '../src/lib/domain/week.js'
@@ -116,7 +116,7 @@ function describeSignal(signal: Signal): string {
     }
     case 'short_sleep': {
       const { averageHours, nightsMeasured, shortNights } = signal.detail
-      return `Sommeil court : ${fr(averageHours, 1)} h par nuit en moyenne sur ${nightsMeasured} nuits, dont ${shortNights} sous 6 h.`
+      return `Sommeil court : ${fr(averageHours, 1)} h par nuit en moyenne sur ${nightsMeasured} nuits, dont ${shortNights} sous ${SHORT_NIGHT_HOURS} h.`
     }
     case 'resting_hr_up': {
       const { averageBpm, baselineBpm } = signal.detail
@@ -134,13 +134,18 @@ function describeHealth(health: HealthStats): string[] {
     value === null ? 'non mesuré' : text(value)
   const reference = (value: number | null) =>
     value === null ? 'référence non mesurée' : `référence ${fr(value, 0)}`
+  // Sous le seuil de jours mesurés, l'écran refuse d'afficher la moyenne : le modèle est prévenu.
+  const line = (label: string, value: number | null, daysMeasured: number, text: (value: number) => string) => {
+    const body = `- ${label} : ${measured(value, text)}`
+    return value !== null && daysMeasured < MIN_MEASURED_DAYS ? `${body} (données incomplètes)` : `${body}.`
+  }
   const { steps, sleep, restingHr, hrv, vo2max, workouts } = health
   return [
-    `- Pas : ${measured(steps.averagePerDay, (avg) => `${fr(avg, 0)} par jour en moyenne sur ${steps.daysMeasured} jours mesurés (objectif ${steps.target})`)}.`,
-    `- Sommeil : ${measured(sleep.averageHours, (avg) => `${fr(avg, 1)} h par nuit en moyenne sur ${sleep.nightsMeasured} nuits mesurées, dont ${sleep.shortNights} sous ${SHORT_NIGHT_HOURS} h`)}.`,
-    `- Fréquence cardiaque au repos : ${measured(restingHr.averageBpm, (avg) => `${fr(avg, 0)} bpm (${reference(restingHr.baselineBpm)})`)}.`,
-    `- Variabilité cardiaque : ${measured(hrv.averageMs, (avg) => `${fr(avg, 0)} ms (${reference(hrv.baselineMs)})`)}.`,
-    `- Forme cardio (VO2 max) : ${measured(vo2max.last, (last) => `${fr(last, 1)}${vo2max.delta8Weeks === null ? '' : ` (${fr(vo2max.delta8Weeks, 1)} sur 8 semaines)`}`)}.`,
+    line('Pas', steps.averagePerDay, steps.daysMeasured, (avg) => `${fr(avg, 0)} par jour en moyenne sur ${steps.daysMeasured} jours mesurés (objectif ${steps.target})`),
+    line('Sommeil', sleep.averageHours, sleep.nightsMeasured, (avg) => `${fr(avg, 1)} h par nuit en moyenne sur ${sleep.nightsMeasured} nuits mesurées, dont ${sleep.shortNights} sous ${SHORT_NIGHT_HOURS} h`),
+    line('Fréquence cardiaque au repos', restingHr.averageBpm, restingHr.daysMeasured, (avg) => `${fr(avg, 0)} bpm (${reference(restingHr.baselineBpm)})`),
+    line('Variabilité cardiaque', hrv.averageMs, hrv.daysMeasured, (avg) => `${fr(avg, 0)} ms (${reference(hrv.baselineMs)})`),
+    `- Forme cardio (VO2 max) : ${measured(vo2max.last, (last) => `${fr(last, 1)}${vo2max.delta8Weeks === null ? '' : ` (${formatSigned(vo2max.delta8Weeks, 1)} sur 8 semaines)`}`)}.`,
     `- Activités : ${workouts.length === 0 ? 'aucune' : workouts.map((workout) => `${workout.kind} × ${workout.count} (${workout.minutes} min)`).join(', ')}.`,
     `- Jours sans données de la montre : ${health.missingDays} sur 7.`,
   ]
@@ -268,6 +273,13 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
   return { accepted, discarded, commentary }
 }
 
+function codeOf(error: unknown): string | null {
+  if (error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
+    return error.code
+  }
+  return null
+}
+
 export async function POST(request: Request): Promise<Response> {
   // Avant toute lecture du corps et tout appel payant : sans jeton valide, rien ne part.
   const user = await verifyRequest(request)
@@ -324,7 +336,10 @@ export async function POST(request: Request): Promise<Response> {
       })
     }
 
-    if (discarded.length > 0) console.info('Propositions écartées', JSON.stringify(discarded))
+    // Les motifs seulement : les phrases écartées citent des mesures, qui restent dans weekly_reviews.discarded.
+    if (discarded.length > 0) {
+      console.info('Propositions écartées', { count: discarded.length, reasons: discarded.map((item) => item.reason) })
+    }
     let proposals: Awaited<ReturnType<typeof store.insertProposals>> = []
     try {
       if (accepted.length > 0) proposals = await store.insertProposals(review.id, accepted)
@@ -336,7 +351,8 @@ export async function POST(request: Request): Promise<Response> {
     }
     return Response.json({ review, proposals, commentary })
   } catch (error) {
-    console.error('Bilan en échec', error)
+    // Jamais l'erreur entière : une erreur Postgres peut citer la ligne refusée, donc des valeurs mesurées.
+    console.error('Bilan en échec', { code: codeOf(error) })
     return Response.json({ error: 'Bilan indisponible pour le moment.' }, { status: 502 })
   }
 }
