@@ -15,6 +15,7 @@ import {
 } from './_lib/guards.js'
 import { supabaseReviewStore, type DiscardedProposal } from './_lib/reviewStore.js'
 import {
+  MAX_PROPOSALS,
   ProposalSchema,
   ReviewOutputSchema,
   ReviewRequestSchema,
@@ -141,8 +142,8 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
 }
 
 /**
- * Trie la sortie du modèle : schéma, refus répétés, doublons, garde-fous. Seul ce qui
- * passe tout est retenu ; le reste part au journal avec son motif.
+ * Trie la sortie du modèle : schéma, refus répétés, doublons, garde-fous, puis plafond de
+ * trois. Seul ce qui passe tout est retenu ; le reste part au journal avec son motif.
  */
 function sortProposals(reply: ModelReply, guard: GuardContext, history: ProposalRecord[]) {
   const accepted: Proposal[] = []
@@ -185,6 +186,11 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
     const verdict = applyGuards(proposal, guard)
     if (!verdict.ok) {
       discarded.push({ proposal, reason: verdict.reason })
+      continue
+    }
+    // Dans l'ordre du modèle : les premières propositions valides sont gardées.
+    if (accepted.length >= MAX_PROPOSALS) {
+      discarded.push({ proposal, reason: 'over_limit' })
       continue
     }
     // Pas deux fois la même proposition dans un même bilan.

@@ -42,7 +42,10 @@ export async function fetchReviewData(
       .from('session_sets')
       .select('exercise_id, load_kg, reps, sessions!inner(session_date)')
       .gte('sessions.session_date', since)
-      .lt('sessions.session_date', today),
+      .lt('sessions.session_date', today)
+      // PostgREST coupe à 1000 lignes : si la fenêtre en compte plus, ce sont les séries les
+      // plus anciennes qui tombent, et les signaux ne lisent que les dernières séances.
+      .order('performed_at', { ascending: false }),
     supabase
       .from('nutrition_days')
       .select('day, protein_g, target_met, deviation_declared')

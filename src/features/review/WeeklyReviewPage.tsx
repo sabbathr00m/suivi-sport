@@ -71,9 +71,14 @@ export function WeeklyReviewPage({ date }: Props) {
           </p>
         )}
         {review.generationError && (
-          <p role="alert" className="notice notice--warn">
-            {review.generationError}
-          </p>
+          <>
+            <p role="alert" className="notice notice--warn">
+              {review.generationError}
+            </p>
+            <button type="button" className="button" onClick={review.retryGeneration}>
+              Relancer l’analyse
+            </button>
+          </>
         )}
         {!review.generating && !review.generationError && review.proposals.length === 0 && (
           <p className="muted">Aucun ajustement proposé cette semaine.</p>

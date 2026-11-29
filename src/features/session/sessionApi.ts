@@ -75,6 +75,13 @@ export async function fetchSetsOfDay(day: string): Promise<StoredSet[]> {
   }))
 }
 
+/**
+ * Séries lues au plus pour l'historique, les plus récentes d'abord : PostgREST coupe à 1000
+ * lignes, et sans tri ce seraient les plus anciennes qui resteraient. Seule la dernière
+ * séance de chaque exercice compte ; 500 séries en couvrent une vingtaine de semaines.
+ */
+const RECENT_SETS = 500
+
 /** Historique des charges, par exercice, sur les séances antérieures à `day`. */
 export async function fetchLoadHistory(targets: ExerciseTargets, day: string): Promise<LoadHistory> {
   const exerciseIds = Object.keys(targets)
@@ -85,6 +92,8 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
     .select('exercise_id, load_kg, reps, performed_at, sessions!inner(session_date)')
     .in('exercise_id', exerciseIds)
     .lt('sessions.session_date', day)
+    .order('performed_at', { ascending: false })
+    .limit(RECENT_SETS)
   if (error) throw error
 
   return summarizeHistory(

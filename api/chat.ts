@@ -2,7 +2,14 @@ import { z } from 'zod'
 import type { ChatAnswer, ChatRequest } from '../src/features/chat/types.js'
 import { callModel, type ModelReply } from './_lib/anthropic.js'
 import { verifyRequest } from './_lib/auth.js'
-import { containsMedicalAdvice, HEALTH_REFERRAL, mentionsPainOrInjury } from './_lib/guards.js'
+import {
+  CALORIES_REPLY,
+  containsMedicalAdvice,
+  HEALTH_REFERRAL,
+  mentionsCalories,
+  mentionsPainOrInjury,
+} from './_lib/guards.js'
+import { MAX_RATIONALE_LENGTH } from './_lib/schemas.js'
 
 const ExerciseOptionSchema = z.object({
   slug: z.string().max(80),
@@ -32,7 +39,7 @@ const RequestSchema = z.object({
       proposal: z.object({
         kind: z.enum(['load', 'volume', 'protein_target', 'exercise_swap']),
         title: z.string().max(200),
-        rationale: z.string().max(1000),
+        rationale: z.string().max(MAX_RATIONALE_LENGTH),
       }),
     }),
   ]),
@@ -138,6 +145,7 @@ function interpret(reply: ModelReply, context: Context): ChatAnswer {
   const output = parsed.data
 
   if (containsMedicalAdvice(output.reply)) return answer(HEALTH_REFERRAL)
+  if (mentionsCalories(output.reply)) return answer(CALORIES_REPLY)
 
   // Sur une proposition, on discute seulement : ni remplaçant ni déclaration.
   if (context.kind === 'proposal') return answer(output.reply)

@@ -26,6 +26,8 @@ export type ReviewState = {
   /** Vrai pendant que le serveur établit le bilan de la semaine. */
   generating: boolean
   generationError: string | null
+  /** Relance l'analyse après un échec, sans masquer les chiffres déjà affichés. */
+  retryGeneration(): void
   accept(id: string): Promise<void>
   refuse(id: string): Promise<void>
 }
@@ -86,7 +88,11 @@ export function useWeeklyReview(date: Date): ReviewState {
       setLoading(false)
 
       // Le modèle n'est sollicité qu'avec quelque chose à interpréter, et une fois par semaine.
-      if (nothingYet || reviewed || detected.length === 0) return
+      if (nothingYet || reviewed || detected.length === 0) {
+        // Une analyse lancée par un chargement précédent ne concerne plus celui-ci.
+        setGenerating(false)
+        return
+      }
 
       setGenerating(true)
       setGenerationError(null)
@@ -98,7 +104,7 @@ export function useWeeklyReview(date: Date): ReviewState {
           ...visible(fresh, history, today).filter((proposal) => !current.some((known) => known.id === proposal.id)),
         ])
       } catch {
-        if (active) setGenerationError('L’analyse de la semaine n’a pas abouti. Réessayez plus tard.')
+        if (active) setGenerationError('L’analyse de la semaine n’a pas abouti.')
       } finally {
         if (active) setGenerating(false)
       }
@@ -116,6 +122,13 @@ export function useWeeklyReview(date: Date): ReviewState {
 
   const reload = useCallback(() => {
     setLoading(true)
+    setAttempt((count) => count + 1)
+  }, [])
+
+  // Les données sont relues sans masquer la page : seule l'attente de l'analyse s'affiche.
+  const retryGeneration = useCallback(() => {
+    setGenerationError(null)
+    setGenerating(true)
     setAttempt((count) => count + 1)
   }, [])
 
@@ -158,6 +171,7 @@ export function useWeeklyReview(date: Date): ReviewState {
     proposals,
     generating,
     generationError,
+    retryGeneration,
     accept,
     refuse,
   }

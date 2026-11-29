@@ -264,6 +264,31 @@ test('discuter une proposition : le modèle la reçoit, et aucune déclaration n
   })
 })
 
+test.each([
+  ['en séance', exerciseContext],
+  ['sur une proposition', proposalContext],
+])('une réponse du modèle qui parle de calories est remplacée, %s', async (_, context) => {
+  anthropic.callModel.mockResolvedValue(
+    modelOutput({ reply: 'Visez plutôt 1800 kcal ce soir.', action: 'declare_deviation' }),
+  )
+
+  const { body } = await ask('Je mange quoi ce soir ?', { context })
+
+  expect(body.reply).not.toMatch(/1800|kcal/)
+  expect(body.reply).toMatch(/protéines/)
+  expect(body.action).toBe('none')
+})
+
+test('une proposition au raisonnement de 2000 caractères, le plus long qu un bilan garde, se discute', async () => {
+  const rationale = `${'Trois séances à 40 kg sans valider. '.repeat(60).slice(0, 1999)}.`
+  const context = { ...proposalContext, proposal: { ...proposalContext.proposal, rationale } }
+
+  const { status } = await ask('Pourquoi baisser la charge ?', { context })
+
+  expect(status).toBe(200)
+  expect(anthropic.callModel).toHaveBeenCalledTimes(1)
+})
+
 test('une douleur évoquée plus tôt dans la conversation garde le renvoi, sans appeler le modèle', async () => {
   const history = [
     { role: 'user', content: 'J’ai mal au genou sur la presse' },

@@ -185,6 +185,34 @@ test('un échec de l analyse est signalé, les chiffres restent affichés', asyn
   expect(result.current.stats).not.toBeNull()
 })
 
+test('après un échec, l analyse se relance sans recharger la page, et l attente se voit tout de suite', async () => {
+  api.requestReview.mockRejectedValueOnce(new Error('Bilan indisponible (502).'))
+  const { result } = await ready()
+  expect(result.current.generationError).toBeTruthy()
+
+  act(() => result.current.retryGeneration())
+
+  expect(result.current.loading).toBe(false)
+  expect(result.current.generating).toBe(true)
+  expect(result.current.generationError).toBeNull()
+  await waitFor(() => expect(result.current.proposals).toEqual([deload]))
+  expect(result.current.generating).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(2)
+})
+
+test('si le chargement repart en pleine analyse, l indicateur d analyse ne reste pas allumé', async () => {
+  api.requestReview.mockReturnValue(new Promise(() => {}))
+  const { result } = renderHook(() => useWeeklyReview(date))
+  await waitFor(() => expect(result.current.generating).toBe(true))
+
+  // Entre-temps, le serveur a établi le bilan : le nouveau chargement ne le redemande pas.
+  api.hasReview.mockResolvedValue(true)
+  act(() => result.current.reload())
+
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.generating).toBe(false)
+})
+
 test('une proposition restée sans réponse une semaine n est plus affichée', async () => {
   api.hasReview.mockResolvedValue(true)
   api.fetchProposals.mockResolvedValue({ pending: [{ ...deload, proposedOn: '2026-12-14' }], history: [] })

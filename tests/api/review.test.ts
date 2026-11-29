@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { z } from 'zod'
 import type { GuardContext } from '../../api/_lib/guards'
 import type { NewReview, ReviewRecord, ReviewStore, StoredProposal } from '../../api/_lib/reviewStore'
 import type { Proposal } from '../../api/_lib/schemas'
@@ -204,6 +205,43 @@ test('une sortie de modèle hors schéma est écartée sans exception', async ()
   expect(body.proposals).toHaveLength(1)
   expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload])
   expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: calories, reason: 'schema' }])
+})
+
+/** Raisonnement d'exactement `length` caractères. */
+const rationaleOf = (length: number) => `${'Trois séances à 40 kg sans valider. '.repeat(60).slice(0, length - 1)}.`
+
+test('un raisonnement de 2000 caractères est gardé avec sa proposition', async () => {
+  const verbose = { ...deload, rationale: rationaleOf(2000) }
+  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [verbose] }))
+
+  await review()
+
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [verbose])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([])
+})
+
+test('au-delà de 2000 caractères, la proposition reste écartée', async () => {
+  const runaway = { ...deload, rationale: rationaleOf(2001) }
+  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [runaway] }))
+
+  await review()
+
+  expect(store.insertProposals).not.toHaveBeenCalled()
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: runaway, reason: 'schema' }])
+})
+
+test('au plus trois propositions : le modèle en est prévenu, et la quatrième est écartée', async () => {
+  const volume: Proposal = { ...deload, kind: 'volume', change: { sets: 3, reps: 12 } }
+  const protein: Proposal = { ...deload, kind: 'protein_target', target: 'protein', change: { grams: 110 } }
+  const swap: Proposal = { ...deload, kind: 'exercise_swap', change: { replacementSlug: 'hack-squat' } }
+  anthropic.callModel.mockResolvedValue(modelReply({ proposals: [deload, volume, protein, swap] }))
+
+  await review()
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect((z.toJSONSchema(request.schema) as any).properties.proposals.maxItems).toBe(3)
+  expect(store.insertProposals).toHaveBeenCalledWith('bilan-1', [deload, volume, protein])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: swap, reason: 'over_limit' }])
 })
 
 test('une sortie tronquée est écartée sans exception', async () => {

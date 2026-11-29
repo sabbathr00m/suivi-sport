@@ -57,6 +57,7 @@ const ACCEPT: GuardResult = { ok: true }
 /** Vérifie une proposition déjà conforme au schéma. Le motif d'un refus part au journal. */
 export function applyGuards(proposal: Proposal, context: GuardContext): GuardResult {
   if (containsMedicalAdvice(proposal.rationale)) return refuse('medical_advice')
+  if (mentionsCalories(proposal.rationale)) return refuse('calories')
 
   if (proposal.kind === 'protein_target') {
     const { grams } = proposal.change
@@ -129,6 +130,12 @@ function normalize(text: string): string {
     .toLowerCase()
 }
 
+/** Parties du corps : « bloqué », « coincé » ou « craque » ne parlent de douleur qu'à côté d'elles. */
+const BODY_PART =
+  '(?:dos|nuque|cou|epaules?|coudes?|poignets?|mains?|doigts?|hanches?|genoux?|chevilles?|pieds?|mollets?|cuisses?|ischios?|lombaires?|trapezes?|tendons?|nerfs?|muscles?|articulations?)'
+/** Mots qui relient le verbe à la partie du corps : « bloqué de l'épaule », « au niveau du dos ». */
+const LINK = "(?:(?:dans|a|au|aux|du|de|des|le|la|les|mon|ma|mes|niveau)\\s+|l'\\s*)"
+
 const PAIN = [
   /\bdouleurs?\b/,
   /\bdouloureu(x|se|ses)\b/,
@@ -141,6 +148,17 @@ const PAIN = [
   /\bblessures?\b/,
   /\b(tendinite|entorse|foulure|dechirure|elongation|claquage|contracture|lumbago|sciatique|hernie|luxation|fracture|inflammation)s?\b/,
   /\bgonfle(e|es|s|ment)?\b/,
+  // « ça tire », « ça me tiraille », « ça me lance », « ça craque », « ça a craqué »… mais
+  // pas « ça lance bien la semaine ».
+  /\bca\s+(me\s+)?(tire|tirait|tiraille|tiraillait)\b/,
+  /\bca\s+me\s+(lance|lancait)\b/,
+  /\bca\s+(lance|lancait)(\s*([.,;!?]|$)|\s+(dans|au|aux|a|quand|depuis|derriere|sous|un\s+peu|fort|encore|toujours)\b)/,
+  /\bca\s+(a\s+)?(craque|craquait)\b/,
+  /\b(tiraillements?|elancements?|craquements?|lancinante?s?)\b/,
+  // « dos bloqué », « le genou qui craque », « bloqué de l'épaule », « nerf coincé »… mais ni
+  // « bloqué à 40 kg », ni « la presse est bloquée », ni « j'ai craqué sur une pizza ».
+  new RegExp(`\\b${BODY_PART}\\s+([a-z']+\\s+){0,2}(bloque|coince|craqu)`),
+  new RegExp(`\\b(bloque|coince|blocage)(e|s|es)?\\s+${LINK}*${BODY_PART}\\b`),
 ]
 
 /** Vrai si le message parle d'une douleur ou d'une blessure (spec §10). */
@@ -163,4 +181,20 @@ const MEDICAL = [
 export function containsMedicalAdvice(text: string): boolean {
   const normalized = normalize(text)
   return MEDICAL.some((pattern) => pattern.test(normalized))
+}
+
+/** Réponse unique quand le modèle parle de calories. */
+export const CALORIES_REPLY =
+  'Je ne donne pas de conseil sur les calories : l’application suit seulement vos protéines.'
+
+// « kcal », « calories », « déficit calorique », « hypocalorique »…
+const CALORIES = [/kcal/, /calori/]
+
+/**
+ * Vrai si un texte produit par le modèle parle de calories : l'application suit les
+ * protéines, et rien d'autre côté alimentation (spec §7.3 et §10).
+ */
+export function mentionsCalories(text: string): boolean {
+  const normalized = normalize(text)
+  return CALORIES.some((pattern) => pattern.test(normalized))
 }

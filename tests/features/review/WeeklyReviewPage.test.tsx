@@ -56,6 +56,7 @@ const deload = {
 
 const accept = vi.fn()
 const refuse = vi.fn()
+const retryGeneration = vi.fn()
 
 function setHook(overrides: Partial<ReviewState> = {}) {
   hook.value = {
@@ -70,6 +71,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     proposals: [deload],
     generating: false,
     generationError: null,
+    retryGeneration,
     accept,
     refuse,
     ...overrides,
@@ -79,6 +81,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
 beforeEach(() => {
   accept.mockReset()
   refuse.mockReset()
+  retryGeneration.mockReset()
   chatHook.contexts.length = 0
   setHook()
 })
@@ -184,6 +187,16 @@ test('un échec de l analyse est signalé sans masquer les chiffres', () => {
 
   expect(screen.getByRole('alert')).toHaveTextContent('analyse')
   expect(screen.getByRole('region', { name: 'Chiffres de la semaine' })).toBeInTheDocument()
+})
+
+test('après un échec de l analyse, un bouton la relance', async () => {
+  const user = userEvent.setup()
+  setHook({ generationError: 'L’analyse de la semaine n’a pas abouti.', proposals: [] })
+  render(<WeeklyReviewPage date={date} />)
+
+  await user.click(screen.getByRole('button', { name: 'Relancer l’analyse' }))
+
+  expect(retryGeneration).toHaveBeenCalledTimes(1)
 })
 
 test('la première semaine, la date du premier bilan est annoncée', () => {

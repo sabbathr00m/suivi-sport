@@ -2,8 +2,15 @@ import { z } from 'zod'
 import type { Signal } from '../../src/lib/domain/signals.js'
 import type { WeekStats } from '../../src/lib/domain/weeklyReview.js'
 
+/**
+ * Longueur maximale d'un raisonnement : large devant les deux à quatre phrases demandées,
+ * pour qu'un modèle bavard ne fasse pas perdre la semaine (décision de Brayan, 29/11/2026).
+ * Le chat « En discuter » accepte la même borne.
+ */
+export const MAX_RATIONALE_LENGTH = 2000
+
 const slug = z.string().min(1).max(80)
-const rationale = z.string().trim().min(1).max(800)
+const rationale = z.string().trim().min(1).max(MAX_RATIONALE_LENGTH)
 const day = z.iso.date()
 
 /**
@@ -40,8 +47,11 @@ export const ProposalSchema = z.discriminatedUnion('kind', [
 
 export type Proposal = z.infer<typeof ProposalSchema>
 
+/** Propositions retenues au plus par bilan : le prompt en demande trois, le code y veille. */
+export const MAX_PROPOSALS = 3
+
 /** Sortie attendue du modèle : quelques propositions, ou aucune. */
-export const ReviewOutputSchema = z.object({ proposals: z.array(ProposalSchema).max(5) })
+export const ReviewOutputSchema = z.object({ proposals: z.array(ProposalSchema).max(MAX_PROPOSALS) })
 
 const count = z.int().min(0).max(100)
 

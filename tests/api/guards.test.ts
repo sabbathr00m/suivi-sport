@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
-import { applyGuards, type GuardContext } from '../../api/_lib/guards'
+import { applyGuards, mentionsPainOrInjury, type GuardContext } from '../../api/_lib/guards'
 import type { Proposal } from '../../api/_lib/schemas'
 
 const TODAY = '2026-12-21'
@@ -186,4 +186,45 @@ test('un raisonnement qui s aventure sur un médicament est refusé', () => {
   const advice: Proposal = { ...load(42.5), rationale: 'Prenez un anti-inflammatoire avant la séance.' }
 
   expect(applyGuards(advice, context())).toEqual({ ok: false, reason: 'medical_advice' })
+})
+
+test.each([
+  'Restez autour de 1800 kcal par jour : 110 g de protéines suffiront.',
+  'Votre déficit calorique est fort, la cible de 120 g est difficile à tenir.',
+  'Comptez vos Calories pour tenir 110 g de protéines.',
+])('un raisonnement qui parle de calories est refusé : %s', (rationale) => {
+  expect(applyGuards({ ...protein(110), rationale }, context())).toEqual({ ok: false, reason: 'calories' })
+})
+
+test.each([
+  'Ça tire dans le bas du dos depuis la dernière série',
+  'Ça me tire derrière la cuisse',
+  'Ça me lance dans le genou quand je pousse',
+  'Au genou, ça lance.',
+  'J’ai des élancements dans le coude',
+  'J’ai le dos bloqué depuis hier',
+  'Je me suis bloqué le dos en soulevant la barre',
+  'J’ai l’épaule bloquée',
+  'Un nerf coincé dans la nuque, je crois',
+  'Ça craque dans le genou à chaque répétition',
+  'Ça a craqué dans mon épaule',
+  'Mon genou craque quand je descends',
+])('une tournure de douleur est détectée : %s', (message) => {
+  expect(mentionsPainOrInjury(message)).toBe(true)
+})
+
+test.each([
+  'Pas mal du tout cette séance',
+  'J’ai des courbatures partout',
+  'Je suis courbaturé des jambes',
+  // Un écart alimentaire, que le chat doit pouvoir noter.
+  'J’ai craqué sur une pizza ce midi',
+  // Une stagnation, une machine prise, une séance manquée : rien de médical.
+  'Je suis bloqué à 40 kg depuis trois séances',
+  'La presse est bloquée, quelqu’un a laissé ses affaires',
+  'Je suis coincé au travail ce soir',
+  'Je tire 40 kg au tirage vertical',
+  'Ça lance bien la semaine',
+])('une phrase sans douleur n est pas détectée : %s', (message) => {
+  expect(mentionsPainOrInjury(message)).toBe(false)
 })
