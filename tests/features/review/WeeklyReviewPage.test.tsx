@@ -36,6 +36,7 @@ const stats: WeekStats = {
   protein: { daysMet: 4, daysLogged: 5, targetG: 120 },
   weight: { averageKg: 90.2, trendKgPerWeek: -0.26 },
   waist: { lastCm: 95, deltaCm4Weeks: -1 },
+  health: null,
 }
 
 const stagnation: Signal = {
@@ -112,6 +113,18 @@ test('les signaux de la semaine sont traduits en points d attention', () => {
   render(<WeeklyReviewPage date={date} />)
 
   expect(screen.getByText('Presse à cuisses : 3 séances de suite à 40 kg sans valider')).toBeInTheDocument()
+})
+
+test('les signaux santé rejoignent les points d attention', () => {
+  const sleep: Signal = {
+    kind: 'short_sleep',
+    detail: { averageHours: 5.73, nightsMeasured: 3, shortNights: 3 },
+  }
+  setHook({ signals: [stagnation, sleep] })
+
+  render(<WeeklyReviewPage date={date} />)
+
+  expect(screen.getByText('Sommeil : 5 h 44 par nuit en moyenne, 3 nuits sous 6 h')).toBeInTheDocument()
 })
 
 test('chaque proposition affiche son raisonnement', () => {

@@ -37,6 +37,7 @@ const summary: WeekStats = {
   protein: { daysMet: 4, daysLogged: 6, targetG: 120 },
   weight: { averageKg: 90.2, trendKgPerWeek: -0.3 },
   waist: { lastCm: 95, deltaCm4Weeks: -1 },
+  health: null,
 }
 
 const guard = (overrides: Partial<GuardContext> = {}): GuardContext => ({
@@ -169,6 +170,38 @@ test('le bilan interroge le palier deep avec les signaux et les chiffres de la s
   expect(sent).toContain('Presse à cuisses')
   expect(sent).toContain('40 kg')
   expect(sent).toContain('3 séances sur 4')
+})
+
+test('un signal santé est décrit au modèle avec ses chiffres', async () => {
+  const sleep: Signal = {
+    kind: 'short_sleep',
+    detail: { averageHours: 5.73, nightsMeasured: 3, shortNights: 3 },
+  }
+
+  await review({ signals: [stagnation, sleep], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages[0].content).toContain(
+    'Sommeil court : 5,7 h par nuit en moyenne sur 3 nuits, dont 3 sous 6 h.',
+  )
+})
+
+test('un résumé santé hors bornes est refusé', async () => {
+  const health = {
+    steps: { averagePerDay: 1_000_000, daysMeasured: 5, daysAtTarget: 0, target: 8000 },
+    sleep: { averageHours: null, nightsMeasured: 0, shortNights: 0 },
+    restingHr: { averageBpm: null, daysMeasured: 0, baselineBpm: null },
+    hrv: { averageMs: null, daysMeasured: 0, baselineMs: null },
+    vo2max: { last: null, delta8Weeks: null },
+    workouts: [],
+    missingDays: 2,
+    lastSyncAt: '2026-12-21T05:12:00Z',
+  }
+
+  const { status } = await review({ signals: [stagnation], summary: { ...summary, health } })
+
+  expect(status).toBe(400)
+  expect(anthropic.callModel).not.toHaveBeenCalled()
 })
 
 test('une proposition conforme est enregistrée et renvoyée', async () => {

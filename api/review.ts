@@ -91,6 +91,22 @@ function describeSignal(signal: Signal): string {
       const { slopeKgPerWeek, weighIns, from, to } = signal.detail
       return `Poids qui ne baisse plus : pente de ${fr(slopeKgPerWeek, 2)} kg par semaine sur ${weighIns} pesées, du ${longDay(from)} au ${longDay(to)}.`
     }
+    case 'low_steps': {
+      const { averagePerDay, daysMeasured, target } = signal.detail
+      return `Pas sous l’objectif : ${fr(averagePerDay, 0)} par jour en moyenne sur ${daysMeasured} jours mesurés, pour un objectif de ${target}.`
+    }
+    case 'short_sleep': {
+      const { averageHours, nightsMeasured, shortNights } = signal.detail
+      return `Sommeil court : ${fr(averageHours, 1)} h par nuit en moyenne sur ${nightsMeasured} nuits, dont ${shortNights} sous 6 h.`
+    }
+    case 'resting_hr_up': {
+      const { averageBpm, baselineBpm } = signal.detail
+      return `Fréquence cardiaque au repos en hausse : ${fr(averageBpm, 0)} bpm en moyenne, contre ${fr(baselineBpm, 0)} sur les quatre semaines précédentes.`
+    }
+    case 'hrv_down': {
+      const { averageMs, baselineMs } = signal.detail
+      return `Variabilité cardiaque en baisse : ${fr(averageMs, 0)} ms en moyenne, contre ${fr(baselineMs, 0)} sur les quatre semaines précédentes.`
+    }
   }
 }
 

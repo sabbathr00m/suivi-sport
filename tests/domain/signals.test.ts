@@ -247,3 +247,18 @@ test('pas de plateau si la dernière pesée est trop ancienne', () => {
 test('aucun signal sur un historique vide', () => {
   expect(detectSignals(input())).toEqual([])
 })
+
+// --- Signaux santé de la période du bilan ---
+
+test('detectSignals ajoute les signaux santé de la période du bilan', () => {
+  const daily = [0, 1, 2, 3, 4].map((i) => ({
+    day: `2026-12-${14 + i}`,
+    metric: 'steps' as const,
+    value: 5000,
+  }))
+
+  expect(detectSignals(input({ health: { daily, nights: [], workouts: [], lastSyncAt: null } }))).toContainEqual({
+    kind: 'low_steps',
+    detail: { averagePerDay: 5000, daysMeasured: 5, target: 8000 },
+  })
+})

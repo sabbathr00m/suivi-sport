@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { reviewPeriod, weekStats, type ReviewData } from '../../src/lib/domain/weeklyReview'
+import type { HealthInput } from '../../src/lib/domain/health'
+import { hasData, reviewPeriod, weekStats, type ReviewData } from '../../src/lib/domain/weeklyReview'
 
 test('le bilan porte sur les sept jours complets qui précèdent', () => {
   // Mercredi 23 décembre 2026.
@@ -72,6 +73,7 @@ test('les chiffres de la semaine : séances, protéines, poids moyen et tour de 
     weight: { averageKg: 90.2, trendKgPerWeek: -0.26 },
     // 95 cm contre 96 cm quatre semaines plus tôt.
     waist: { lastCm: 95, deltaCm4Weeks: -1 },
+    health: null,
   })
 })
 
@@ -90,4 +92,36 @@ test('sans mesure quatre semaines plus tôt, l évolution du tour de taille est 
 
 test('avant la première séance, aucune séance n est encore prévue', () => {
   expect(weekStats(data({ sessions: [] })).sessions).toEqual({ done: 0, planned: 0 })
+})
+
+const watch = (overrides: Partial<HealthInput> = {}): HealthInput => ({
+  daily: [14, 15, 16, 17, 18].map((d) => ({ day: `2026-12-${d}`, metric: 'steps' as const, value: 9000 })),
+  nights: [{ night: '2026-12-15', asleepH: 7.5 }],
+  workouts: [],
+  lastSyncAt: '2026-12-21T05:12:00Z',
+  ...overrides,
+})
+
+test('weekStats transmet les chiffres de la montre pour la période', () => {
+  const { health } = weekStats(data({ health: watch() }))
+
+  expect(health?.steps).toEqual({ averagePerDay: 9000, daysMeasured: 5, daysAtTarget: 5, target: 8000 })
+  expect(health?.sleep.nightsMeasured).toBe(1)
+})
+
+test('weekStats.health est nul sans synchronisation', () => {
+  expect(weekStats(data({ health: watch({ lastSyncAt: null }) })).health).toBeNull()
+  expect(weekStats(data()).health).toBeNull()
+})
+
+const empty = (): ReviewData => data({ sessions: [], nutrition: [], weighIns: [], waists: [] })
+
+test('hasData : des mesures de la montre seules suffisent', () => {
+  expect(hasData(weekStats(empty()))).toBe(false)
+  expect(hasData(weekStats({ ...empty(), health: watch() }))).toBe(true)
+})
+
+test('hasData : une semaine vide n en a pas', () => {
+  expect(hasData(weekStats(empty()))).toBe(false)
+  expect(hasData(weekStats(data()))).toBe(true)
 })

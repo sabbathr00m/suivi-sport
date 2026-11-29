@@ -1,4 +1,5 @@
 // Extensions explicites : ce module est aussi chargé par la fonction serveur, en ESM natif.
+import { healthStats, type HealthStats } from './health.js'
 import { doneDays, PLATEAU_WEEKS, plannedDays, type SignalInput } from './signals.js'
 import { addDays, daysBetween, isoWeekday } from './week.js'
 import { latestPerDay, trendPoints, weightTrend, type DayPoint } from './weight.js'
@@ -23,6 +24,8 @@ export type WeekStats = {
   protein: { daysMet: number; daysLogged: number; targetG: number }
   weight: { averageKg: number | null; trendKgPerWeek: number | null }
   waist: { lastCm: number | null; deltaCm4Weeks: number | null }
+  /** `null` tant que la montre n'a jamais synchronisé. */
+  health: HealthStats | null
 }
 
 /** Tout ce que le bilan lit : les entrées des signaux, plus les tours de taille. */
@@ -96,5 +99,19 @@ export function weekStats(data: ReviewData): WeekStats {
       lastCm: lastWaist?.value ?? null,
       deltaCm4Weeks: lastWaist && earlier ? round(lastWaist.value - earlier.value, 1) : null,
     },
+    health: data.health ? healthStats(data.health, from, to) : null,
   }
+}
+
+/** Y a-t-il quoi que ce soit à lire dans la période : séance, protéines, pesée ou montre. */
+export function hasData(stats: WeekStats): boolean {
+  const { sessions, protein, weight, health } = stats
+  return (
+    sessions.done > 0 ||
+    sessions.planned > 0 ||
+    protein.daysLogged > 0 ||
+    weight.averageKg !== null ||
+    (health !== null &&
+      (health.steps.daysMeasured > 0 || health.sleep.nightsMeasured > 0 || health.workouts.length > 0))
+  )
 }

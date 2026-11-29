@@ -1,3 +1,4 @@
+import { healthSignals, type HealthInput } from './health.js'
 import type { LoadHistoryEntry } from './progression.js'
 import { addDays, daysBetween, isoWeekday } from './week.js'
 import { trendPoints, WEIGH_IN_TOLERANCE_DAYS, weightTrend, type DayPoint } from './weight.js'
@@ -64,6 +65,8 @@ export type SignalInput = {
   exercises: ExerciseHistory[]
   nutrition: NutritionRecord[]
   weighIns: DayPoint[]
+  /** Données de la montre ; sans elles, aucun signal santé. */
+  health?: HealthInput
 }
 
 export type Signal =
@@ -89,8 +92,22 @@ export type Signal =
       kind: 'weight_plateau'
       detail: { slopeKgPerWeek: number; weighIns: number; from: string; to: string }
     }
+  | { kind: 'low_steps'; detail: { averagePerDay: number; daysMeasured: number; target: number } }
+  | { kind: 'short_sleep'; detail: { averageHours: number; nightsMeasured: number; shortNights: number } }
+  | { kind: 'resting_hr_up'; detail: { averageBpm: number; baselineBpm: number } }
+  | { kind: 'hrv_down'; detail: { averageMs: number; baselineMs: number } }
 
 export type SignalKind = Signal['kind']
+
+/** Signaux qui déclenchent un bilan avec propositions. */
+export const TRIGGER_SIGNALS: readonly SignalKind[] = [
+  'stagnation',
+  'protein_deficit',
+  'low_adherence',
+  'weight_plateau',
+]
+/** Signaux de récupération : ils nuancent le bilan sans le déclencher seuls. */
+export const RECOVERY_SIGNALS: readonly SignalKind[] = ['short_sleep', 'resting_hr_up', 'hrv_down']
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
 
@@ -100,6 +117,7 @@ export function detectSignals(input: SignalInput): Signal[] {
     ...proteinDeficit(input),
     ...lowAdherence(input),
     ...weightPlateau(input),
+    ...(input.health ? healthSignals(input.health, addDays(input.today, -7), addDays(input.today, -1)) : []),
   ]
 }
 

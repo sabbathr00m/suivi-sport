@@ -20,3 +20,14 @@ export function formatSigned(value: number, digits = 2): string {
   if (rounded === 0) return '0'
   return `${rounded < 0 ? '−' : '+'}${formatNumber(Math.abs(rounded), digits)}`
 }
+
+/** Entier arrondi, par groupes de trois chiffres séparés d'une espace insécable : `7 450`. */
+export function formatCount(value: number): string {
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')
+}
+
+/** Durée en heures décimales, à la minute : `6 h 40`. */
+export function formatHours(hours: number): string {
+  const minutes = Math.round(hours * 60)
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
+}

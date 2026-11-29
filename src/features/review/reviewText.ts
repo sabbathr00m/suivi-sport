@@ -1,6 +1,6 @@
 import type { ProposalContent } from '../../lib/domain/proposals'
 import type { Signal } from '../../lib/domain/signals'
-import { formatNumber, formatSigned } from '../../lib/format'
+import { formatCount, formatHours, formatNumber, formatSigned } from '../../lib/format'
 
 /** Intitulé d'une proposition : sur quoi elle porte, et le changement proposé. */
 export function proposalTitle(proposal: ProposalContent, names: Record<string, string>): string {
@@ -36,5 +36,21 @@ export function signalText(signal: Signal): string {
     }
     case 'weight_plateau':
       return `Poids : ${formatSigned(signal.detail.slopeKgPerWeek)} kg par semaine sur 3 semaines, il ne baisse plus`
+    case 'low_steps': {
+      const { averagePerDay, target } = signal.detail
+      return `Pas : ${formatCount(averagePerDay)} par jour en moyenne, sous l’objectif de ${formatCount(target)}`
+    }
+    case 'short_sleep': {
+      const { averageHours, shortNights } = signal.detail
+      return `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, ${shortNights} nuits sous 6 h`
+    }
+    case 'resting_hr_up': {
+      const { averageBpm, baselineBpm } = signal.detail
+      return `Fréquence cardiaque au repos : ${formatNumber(averageBpm, 0)} bpm, contre ${formatNumber(baselineBpm, 0)} d’habitude`
+    }
+    case 'hrv_down': {
+      const { averageMs, baselineMs } = signal.detail
+      return `Variabilité cardiaque : ${formatNumber(averageMs, 0)} ms, contre ${formatNumber(baselineMs, 0)} d’habitude`
+    }
   }
 }
