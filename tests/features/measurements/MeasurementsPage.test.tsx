@@ -45,19 +45,20 @@ async function fill(user: ReturnType<typeof userEvent.setup>, label: string, val
   await user.type(screen.getByLabelText(label), value)
 }
 
-test('la courbe affiche la moyenne glissante et non les points bruts', async () => {
+// Pesée hebdomadaire (choix de Brayan) : la « moyenne 7 jours » ne serait que le point brut.
+test('affiche la dernière pesée et sa date, et la courbe des pesées', async () => {
   api.fetchMeasurements.mockResolvedValue([
-    measure('2026-11-16', 90),
-    measure('2026-11-17', 88),
-    measure('2026-11-18', 89),
+    measure('2026-11-01', 90),
+    measure('2026-11-08', 89.4),
+    measure('2026-11-15', 89),
   ])
 
   await ready()
 
-  expect(chartPoints()).toEqual(['16/11 : 90 kg', '17/11 : 89 kg', '18/11 : 89 kg'])
-  // Le poids brut du 17 (88 kg) n'apparaît nulle part à l'écran.
-  expect(document.body).not.toHaveTextContent('88')
-  expect(screen.getByLabelText('Poids, moyenne sur 7 jours')).toHaveTextContent('89 kg')
+  expect(screen.getByLabelText('Dernière pesée')).toHaveTextContent('89 kg')
+  expect(screen.getByText('Pesée du 15/11')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'Poids, pesées hebdomadaires' })).toBeInTheDocument()
+  expect(chartPoints()).toEqual(['01/11 : 90 kg', '08/11 : 89,4 kg', '15/11 : 89 kg'])
 })
 
 test('poids et tour de taille sont requis, les autres mesures optionnelles', async () => {

@@ -2,8 +2,14 @@ import { addDays, daysBetween } from './week'
 
 export type DayPoint = { day: string; value: number }
 
+/**
+ * Brayan se pèse une fois par semaine : une pesée décalée d'un jour ou deux doit rester
+ * dans une fenêtre de N semaines. Trois jours de marge.
+ */
+export const WEIGH_IN_TOLERANCE_DAYS = 3
+
 /** Une valeur par jour (la dernière fournie fait foi), triée par jour croissant. */
-function latestPerDay(points: DayPoint[]): DayPoint[] {
+export function latestPerDay(points: DayPoint[]): DayPoint[] {
   const byDay = new Map<string, number>()
   for (const point of points) byDay.set(point.day, point.value)
   return [...byDay.entries()]
@@ -26,16 +32,24 @@ export function movingAverage(points: DayPoint[], windowDays: number): DayPoint[
 }
 
 /**
+ * Points sur lesquels porte la tendance : la moyenne glissante 7 jours, limitée aux
+ * `overWeeks` semaines qui précèdent la dernière pesée (marge comprise). Avec une pesée
+ * par semaine, la moyenne est la pesée elle-même et 3 semaines donnent 4 pesées.
+ */
+export function trendPoints(points: DayPoint[], overWeeks: number): DayPoint[] {
+  const smoothed = movingAverage(points, 7)
+  if (smoothed.length === 0) return []
+  const lastDay = smoothed[smoothed.length - 1].day
+  const from = addDays(lastDay, -(overWeeks * 7 + WEIGH_IN_TOLERANCE_DAYS))
+  return smoothed.filter((point) => point.day >= from)
+}
+
+/**
  * Tendance en kg par semaine (négative en perte) : pente de la droite de régression
- * sur la moyenne glissante 7 jours, limitée aux `overWeeks` dernières semaines.
+ * sur les points de `trendPoints`.
  */
 export function weightTrend(points: DayPoint[], overWeeks: number): number {
-  const smoothed = movingAverage(points, 7)
-  if (smoothed.length < 2) return 0
-
-  const lastDay = smoothed[smoothed.length - 1].day
-  const from = addDays(lastDay, -(overWeeks * 7 - 1))
-  const recent = smoothed.filter((point) => point.day >= from)
+  const recent = trendPoints(points, overWeeks)
   if (recent.length < 2) return 0
 
   const xs = recent.map((point) => daysBetween(recent[0].day, point.day))

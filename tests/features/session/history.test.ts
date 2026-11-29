@@ -15,8 +15,8 @@ test('résume chaque séance passée par sa charge la plus lourde, en ordre chro
   )
 
   expect(history.presse).toEqual([
-    { load: 37.5, allRepsCompleted: true },
-    { load: 42.5, allRepsCompleted: true },
+    { day: '2026-11-02', load: 37.5, allRepsCompleted: true },
+    { day: '2026-11-09', load: 42.5, allRepsCompleted: true },
   ])
 })
 
@@ -29,7 +29,7 @@ test('une séance avec une série sous la cible ne compte pas comme validée', (
     targets,
   )
 
-  expect(history.presse).toEqual([{ load: 40, allRepsCompleted: false }])
+  expect(history.presse).toEqual([{ day: '2026-11-09', load: 40, allRepsCompleted: false }])
 })
 
 test('une séance avec moins de séries que prévu ne compte pas comme validée', () => {
@@ -38,7 +38,7 @@ test('une séance avec moins de séries que prévu ne compte pas comme validée'
     targets,
   )
 
-  expect(history.presse).toEqual([{ load: 40, allRepsCompleted: false }])
+  expect(history.presse).toEqual([{ day: '2026-11-09', load: 40, allRepsCompleted: false }])
 })
 
 test('ignore les séries sans charge', () => {

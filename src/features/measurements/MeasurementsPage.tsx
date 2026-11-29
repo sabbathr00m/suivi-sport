@@ -1,14 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { parisDay } from '../../lib/domain/week'
-import { movingAverage, weightTrend } from '../../lib/domain/weight'
-import { formatNumber, parseDecimal } from '../../lib/format'
+import { latestPerDay, weightTrend } from '../../lib/domain/weight'
+import { formatNumber, formatShortDay, parseDecimal } from '../../lib/format'
 import * as api from './measurementsApi'
 import type { Measurement } from './measurementsApi'
 import { TrendChart } from './TrendChart'
 
 type Props = { date: Date }
 
-const WINDOW_DAYS = 7
 const TREND_WEEKS = 3
 
 const EMPTY_FORM = { weight: '', waist: '', arm: '', thigh: '', chest: '' }
@@ -47,11 +46,12 @@ export function MeasurementsPage({ date }: Props) {
     }
   }, [])
 
-  // Le poids n'est jamais montré brut : uniquement sa moyenne glissante sur 7 jours.
-  const weights = measurements.map((m) => ({ day: m.measuredOn, value: m.weightKg }))
-  const smoothed = movingAverage(weights, WINDOW_DAYS)
-  const current = smoothed.length > 0 ? smoothed[smoothed.length - 1].value : null
-  const trend = weightTrend(weights, TREND_WEEKS)
+  // Brayan se pèse une fois par semaine (décision du 29 novembre 2026) : une « moyenne
+  // sur 7 jours » ne serait que la pesée elle-même. On montre la dernière pesée et sa date,
+  // la courbe des pesées, et la tendance sur les 3 dernières semaines.
+  const weighIns = latestPerDay(measurements.map((m) => ({ day: m.measuredOn, value: m.weightKg })))
+  const lastWeighIn = weighIns.at(-1) ?? null
+  const trend = weightTrend(weighIns, TREND_WEEKS)
   const lastWaist = measurements.length > 0 ? measurements[measurements.length - 1].waistCm : null
 
   const field = (name: keyof typeof EMPTY_FORM) => ({
@@ -109,15 +109,15 @@ export function MeasurementsPage({ date }: Props) {
       <h1>Mesures</h1>
 
       <section className="card stack">
-        {current === null ? (
+        {lastWeighIn === null ? (
           <p className="muted">Saisissez votre première mesure pour voir la tendance.</p>
         ) : (
           <>
             <div className="row row--between">
-              <output className="big-number" aria-label="Poids, moyenne sur 7 jours">
-                {formatNumber(current, 1)} kg
+              <output className="big-number" aria-label="Dernière pesée">
+                {formatNumber(lastWeighIn.value, 1)} kg
               </output>
-              <span className="tag">Moyenne 7 jours</span>
+              <span className="tag">Pesée du {formatShortDay(lastWeighIn.day)}</span>
             </div>
             <div className="row row--between">
               <span className="muted">Tendance sur {TREND_WEEKS} semaines</span>
@@ -126,7 +126,7 @@ export function MeasurementsPage({ date }: Props) {
                 {formatNumber(Math.abs(trend))} kg / semaine
               </output>
             </div>
-            <TrendChart label="Poids, moyenne glissante sur 7 jours" unit="kg" points={smoothed} />
+            <TrendChart label="Poids, pesées hebdomadaires" unit="kg" points={weighIns} />
             {lastWaist !== null && (
               <p className="muted">Dernier tour de taille : {formatNumber(lastWaist, 1)} cm</p>
             )}

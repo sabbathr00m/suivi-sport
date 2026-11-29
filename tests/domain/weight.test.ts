@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { movingAverage, weightTrend } from '../../src/lib/domain/weight'
+import { latestPerDay, movingAverage, trendPoints, weightTrend } from '../../src/lib/domain/weight'
 
 test('movingAverage sur 3 jours de données et une fenêtre de 7 calcule sur les jours disponibles', () => {
   const result = movingAverage(
@@ -78,6 +78,49 @@ test('weightTrend renvoie une pente négative sur une série décroissante', () 
   expect(slope).toBeLessThan(0)
   expect(slope).toBeGreaterThan(-0.75)
   expect(slope).toBeLessThan(-0.5)
+})
+
+test('avec des pesées hebdomadaires, la tendance sur 3 semaines porte sur les 4 dernières', () => {
+  const points = [
+    { day: '2026-11-01', value: 96 },
+    { day: '2026-11-08', value: 93 },
+    { day: '2026-11-15', value: 91 },
+    { day: '2026-11-22', value: 91 },
+    { day: '2026-11-29', value: 91 },
+  ]
+
+  // Régression sur 93, 91, 91, 91 aux jours 0, 7, 14, 21 : −0,6 kg par semaine.
+  // La pesée du 1er novembre, quatre semaines avant la dernière, n'y entre pas.
+  expect(weightTrend(points, 3)).toBeCloseTo(-0.6, 6)
+})
+
+test('une pesée décalée de quelques jours reste dans la fenêtre de 3 semaines', () => {
+  const points = [
+    { day: '2026-11-06', value: 93 },
+    { day: '2026-11-15', value: 91 },
+    { day: '2026-11-22', value: 91 },
+    { day: '2026-11-29', value: 91 },
+  ]
+
+  expect(trendPoints(points, 3).map((point) => point.day)).toEqual([
+    '2026-11-06',
+    '2026-11-15',
+    '2026-11-22',
+    '2026-11-29',
+  ])
+})
+
+test('latestPerDay garde une valeur par jour, la dernière saisie, triée', () => {
+  expect(
+    latestPerDay([
+      { day: '2026-11-22', value: 91 },
+      { day: '2026-11-15', value: 95 },
+      { day: '2026-11-15', value: 92 },
+    ]),
+  ).toEqual([
+    { day: '2026-11-15', value: 92 },
+    { day: '2026-11-22', value: 91 },
+  ])
 })
 
 test('weightTrend vaut 0 quand il n y a pas assez de points', () => {

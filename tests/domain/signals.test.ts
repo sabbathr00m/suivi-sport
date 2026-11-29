@@ -1,0 +1,249 @@
+import { expect, test } from 'vitest'
+import {
+  detectSignals,
+  type ExerciseHistory,
+  type NutritionRecord,
+  type SessionRecord,
+  type SignalInput,
+} from '../../src/lib/domain/signals'
+
+// Lundi 21 décembre 2026. Les fenêtres se terminent la veille, dimanche 20.
+const TODAY = '2026-12-21'
+
+const input = (overrides: Partial<SignalInput> = {}): SignalInput => ({
+  today: TODAY,
+  programWeekdays: [1, 2, 3, 4],
+  proteinTargetG: 120,
+  sessions: [],
+  exercises: [],
+  nutrition: [],
+  weighIns: [],
+  ...overrides,
+})
+
+const kinds = (overrides: Partial<SignalInput>) => detectSignals(input(overrides)).map((s) => s.kind)
+
+const presse = (...entries: [day: string, load: number, validated: boolean][]): ExerciseHistory => ({
+  slug: 'presse-cuisses',
+  name: 'Presse à cuisses',
+  entries: entries.map(([day, load, allRepsCompleted]) => ({ day, load, allRepsCompleted })),
+})
+
+const done = (day: string): SessionRecord => ({ day, programDayId: 'jour', status: 'done' })
+
+const eaten = (day: string, proteinG: number): NutritionRecord => ({
+  day,
+  proteinG,
+  targetMet: proteinG >= 120,
+  deviationDeclared: false,
+})
+
+// --- Stagnation : même charge 3 séances de suite sans valider (règle « dès 1 séance ») ---
+
+test('stagnation détectée après trois séances à charge identique', () => {
+  const signals = detectSignals(
+    input({
+      exercises: [
+        presse(['2026-11-30', 40, false], ['2026-12-07', 40, false], ['2026-12-14', 40, false]),
+      ],
+    }),
+  )
+
+  expect(signals).toEqual([
+    {
+      kind: 'stagnation',
+      detail: {
+        slug: 'presse-cuisses',
+        exercise: 'Presse à cuisses',
+        loadKg: 40,
+        sessions: 3,
+        since: '2026-11-30',
+      },
+    },
+  ])
+})
+
+test('pas de stagnation si la charge a augmenté sur l une des trois', () => {
+  expect(
+    kinds({
+      exercises: [
+        presse(['2026-11-30', 40, false], ['2026-12-07', 42.5, false], ['2026-12-14', 42.5, false]),
+      ],
+    }),
+  ).toEqual([])
+})
+
+test('pas de stagnation avec moins de trois séances', () => {
+  expect(kinds({ exercises: [presse(['2026-12-07', 40, false], ['2026-12-14', 40, false])] })).toEqual(
+    [],
+  )
+})
+
+test('pas de stagnation quand la dernière séance est validée : la charge va monter', () => {
+  expect(
+    kinds({
+      exercises: [
+        presse(['2026-11-30', 40, false], ['2026-12-07', 40, false], ['2026-12-14', 40, true]),
+      ],
+    }),
+  ).toEqual([])
+})
+
+test('une stagnation ancienne n est plus signalée', () => {
+  expect(
+    kinds({
+      exercises: [
+        presse(['2026-11-16', 40, false], ['2026-11-23', 40, false], ['2026-11-30', 40, false]),
+      ],
+    }),
+  ).toEqual([])
+})
+
+test('la séance du jour n entre pas dans le calcul', () => {
+  expect(
+    kinds({
+      exercises: [
+        presse(['2026-12-07', 40, false], ['2026-12-14', 40, false], ['2026-12-21', 40, false]),
+      ],
+    }),
+  ).toEqual([])
+})
+
+// --- Déficit protéines : cible manquée au moins 3 jours sur les 7 derniers ---
+
+const week = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+
+test('déficit protéines détecté à trois jours manqués sur sept', () => {
+  const grams = [125, 90, 90, 90, 125, 125, 125]
+
+  const signals = detectSignals(input({ nutrition: week.map((day, i) => eaten(day, grams[i])) }))
+
+  expect(signals).toEqual([
+    {
+      kind: 'protein_deficit',
+      detail: { missedDays: 3, loggedDays: 7, windowDays: 7, averageProteinG: 110, targetG: 120 },
+    },
+  ])
+})
+
+test('pas de déficit à deux jours manqués', () => {
+  const grams = [125, 90, 90, 125, 125, 125, 125]
+
+  expect(kinds({ nutrition: week.map((day, i) => eaten(day, grams[i])) })).toEqual([])
+})
+
+test('un écart déclaré sans rien de saisi ne compte pas comme un jour manqué', () => {
+  const nutrition = [
+    eaten('2026-12-15', 90),
+    eaten('2026-12-16', 90),
+    { day: '2026-12-17', proteinG: 0, targetMet: false, deviationDeclared: true },
+  ]
+
+  expect(kinds({ nutrition })).toEqual([])
+})
+
+test('un jour manqué hors des sept derniers jours est ignoré', () => {
+  const nutrition = [eaten('2026-12-13', 90), eaten('2026-12-15', 90), eaten('2026-12-16', 90)]
+
+  expect(kinds({ nutrition })).toEqual([])
+})
+
+// --- Assiduité : séances réalisées / prévues sur 14 jours glissants ---
+
+// Programme commencé le 5 octobre : la montée en charge est finie depuis longtemps.
+const longAgo = done('2026-10-05')
+
+test('assiduité faible détectée sous le seuil sur quatorze jours', () => {
+  // Du 7 au 20 décembre, 8 séances prévues (lundi à jeudi) ; 5 faites.
+  const sessions = [longAgo, ...['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-14', '2026-12-16'].map(done)]
+
+  expect(detectSignals(input({ sessions }))).toEqual([
+    { kind: 'low_adherence', detail: { done: 5, planned: 8, rate: 0.625, windowDays: 14 } },
+  ])
+})
+
+test('pas d assiduité faible à six séances sur huit', () => {
+  const sessions = [
+    longAgo,
+    ...['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-14', '2026-12-16', '2026-12-17'].map(done),
+  ]
+
+  expect(kinds({ sessions })).toEqual([])
+})
+
+test('la montée en charge du programme réduit les séances prévues', () => {
+  // Début le 30 novembre : semaine 2 = lundi + mercredi, semaine 3 = lundi, mercredi, jeudi.
+  // Prévues du 7 au 20 décembre : 2 + 3 = 5. Faites : 4, soit 80 %.
+  const sessions = ['2026-11-30', '2026-12-07', '2026-12-09', '2026-12-14', '2026-12-16'].map(done)
+
+  expect(kinds({ sessions })).toEqual([])
+})
+
+test('une séance déclarée manquée ou hors programme ne compte pas comme réalisée', () => {
+  const sessions: SessionRecord[] = [
+    longAgo,
+    ...['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-14', '2026-12-16'].map(done),
+    { day: '2026-12-17', programDayId: 'jour', status: 'skipped' },
+    { day: '2026-12-19', programDayId: null, status: 'done' },
+  ]
+
+  expect(detectSignals(input({ sessions }))).toEqual([
+    { kind: 'low_adherence', detail: { done: 5, planned: 8, rate: 0.625, windowDays: 14 } },
+  ])
+})
+
+test('avant quatorze jours de programme, l assiduité n est pas encore mesurée', () => {
+  expect(kinds({ sessions: [done('2026-12-14')] })).toEqual([])
+})
+
+// --- Tendance pondérale : pente des pesées hebdomadaires sur 3 semaines ---
+
+const weighIns = (...values: number[]) =>
+  ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21']
+    .slice(-values.length)
+    .map((day, i) => ({ day, value: values[i] }))
+
+test('plateau pondéral détecté sur trois semaines de pente plate', () => {
+  const signals = detectSignals(input({ weighIns: weighIns(90, 90.1, 89.9, 90) }))
+
+  expect(signals).toEqual([
+    {
+      kind: 'weight_plateau',
+      detail: {
+        slopeKgPerWeek: expect.closeTo(-0.02, 6),
+        weighIns: 4,
+        from: '2026-11-30',
+        to: '2026-12-21',
+      },
+    },
+  ])
+})
+
+test('pas de plateau quand le poids baisse', () => {
+  expect(kinds({ weighIns: weighIns(90, 89.6, 89.2, 88.8) })).toEqual([])
+})
+
+test('une prise de poids sur trois semaines est signalée avec sa pente', () => {
+  const [signal] = detectSignals(input({ weighIns: weighIns(90, 90.3, 90.6, 90.9) }))
+
+  expect(signal).toEqual({
+    kind: 'weight_plateau',
+    detail: expect.objectContaining({ slopeKgPerWeek: expect.closeTo(0.3, 6) }),
+  })
+})
+
+test('pas de plateau avec moins de quatre pesées sur trois semaines', () => {
+  expect(kinds({ weighIns: weighIns(90, 90, 90) })).toEqual([])
+})
+
+test('pas de plateau si la dernière pesée est trop ancienne', () => {
+  const old = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'].map((day) => ({ day, value: 90 }))
+
+  expect(kinds({ weighIns: old })).toEqual([])
+})
+
+// --- Ensemble ---
+
+test('aucun signal sur un historique vide', () => {
+  expect(detectSignals(input())).toEqual([])
+})

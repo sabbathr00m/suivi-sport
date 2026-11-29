@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   fetchSetsOfDay: vi.fn(),
   fetchLoadHistory: vi.fn(),
   saveSet: vi.fn(),
+  markSessionDone: vi.fn(),
 }))
 
 vi.mock('../../../src/features/session/sessionApi', () => api)
@@ -35,6 +36,7 @@ beforeEach(() => {
   api.fetchSetsOfDay.mockResolvedValue([])
   api.fetchLoadHistory.mockResolvedValue({})
   api.saveSet.mockResolvedValue(undefined)
+  api.markSessionDone.mockResolvedValue(undefined)
 })
 
 async function ready(date = monday) {
@@ -247,4 +249,43 @@ test('après un retour sur l écran, la série suivante ne réutilise pas un num
   })
 
   expect(second.result.current.sets.map((set) => set.setNumber)).toEqual([1, 2])
+})
+
+const setsOf = (exerciseId: string, count: number, loadKg: number, reps: number) =>
+  Array.from({ length: count }, (_, i) => ({ exerciseId, setNumber: i + 1, loadKg, reps }))
+
+test('une séance dont toutes les séries prévues sont enregistrées passe au statut terminée', async () => {
+  // Au programme : presse 4 séries, leg curl 3 séries. Il ne manque que la dernière de leg curl.
+  api.fetchSetsOfDay.mockResolvedValue([...setsOf('presse', 4, 40, 10), ...setsOf('curl', 2, 25, 12)])
+  const { result } = await ready()
+
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'curl', loadKg: 25, reps: 12 })
+  })
+
+  expect(api.markSessionDone).toHaveBeenCalledTimes(1)
+  expect(api.markSessionDone).toHaveBeenCalledWith({ day: '2026-11-16', programDayId: 'd1' })
+})
+
+test('tant qu un exercice n a pas toutes ses séries, la séance n est pas terminée', async () => {
+  api.fetchSetsOfDay.mockResolvedValue(setsOf('presse', 4, 40, 10))
+  const { result } = await ready()
+
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'curl', loadKg: 25, reps: 12 })
+  })
+
+  expect(api.markSessionDone).not.toHaveBeenCalled()
+})
+
+test('une dernière série non synchronisée ne termine pas la séance', async () => {
+  api.fetchSetsOfDay.mockResolvedValue([...setsOf('presse', 4, 40, 10), ...setsOf('curl', 2, 25, 12)])
+  api.saveSet.mockRejectedValue(new Error('Failed to fetch'))
+  const { result } = await ready()
+
+  await act(async () => {
+    await result.current.logSet({ exerciseId: 'curl', loadKg: 25, reps: 12 })
+  })
+
+  expect(api.markSessionDone).not.toHaveBeenCalled()
 })

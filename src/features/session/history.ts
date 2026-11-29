@@ -30,7 +30,7 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets): Loa
   )
   for (const key of keys) {
     const sessionSets = bySession.get(key)!
-    const { exerciseId } = sessionSets[0]
+    const { exerciseId, sessionDate } = sessionSets[0]
     const target = targets[exerciseId]
     const allRepsCompleted =
       target !== undefined &&
@@ -39,7 +39,11 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets): Loa
 
     history[exerciseId] = [
       ...(history[exerciseId] ?? []),
-      { load: Math.max(...sessionSets.map((set) => set.loadKg ?? 0)), allRepsCompleted },
+      {
+        day: sessionDate,
+        load: Math.max(...sessionSets.map((set) => set.loadKg ?? 0)),
+        allRepsCompleted,
+      },
     ]
   }
   return history

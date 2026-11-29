@@ -40,6 +40,14 @@ function writeUnsynced(day: string, sets: SessionSet[]) {
 const sameSlot = (a: UnsyncedSet, b: UnsyncedSet) =>
   a.exerciseId === b.exerciseId && a.setNumber === b.setNumber
 
+/** Chaque exercice du jour a au moins ses séries prévues, toutes écrites en base. */
+const isComplete = (day: ProgramDay, sets: SessionSet[]) =>
+  day.exercises.every(
+    (exercise) =>
+      sets.filter((set) => set.exerciseId === exercise.exerciseId && set.sync === 'synced').length >=
+      exercise.targetSets,
+  )
+
 export function useSessionLog(date: Date): SessionLog {
   const day = parisDay(date)
   const weekday = parisWeekday(date)
@@ -51,6 +59,8 @@ export function useSessionLog(date: Date): SessionLog {
   const [sets, setSets] = useState<SessionSet[]>([])
   // Miroir synchrone de `sets` : deux saisies rapprochées doivent voir le même état.
   const setsRef = useRef<SessionSet[]>([])
+  // La séance n'est marquée terminée qu'une fois par jour affiché.
+  const doneRef = useRef<string | null>(null)
 
   const update = useCallback(
     (next: SessionSet[]) => {
@@ -137,6 +147,13 @@ export function useSessionLog(date: Date): SessionLog {
           reps: set.reps,
         })
         mark(set.key, 'synced')
+        if (doneRef.current !== day && isComplete(programDay, setsRef.current)) {
+          doneRef.current = day
+          // Sans incidence sur la saisie : un échec laisse la séance « partielle », comptée quand même.
+          api.markSessionDone({ day, programDayId: programDay.id }).catch(() => {
+            doneRef.current = null
+          })
+        }
       } catch {
         // La série reste à l'écran, marquée non synchronisée, pour être renvoyée plus tard.
         mark(set.key, 'failed')

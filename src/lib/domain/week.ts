@@ -12,6 +12,11 @@ export function parisWeekday(d: Date): number {
   return Number(formatInTimeZone(d, TIME_ZONE, 'i'))
 }
 
+/** Jour de la semaine d'un jour calendaire `yyyy-MM-dd` : 1 = lundi … 7 = dimanche. */
+export function isoWeekday(day: string): number {
+  return ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1
+}
+
 /** Décale un jour calendaire `yyyy-MM-dd` de `days` jours, sans notion de fuseau. */
 export function addDays(day: string, days: number): string {
   const date = new Date(`${day}T00:00:00Z`)

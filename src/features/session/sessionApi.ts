@@ -97,13 +97,23 @@ const sessionIds = new Map<string, Promise<string>>()
 async function findOrCreateSession(day: string, programDayId: string): Promise<string> {
   const existing = await supabase
     .from('sessions')
-    .select('id')
+    .select('id, status')
     .eq('session_date', day)
     .eq('program_day_id', programDayId)
     .limit(1)
     .maybeSingle()
   if (existing.error) throw existing.error
-  if (existing.data) return existing.data.id
+  if (existing.data) {
+    // Déclarée manquée, puis faite quand même : la séance redevient une séance en cours.
+    if (existing.data.status === 'skipped') {
+      const reopened = await supabase
+        .from('sessions')
+        .update({ status: 'partial', skip_reason: null })
+        .eq('id', existing.data.id)
+      if (reopened.error) throw reopened.error
+    }
+    return existing.data.id
+  }
 
   const created = await supabase
     .from('sessions')
@@ -124,6 +134,16 @@ function sessionIdFor(day: string, programDayId: string): Promise<string> {
     pending.catch(() => sessionIds.delete(key))
   }
   return pending
+}
+
+/** Toutes les séries prévues sont enregistrées : la séance passe au statut terminé. */
+export async function markSessionDone(input: { day: string; programDayId: string }): Promise<void> {
+  const { error } = await supabase
+    .from('sessions')
+    .update({ status: 'done' })
+    .eq('session_date', input.day)
+    .eq('program_day_id', input.programDayId)
+  if (error) throw error
 }
 
 export type MissedSessionInput = { day: string; programDayId: string; reason: string | null }

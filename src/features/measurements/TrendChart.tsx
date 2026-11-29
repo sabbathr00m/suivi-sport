@@ -1,6 +1,6 @@
 import { daysBetween } from '../../lib/domain/week'
 import type { DayPoint } from '../../lib/domain/weight'
-import { formatNumber } from '../../lib/format'
+import { formatNumber, formatShortDay } from '../../lib/format'
 
 type Props = {
   label: string
@@ -13,7 +13,6 @@ const WIDTH = 320
 const HEIGHT = 160
 const PAD = { top: 12, right: 12, bottom: 24, left: 40 }
 
-const shortDay = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`
 
 export function TrendChart({ label, unit, points }: Props) {
   if (points.length === 0) return null
@@ -50,11 +49,11 @@ export function TrendChart({ label, unit, points }: Props) {
         </text>
       )}
       <text className="chart__label" x={x(first.day)} y={HEIGHT - 6} textAnchor="middle">
-        {shortDay(first.day)}
+        {formatShortDay(first.day)}
       </text>
       {span > 0 && (
         <text className="chart__label" x={x(last.day)} y={HEIGHT - 6} textAnchor="end">
-          {shortDay(last.day)}
+          {formatShortDay(last.day)}
         </text>
       )}
 
@@ -72,7 +71,7 @@ export function TrendChart({ label, unit, points }: Props) {
           cy={y(point.value)}
           r={points.length === 1 ? 5 : 3}
         >
-          <title>{`${shortDay(point.day)} : ${formatNumber(point.value, 1)} ${unit}`}</title>
+          <title>{`${formatShortDay(point.day)} : ${formatNumber(point.value, 1)} ${unit}`}</title>
         </circle>
       ))}
     </svg>

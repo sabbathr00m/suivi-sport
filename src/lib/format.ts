@@ -8,3 +8,8 @@ export function parseDecimal(text: string): number {
   const cleaned = text.trim().replace(',', '.')
   return cleaned === '' ? Number.NaN : Number(cleaned)
 }
+
+/** Jour calendaire `yyyy-MM-dd` en abrégé : `15/11`. */
+export function formatShortDay(day: string): string {
+  return `${day.slice(8, 10)}/${day.slice(5, 7)}`
+}
