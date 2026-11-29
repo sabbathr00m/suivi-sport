@@ -66,6 +66,24 @@ test('une nuit au lit sans sommeil mesuré est ignorée', () => {
   expect(batch.nights).toEqual([])
 })
 
+test('deux nuits de même date, une par source, donnent une seule nuit : la plus longue', () => {
+  const night = (totalSleep: number, source: string) => ({
+    date: '2026-11-29 00:00:00 +0100', totalSleep, source,
+    sleepStart: '2026-11-28 23:30:00 +0100', sleepEnd: '2026-11-29 07:00:00 +0100' })
+  const batch = fromHealthAutoExport(metricsOf({ name: 'sleep_analysis', units: 'hr', data: [
+    night(5.2, 'iPhone'), night(6.75, 'Apple Watch') ] }))!
+  expect(batch.nights).toHaveLength(1)
+  expect(batch.nights[0]).toMatchObject({ night: '2026-11-29', asleepH: 6.75 })
+})
+
+test('un sommeil non résumé est signalé par nom', () => {
+  const batch = fromHealthAutoExport(metricsOf({ name: 'sleep_analysis', units: 'hr', data: [
+    { start: '2026-11-28 23:30:00 +0100', end: '2026-11-29 01:00:00 +0100', qty: 1.5, value: 'Core' },
+    { start: '2026-11-29 01:00:00 +0100', end: '2026-11-29 02:00:00 +0100', qty: 1, value: 'Deep' } ] }))!
+  expect(batch.nights).toEqual([])
+  expect(batch.ignored.filter((name) => name === 'sleep_analysis (non résumé)')).toHaveLength(1)
+})
+
 test('un entraînement garde durée, fréquence cardiaque et distance, jamais ses calories', () => {
   const { workouts } = fromHealthAutoExport(workoutsPayload)!
   expect(workouts).toEqual([

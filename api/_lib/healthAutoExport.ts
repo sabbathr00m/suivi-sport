@@ -153,7 +153,7 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
   const { metrics, workouts } = payload.data
 
   const dailyValues = new Map<string, number[]>()
-  const nights: SleepRow[] = []
+  const nights = new Map<string, SleepRow>()
   const ignored = new Set<string>()
 
   for (const metric of Array.isArray(metrics) ? metrics : []) {
@@ -162,8 +162,16 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
 
     if (metric.name === 'sleep_analysis') {
       for (const entry of entries) {
+        // Export par segments (Summarize Data désactivé) : pas de totalSleep, une phase dans `value`.
+        if (isObject(entry) && typeof entry.totalSleep !== 'number' && 'value' in entry) {
+          ignored.add('sleep_analysis (non résumé)')
+          continue
+        }
         const night = readSleep(entry)
-        if (night) nights.push(night)
+        if (!night) continue
+        // Une nuit par date (iPhone et montre) : on garde la plus longue.
+        const known = nights.get(night.night)
+        if (!known || night.asleepH > known.asleepH) nights.set(night.night, night)
       }
       continue
     }
@@ -192,7 +200,7 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
 
   return {
     daily: mergeDaily(dailyValues),
-    nights,
+    nights: [...nights.values()],
     workouts: (Array.isArray(workouts) ? workouts : []).flatMap((entry) => readWorkout(entry) ?? []),
     ignored: [...ignored].sort(),
   }
