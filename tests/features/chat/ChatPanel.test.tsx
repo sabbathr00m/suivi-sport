@@ -140,6 +140,26 @@ test('affiche la conversation et le remplaçant retenu', () => {
   expect(screen.getByText(/Remplaçant : Hack squat/)).toBeInTheDocument()
 })
 
+test('une réponse en liste s’affiche en vraie liste ; un message de Brayan reste tel quel', () => {
+  setHook({
+    messages: [
+      { id: 'm1', role: 'user', content: 'Un menu pour demain ?\n- sans poisson' },
+      { id: 'm2', role: 'assistant', content: 'Pour demain :\n- Skyr 150 g : 15 g\n- Poulet 120 g : 36 g' },
+    ],
+  })
+
+  renderPanel()
+
+  const reply = screen.getByText('Pour demain :').closest('li')!
+  const menu = within(reply).getByRole('list')
+  expect(within(menu).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'Skyr 150 g : 15 g',
+    'Poulet 120 g : 36 g',
+  ])
+  const question = screen.getByText(/Un menu pour demain/).closest('li')!
+  expect(within(question).queryByRole('list')).not.toBeInTheDocument()
+})
+
 test('une action proposée se confirme d’un geste', async () => {
   const user = userEvent.setup()
   setHook({

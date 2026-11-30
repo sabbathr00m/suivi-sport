@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Sheet } from '../../ui/Sheet'
+import { replyBlocks } from './replyBlocks'
 import type { ChatAction, ChatContext } from './types'
 import { useChat } from './useChat'
 
@@ -105,7 +106,7 @@ export function ChatPanel({ context, title, onClose }: Props) {
         <ol className="discussion">
           {messages.map((message) => (
             <li key={message.id} className={`message message--${message.role}`}>
-              <p>{message.content}</p>
+              {message.role === 'assistant' ? <ReplyText text={message.content} /> : <p>{message.content}</p>}
               {message.replacement && <p className="message__note">Remplaçant : {message.replacement.name}</p>}
               {message.action && <ActionControl action={message.action} onConfirm={() => void confirm(message.id)} />}
             </li>
@@ -124,6 +125,27 @@ export function ChatPanel({ context, title, onClose }: Props) {
         </p>
       )}
     </Sheet>
+  )
+}
+
+/** Réponse de l'assistant : ses paragraphes et ses listes (menu, courses, étapes), en vraies listes. */
+function ReplyText({ text }: { text: string }) {
+  return (
+    <>
+      {replyBlocks(text).map((block, index) => {
+        if (block.kind === 'paragraph') return <p key={index}>{block.text}</p>
+        const items = block.items.map((item, position) => <li key={position}>{item}</li>)
+        return block.ordered ? (
+          <ol key={index} className="message__liste message__liste--etapes">
+            {items}
+          </ol>
+        ) : (
+          <ul key={index} className="message__liste">
+            {items}
+          </ul>
+        )
+      })}
+    </>
   )
 }
 

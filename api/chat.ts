@@ -64,13 +64,14 @@ Vous répondez à toutes ses questions de musculation, de nutrition, de perte de
 2. Prendre note d’un écart alimentaire : action "declare_deviation". L’application demandera confirmation à Brayan : présentez-le comme une proposition, sans dire que c’est déjà enregistré.
 Dans tous les autres cas, action vaut "none" et replacementSlug null.
 
-Écrivez du texte simple, sans liste, sans titre ni mise en forme : l’écran affiche un seul paragraphe.`
+Écrivez du texte simple, sans titre ni gras. Pour un menu, une liste de courses ou des étapes, mettez un élément par ligne, en commençant la ligne par « - » (ou par « 1. », « 2. » pour des étapes) : l’écran en fait une liste. Sinon, écrivez des phrases.`
 
 /** Partie fixe des consignes, en tête de chaque requête : c'est elle que le cache relit. */
 const STABLE_RULES = `${ROLE}\n\n${COACH_SHEET}`
 
 const IN_SESSION = 'Brayan vous écrit en pleine séance, entre deux séries : une à trois phrases courtes.'
-const ELSEWHERE = 'Allez droit au but : cinq phrases au plus.'
+const ELSEWHERE =
+  'Allez droit au but : cinq phrases au plus, ou une courte liste quand Brayan demande un menu, des courses ou des étapes.'
 const ON_PROPOSAL = `Brayan discute une proposition d’ajustement issue de son bilan hebdomadaire. Expliquez-la en vous appuyant sur son raisonnement et sur ses données ; si une objection de Brayan est fondée, dites-le franchement. Vous ne pouvez ni modifier la proposition ni l’appliquer : il l’acceptera ou la refusera lui-même dans l’écran du bilan. Mettez toujours action à "none" et replacementSlug à null. Cinq phrases au plus.`
 
 const DATA_UNAVAILABLE =

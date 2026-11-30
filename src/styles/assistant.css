@@ -71,6 +71,20 @@
   color: var(--texte-principal);
 }
 
+/* Listes d'une réponse (menu, courses, étapes) : la discussion, elle-même une liste, n'a pas de puces. */
+.message__liste {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.message__liste--etapes {
+  list-style: decimal;
+}
+
 .message__note {
   color: inherit;
   font-size: var(--t-note);
