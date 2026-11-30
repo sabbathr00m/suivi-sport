@@ -212,7 +212,7 @@ Même principe que le plan IA : les calculs sont des fonctions pures dans `src/l
 - **Calculs.** Un nouveau module, `src/lib/domain/health.ts`, produit les chiffres santé de la semaine et les signaux santé, ajoutés à ceux de `detectSignals`.
 - **Résumé.** `WeekStats` gagne un champ `health`, nul en l'absence de toute donnée de la montre. Il est transmis au modèle comme le reste.
 
-Signaux santé. Ils portent sur la période du bilan (les 7 jours complets qui précèdent son ouverture, comme `weekStats`). Les seuils sont des constantes exportées et nommées :
+Signaux santé. Ils portent sur la période du bilan, comme `weekStats` : les 7 jours complets qui précèdent son ouverture, puis, depuis le 30/11 (décision de Brayan, « séance suivante »), la dernière semaine complète, du lundi au dimanche. Les seuils sont des constantes exportées et nommées :
 
 | Signal | Se déclenche quand | Constantes |
 |---|---|---|

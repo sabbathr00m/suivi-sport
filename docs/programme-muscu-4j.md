@@ -1,17 +1,19 @@
-# Programme musculation — 4 séances/semaine (lundi à jeudi, 19h–20h)
+# Programme musculation — 4 séances/semaine, n’importe quels jours (19h–20h)
 
 **Format :** séries × répétitions — repos 90 s sur les 2 premiers exercices, 60 s sur le reste
 **Durée cible :** 45–50 min de travail effectif (échauffement 5 min vélo/rameur inclus)
 **Progression :** quand toutes les séries passent proprement → +2,5 kg la séance suivante
 
+> **Ordre :** les séances s’enchaînent dans l’ordre (1, 2, 3, 4, puis on recommence), le jour où l’on s’entraîne.
+>
 > **Montée en charge :** ne démarre pas à 4 séances.
-> Semaines 1–2 : lundi + mercredi seulement
-> Semaines 3–4 : lundi, mercredi, jeudi
-> Semaine 5+ : les 4 jours
+> Semaines 1–2 : 2 séances par semaine
+> Semaines 3–4 : 3 séances par semaine
+> Semaine 5+ : 4 séances par semaine
 
 ---
 
-## LUNDI — Bas du corps A
+## SÉANCE 1 — Bas du corps A
 
 | # | Exercice | Séries × reps | Charge |
 |---|----------|---------------|--------|
@@ -21,7 +23,7 @@
 | 4 | Mollets debout | 3 × 15 | ___ |
 | 5 | Gainage planche | 3 × 40 s | — |
 
-## MARDI — Haut du corps A (poussée)
+## SÉANCE 2 — Haut du corps A (poussée)
 
 | # | Exercice | Séries × reps | Charge |
 |---|----------|---------------|--------|
@@ -31,7 +33,7 @@
 | 4 | Élévations latérales | 3 × 15 | ___ |
 | 5 | Extensions triceps poulie | 3 × 12 | ___ |
 
-## MERCREDI — Bas du corps B
+## SÉANCE 3 — Bas du corps B
 
 | # | Exercice | Séries × reps | Charge |
 |---|----------|---------------|--------|
@@ -41,7 +43,7 @@
 | 4 | Abducteurs machine | 3 × 15 | ___ |
 | 5 | Relevé de jambes | 3 × 12 | — |
 
-## JEUDI — Haut du corps B (tirage)
+## SÉANCE 4 — Haut du corps B (tirage)
 
 | # | Exercice | Séries × reps | Charge |
 |---|----------|---------------|--------|
@@ -63,8 +65,8 @@
 
 - Descendre du tram 1 ou 2 arrêts avant et finir à pied
 - Objectif 8 000–10 000 pas/jour
-- Vendredi/week-end : 1 sortie marche ou vélo de 45 min si envie, pas obligatoire
+- Un jour sans séance : 1 sortie marche ou vélo de 45 min si envie, pas obligatoire
 
 ## Repos
 
-Vendredi, samedi, dimanche = off complet. C'est là que le muscle se construit.
+Les jours sans séance = off complet. C'est là que le muscle se construit.
