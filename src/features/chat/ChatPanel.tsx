@@ -14,7 +14,6 @@ type Props = {
 export const QUICK_PROMPTS = ['La machine est prise', 'Écart au repas'] as const
 
 const ACTION_LABELS: Record<ChatAction['type'], string> = {
-  declare_missed_session: 'Marquer la séance comme manquée',
   declare_deviation: 'Déclarer un écart aujourd’hui',
 }
 

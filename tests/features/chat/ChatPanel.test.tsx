@@ -144,18 +144,18 @@ test('une action proposée se confirme d’un geste', async () => {
   const user = userEvent.setup()
   setHook({
     messages: [
-      { id: 'm1', role: 'user', content: 'Je ne viendrai pas ce soir' },
+      { id: 'm1', role: 'user', content: 'Gros repas de famille ce midi' },
       {
         id: 'm2',
         role: 'assistant',
-        content: 'Je peux noter la séance comme manquée.',
-        action: { type: 'declare_missed_session', status: 'proposed' },
+        content: 'Je peux noter un écart pour aujourd’hui.',
+        action: { type: 'declare_deviation', status: 'proposed' },
       },
     ],
   })
   renderPanel()
 
-  await user.click(screen.getByRole('button', { name: 'Marquer la séance comme manquée' }))
+  await user.click(screen.getByRole('button', { name: 'Déclarer un écart aujourd’hui' }))
 
   expect(confirm).toHaveBeenCalledWith('m2')
 })

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { z } from 'zod'
+import { COACH_SHEET } from '../../api/_lib/expertise'
 import type { GuardContext } from '../../api/_lib/guards'
 import type { NewReview, ReviewRecord, ReviewStore, StoredProposal } from '../../api/_lib/reviewStore'
 import type { Proposal } from '../../api/_lib/schemas'
@@ -175,6 +176,13 @@ test('le bilan interroge le palier deep avec les signaux et les chiffres de la s
   expect(sent).toContain('Presse à cuisses')
   expect(sent).toContain('40 kg')
   expect(sent).toContain('3 séances sur 4')
+})
+
+test('le bilan s appuie sur la même fiche d expert que l assistant', async () => {
+  await review()
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain(COACH_SHEET)
 })
 
 test('un signal santé est décrit au modèle avec ses chiffres', async () => {

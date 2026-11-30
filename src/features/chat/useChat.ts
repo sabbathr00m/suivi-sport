@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { declareDeviation } from '../nutrition/nutritionApi'
-import { declareMissedSession } from '../session/sessionApi'
 import * as api from './chatApi'
 import type {
   ChatAction,
@@ -95,9 +94,10 @@ export function useChat(context: ChatContext): ChatState {
           role: 'assistant',
           content: answer.reply,
           replacement: answer.replacement,
-          ...(answer.action === 'none'
-            ? {}
-            : { action: { type: answer.action, status: 'proposed', reason: answer.missedReason } }),
+          // Seules les déclarations que l'app sait enregistrer se proposent ; une autre est ignorée.
+          ...(answer.action === 'declare_deviation'
+            ? { action: { type: answer.action, status: 'proposed' } }
+            : {}),
         }
         update([...messagesRef.current, reply])
         // La trace sert au suivi : un échec d'écriture ne doit pas gêner la séance.
@@ -139,16 +139,7 @@ export function useChat(context: ChatContext): ChatState {
         // Les déclarations n'existent que dans le chat de la séance.
         const current = contextRef.current
         if (current.kind !== 'session') throw new Error('Aucune déclaration hors séance.')
-        if (action.type === 'declare_deviation') {
-          await declareDeviation(current.day)
-        } else {
-          if (current.programDayId === null) throw new Error('Aucune séance au programme ce jour-là.')
-          await declareMissedSession({
-            day: current.day,
-            programDayId: current.programDayId,
-            reason: action.reason ?? null,
-          })
-        }
+        await declareDeviation(current.day)
         setStatus('done')
       } catch {
         setStatus('failed')

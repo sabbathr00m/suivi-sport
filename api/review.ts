@@ -8,6 +8,8 @@ import { hasData, reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyR
 import { callModel, type ModelReply } from './_lib/anthropic.js'
 import { bearerToken, verifyRequest } from './_lib/auth.js'
 import { COMMENTARY_MAX_LENGTH, keepCommentary } from './_lib/commentary.js'
+import { codeOf } from './_lib/errors.js'
+import { COACH_SHEET } from './_lib/expertise.js'
 import {
   applyGuards,
   BEGINNER_PERIOD_DAYS,
@@ -25,7 +27,7 @@ import {
   type Proposal,
 } from './_lib/schemas.js'
 
-const RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle (quatre séances par semaine, du lundi au jeudi) pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de commenter la semaine, d’interpréter les signaux et de proposer au plus trois ajustements, ou aucun si rien ne le justifie. Brayan acceptera ou refusera chacun.
+const RULES = `Bilan hebdomadaire. Vous êtes le coach de Brayan, qui reprend la musculation en salle pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de commenter la semaine, d’interpréter les signaux et de proposer au plus trois ajustements, ou aucun si rien ne le justifie, en vous appuyant sur la fiche d’expert ci-dessus. Brayan acceptera ou refusera chacun.
 
 Forme d’une proposition :
 - kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse.
@@ -38,7 +40,7 @@ Forme d’une proposition :
 Commentaire de la semaine (champ commentary, une chaîne par phrase) :
 - Deux à quatre phrases, de ${COMMENTARY_MAX_LENGTH} caractères au plus ; chacune cite au moins un chiffre fourni.
 - Reliez entraînement, protéines, poids et montre quand les données s’y prêtent.
-- Jamais de calories.
+- Jamais le mot « calorie » : vous n’avez aucune donnée de calories. Si besoin, parlez de déficit énergétique.
 - Aucune conclusion médicale : une fréquence cardiaque au repos en hausse ou une variabilité en baisse se lit seulement comme une récupération moins bonne.
 - Des données incomplètes se signalent, elles ne s’interprètent pas.
 
@@ -60,9 +62,12 @@ function longDay(day: string): string {
   }).format(new Date(`${day}T12:00:00Z`))
 }
 
-/** Consignes du jour : ce que les garde-fous refuseront de toute façon, dit au modèle. */
+/**
+ * Consignes du jour : la fiche d'expert commune avec l'assistant, puis le rôle du bilan et ce
+ * que les garde-fous refuseront de toute façon, dit au modèle.
+ */
 function systemPrompt(guard: GuardContext, history: ProposalRecord[], signals: Signal[]): string {
-  const lines = [RULES]
+  const lines = [COACH_SHEET, '', RULES]
 
   if (!signals.some((signal) => TRIGGER_SIGNALS.includes(signal.kind))) {
     lines.push(
@@ -271,13 +276,6 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
     accepted.push(proposal)
   }
   return { accepted, discarded, commentary }
-}
-
-function codeOf(error: unknown): string | null {
-  if (error !== null && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
-    return error.code
-  }
-  return null
 }
 
 export async function POST(request: Request): Promise<Response> {

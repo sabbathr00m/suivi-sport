@@ -68,6 +68,24 @@ test('le palier deep interroge un modèle de la gamme Sonnet ou supérieure', as
   expect(params.model).not.toMatch(/haiku/)
 })
 
+test('le palier expert, celui des questions hors séance, interroge un modèle plus capable que Haiku', async () => {
+  await callModel('expert', request)
+
+  const [params] = sdk.create.mock.calls[0]
+  expect(params.model).toMatch(/sonnet|opus|fable/)
+  expect(params.system).toBe('Tu es le coach de Brayan.')
+})
+
+test('une conversation demande la mise en cache de son début, qui se répète d un message à l autre', async () => {
+  await callModel('expert', { ...request, cache: true })
+  await callModel('deep', request)
+
+  const [withCache] = sdk.create.mock.calls[0]
+  const [withoutCache] = sdk.create.mock.calls[1]
+  expect(withCache.cache_control).toEqual({ type: 'ephemeral' })
+  expect(withoutCache.cache_control).toBeUndefined()
+})
+
 test('la clé est lue dans ANTHROPIC_API_KEY', async () => {
   await callModel('fast', request)
 
@@ -132,7 +150,7 @@ test('une sortie tronquée ne lève pas d exception et ne produit pas de JSON', 
 })
 
 test('nouvelles tentatives comprises, un appel tient dans la durée maximale d une fonction Vercel', async () => {
-  for (const tier of ['fast', 'deep'] as const) {
+  for (const tier of ['fast', 'expert', 'deep'] as const) {
     sdk.constructed.length = 0
     await callModel(tier, request)
 

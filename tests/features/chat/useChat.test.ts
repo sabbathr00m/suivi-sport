@@ -7,11 +7,9 @@ const chat = vi.hoisted(() => ({
   fetchExerciseContext: vi.fn(),
 }))
 const nutrition = vi.hoisted(() => ({ declareDeviation: vi.fn() }))
-const session = vi.hoisted(() => ({ declareMissedSession: vi.fn() }))
 
 vi.mock('../../../src/features/chat/chatApi', () => chat)
 vi.mock('../../../src/features/nutrition/nutritionApi', () => nutrition)
-vi.mock('../../../src/features/session/sessionApi', () => session)
 
 import type { ChatContext } from '../../../src/features/chat/types'
 import { useChat } from '../../../src/features/chat/useChat'
@@ -38,17 +36,15 @@ const answer = (overrides: Record<string, unknown> = {}) => ({
   reply: 'Prends le hack squat.',
   replacement: hack,
   action: 'none',
-  missedReason: null,
   ...overrides,
 })
 
 beforeEach(() => {
-  Object.values({ ...chat, ...nutrition, ...session }).forEach((fn) => fn.mockReset())
+  Object.values({ ...chat, ...nutrition }).forEach((fn) => fn.mockReset())
   chat.fetchExerciseContext.mockResolvedValue(presse)
   chat.ask.mockResolvedValue(answer())
   chat.saveMessages.mockResolvedValue(undefined)
   nutrition.declareDeviation.mockResolvedValue(undefined)
-  session.declareMissedSession.mockResolvedValue(undefined)
 })
 
 async function ready(context: ChatContext = fromExercise) {
@@ -138,30 +134,31 @@ test('un échec réseau garde la question et signale l erreur', async () => {
   expect(chat.saveMessages).not.toHaveBeenCalled()
 })
 
-test('une séance manquée n est enregistrée qu après confirmation', async () => {
+test('une action que l app ne connaît pas, comme l ancienne séance manquée, n est pas proposée', async () => {
   chat.ask.mockResolvedValue(
     answer({
       reply: 'Je peux noter la séance de ce soir comme manquée.',
       replacement: null,
       action: 'declare_missed_session',
-      missedReason: 'Réunion tardive',
     }),
   )
   const { result } = await ready()
-  await act(() => result.current.send('Je ne pourrai pas venir ce soir, réunion tardive'))
 
-  const reply = result.current.messages[1]
-  expect(reply.action).toMatchObject({ type: 'declare_missed_session', status: 'proposed' })
-  expect(session.declareMissedSession).not.toHaveBeenCalled()
+  await act(() => result.current.send('Je ne pourrai pas venir ce soir'))
 
-  await act(() => result.current.confirm(reply.id))
+  expect(result.current.messages[1]).toMatchObject({ content: 'Je peux noter la séance de ce soir comme manquée.' })
+  expect(result.current.messages[1].action).toBeUndefined()
+})
 
-  expect(session.declareMissedSession).toHaveBeenCalledWith({
-    day: '2026-11-30',
-    programDayId: 'd1',
-    reason: 'Réunion tardive',
-  })
-  expect(result.current.messages[1].action?.status).toBe('done')
+test('une déclaration d écart n est enregistrée qu après confirmation', async () => {
+  chat.ask.mockResolvedValue(
+    answer({ reply: 'Je peux noter un écart.', replacement: null, action: 'declare_deviation' }),
+  )
+  const { result } = await ready()
+  await act(() => result.current.send('Gros repas de famille ce midi'))
+
+  expect(result.current.messages[1].action).toMatchObject({ type: 'declare_deviation', status: 'proposed' })
+  expect(nutrition.declareDeviation).not.toHaveBeenCalled()
 })
 
 test('un écart confirmé est enregistré pour le jour du chat', async () => {

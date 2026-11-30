@@ -30,13 +30,15 @@ export type ChatContext =
       rationale: string
     }
 
-export type ChatActionType = 'declare_deviation' | 'declare_missed_session'
+/**
+ * Seule déclaration restante : l'écart au repas. Les séances ne sont plus attachées à des jours
+ * (séance suivante, 30/11/2026) : il n'y a plus de « séance du jour » à déclarer manquée.
+ */
+export type ChatActionType = 'declare_deviation'
 
 export type ChatAction = {
   type: ChatActionType
   status: 'proposed' | 'saving' | 'done' | 'failed'
-  /** Motif d'une séance manquée, tel que l'assistant l'a compris. */
-  reason?: string | null
 }
 
 export type ChatMessage = {
@@ -64,7 +66,6 @@ export type ChatAnswer = {
   reply: string
   replacement: ExerciseOption | null
   action: 'none' | ChatActionType
-  missedReason: string | null
 }
 
 export type ChatState = {

@@ -1,12 +1,36 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import type { CoachSnapshot } from '../../api/_lib/coachContext'
+import { COACH_SHEET } from '../../api/_lib/expertise'
 import type { ChatAnswer } from '../../src/features/chat/types'
 import { fakeSupabaseAuth, post } from './fakeSupabaseAuth'
 
 const anthropic = vi.hoisted(() => ({ callModel: vi.fn() }))
 vi.mock('../../api/_lib/anthropic', () => anthropic)
 
+const coach = vi.hoisted(() => ({ loadSnapshot: vi.fn(), tokens: [] as string[] }))
+vi.mock('../../api/_lib/coachStore', () => ({
+  supabaseCoachStore: (token: string) => {
+    coach.tokens.push(token)
+    return { loadSnapshot: coach.loadSnapshot }
+  },
+}))
+
 import { POST } from '../../api/chat'
+
+/** Données de Brayan telles que la base les rend : une pesée, le reste vide. */
+const snapshot: CoachSnapshot = {
+  today: '2026-11-30',
+  profile: { heightCm: 180, proteinTargetG: 120, weeklyLossTargetKg: null, quickMeals: [] },
+  nutrition: [],
+  measurements: [{ day: '2026-11-30', weightKg: 92.4, waistCm: 101 }],
+  sessions: [],
+  todaySets: [],
+  program: null,
+  watch: { steps: [], sleepHours: [], restingHr: [], hrv: [] },
+  lastReview: null,
+  pendingProposals: [],
+}
 
 const presse = { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine' }
 const hack = { slug: 'hack-squat', name: 'Hack squat', muscleGroup: 'Quadriceps', equipment: 'Machine' }
@@ -35,13 +59,12 @@ afterAll(() => {
 type Output = {
   reply: string
   replacementSlug: string | null
-  action: 'none' | 'declare_deviation' | 'declare_missed_session'
-  missedReason: string | null
+  action: 'none' | 'declare_deviation'
 }
 
 /** Réponse de callModel pour une sortie structurée complète. */
 function modelOutput(output: Partial<Output>) {
-  const json = { reply: 'D’accord.', replacementSlug: null, action: 'none', missedReason: null, ...output }
+  const json = { reply: 'D’accord.', replacementSlug: null, action: 'none', ...output }
   return {
     text: JSON.stringify(json),
     json,
@@ -54,6 +77,9 @@ function modelOutput(output: Partial<Output>) {
 beforeEach(() => {
   anthropic.callModel.mockReset()
   anthropic.callModel.mockResolvedValue(modelOutput({}))
+  coach.loadSnapshot.mockReset()
+  coach.loadSnapshot.mockResolvedValue(snapshot)
+  coach.tokens.length = 0
 })
 
 async function ask(message: string, extra: Record<string, unknown> = {}) {
@@ -156,30 +182,29 @@ test('une réponse du modèle qui parle de médicament est remplacée par un ren
   expect(body.reply).toMatch(/professionnel de santé/)
 })
 
-test('une séance manquée déclarée revient comme action à confirmer', async () => {
-  anthropic.callModel.mockResolvedValue(
-    modelOutput({
-      reply: 'Je peux noter la séance de ce soir comme manquée.',
-      action: 'declare_missed_session',
-      missedReason: 'Réunion tardive',
-    }),
-  )
+test('le format imposé au modèle n offre plus de séance manquée, seulement l écart', async () => {
+  await ask('Je ne pourrai pas venir ce soir')
 
-  const { body } = await ask('Je ne pourrai pas venir ce soir, réunion tardive')
-
-  expect(body.action).toBe('declare_missed_session')
-  expect(body.missedReason).toBe('Réunion tardive')
+  const [, request] = anthropic.callModel.mock.calls[0]
+  const output = { reply: 'D’accord.', replacementSlug: null }
+  // Les séances ne sont plus attachées à des jours : il n'y a plus de « séance du jour » à manquer.
+  expect(request.schema.safeParse({ ...output, action: 'declare_missed_session' }).success).toBe(false)
+  expect(request.schema.safeParse({ ...output, action: 'declare_deviation' }).success).toBe(true)
 })
 
-test('un jour sans séance au programme, aucune séance manquée n est proposée', async () => {
-  anthropic.callModel.mockResolvedValue(
-    modelOutput({ reply: 'Je note la séance comme manquée.', action: 'declare_missed_session' }),
-  )
+test('une séance manquée renvoyée par le modèle n atteint jamais l écran', async () => {
+  const reply = 'Je note la séance de ce soir comme manquée.'
+  anthropic.callModel.mockResolvedValue({
+    ...modelOutput({ reply }),
+    // Hors du format imposé : l'ancienne action, que le serveur ne doit plus laisser passer.
+    json: { reply, replacementSlug: null, action: 'declare_missed_session', missedReason: null },
+  })
 
-  const { body } = await ask('Je ne viendrai pas aujourd’hui', { context: restDayContext })
+  const { status, body } = await ask('Je ne pourrai pas venir ce soir')
 
+  expect(status).toBe(200)
   expect(body.action).toBe('none')
-  expect(body.reply).not.toMatch(/manqu/)
+  expect(body).not.toHaveProperty('missedReason')
 })
 
 test('un écart alimentaire déclaré revient comme action à confirmer', async () => {
@@ -260,14 +285,13 @@ test('discuter une proposition : le modèle la reçoit, et aucune déclaration n
     reply: 'Redescendre permet de refaire toutes les séries proprement.',
     replacement: null,
     action: 'none',
-    missedReason: null,
   })
 })
 
 test.each([
   ['en séance', exerciseContext],
   ['sur une proposition', proposalContext],
-])('une réponse du modèle qui parle de calories est remplacée, %s', async (_, context) => {
+])('une réponse du modèle qui chiffre les calories est remplacée, %s', async (_, context) => {
   anthropic.callModel.mockResolvedValue(
     modelOutput({ reply: 'Visez plutôt 1800 kcal ce soir.', action: 'declare_deviation' }),
   )
@@ -299,5 +323,68 @@ test('une douleur évoquée plus tôt dans la conversation garde le renvoi, sans
 
   expect(body.reply).toMatch(/professionnel de santé/)
   expect(body.replacement).toBeNull()
+  expect(anthropic.callModel).not.toHaveBeenCalled()
+})
+
+test('les données de Brayan, lues avec son jeton, partent avec la question', async () => {
+  await ask('Je mange assez de protéines ?', { context: restDayContext })
+
+  expect(coach.tokens).toEqual([bearer.slice('Bearer '.length)])
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('92,4 kg')
+})
+
+test('si ses données ne se lisent pas, le coach répond quand même, en le sachant', async () => {
+  coach.loadSnapshot.mockRejectedValue(new Error('base en pause'))
+
+  const { status } = await ask('Je mange assez de protéines ?', { context: restDayContext })
+
+  expect(status).toBe(200)
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toMatch(/données de Brayan sont indisponibles/)
+  expect(request.system).not.toContain('92,4 kg')
+})
+
+test.each([
+  ['en séance, sur un exercice, le palier rapide répond', exerciseContext, 'fast'],
+  ['depuis Aujourd’hui, le palier expert répond', restDayContext, 'expert'],
+  ['sur une proposition du bilan, le palier expert répond', proposalContext, 'expert'],
+])('%s', async (_, context, tier) => {
+  await ask('Que pensez-vous de ma semaine ?', { context })
+
+  expect(anthropic.callModel.mock.calls[0][0]).toBe(tier)
+})
+
+test.each([
+  ['en séance', exerciseContext],
+  ['depuis Aujourd’hui', restDayContext],
+  ['sur une proposition', proposalContext],
+])('la fiche d expert part avec chaque question, %s', async (_, context) => {
+  await ask('Combien de protéines dans 150 g de poulet ?', { context })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain(COACH_SHEET)
+})
+
+test('le coach explique le déficit calorique sans chiffre : sa réponse passe telle quelle', async () => {
+  const reply = 'La perte de gras vient d’un déficit calorique : manger un peu moins qu’on ne dépense.'
+  anthropic.callModel.mockResolvedValue(modelOutput({ reply }))
+
+  const { body } = await ask('Pourquoi je ne perds plus de poids ?', { context: restDayContext })
+
+  expect(body.reply).toBe(reply)
+})
+
+test('une conversation met son début en cache, pour que les messages suivants coûtent moins', async () => {
+  await ask('Combien de protéines dans 150 g de poulet ?', { context: restDayContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.cache).toBe(true)
+})
+
+test('une douleur ne déclenche ni lecture des données ni appel au modèle', async () => {
+  await ask('J’ai mal au genou depuis la dernière série')
+
+  expect(coach.loadSnapshot).not.toHaveBeenCalled()
   expect(anthropic.callModel).not.toHaveBeenCalled()
 })

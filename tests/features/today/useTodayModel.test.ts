@@ -355,14 +355,15 @@ test('séance arrêtée avant la fin : la reprendre', () => {
   expect(model.session?.action).toEqual({ label: 'Reprendre la séance', kind: 'principal' })
 })
 
-test('séance déclarée manquée : la faire quand même', () => {
+test('une séance déclarée manquée avant la séance suivante se fait comme une autre', () => {
+  // L'assistant ne déclare plus de séance manquée : seule une ligne ancienne peut encore en porter l'état.
   const model = buildTodayModel({
     ...monday(),
     program: { days: DAYS, sessions: [...PAST, { day: TODAY, programDayId: 'd1', status: 'skipped' }] },
   })
 
-  expect(model.status).toBe('manquee')
-  expect(model.session?.action).toEqual({ label: 'Faire la séance quand même', kind: 'secondaire' })
+  expect(model.status).toBe('a-faire')
+  expect(model.session?.action).toEqual({ label: 'Commencer la séance', kind: 'principal' })
 })
 
 test('montre muette : aucun chiffre inventé', () => {

@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
-import { applyGuards, mentionsPainOrInjury, recoveryGuard, type GuardContext } from '../../api/_lib/guards'
+import {
+  applyGuards,
+  givesCalorieNumbers,
+  mentionsPainOrInjury,
+  recoveryGuard,
+  type GuardContext,
+} from '../../api/_lib/guards'
 import type { Proposal } from '../../api/_lib/schemas'
 import type { Signal } from '../../src/lib/domain/signals'
 
@@ -258,6 +264,26 @@ test('sans signal de récupération, une hausse de charge passe', () => {
 
 test('la cible de protéines n est pas concernée', () => {
   expect(recoveryGuard(protein(130), context(), [shortSleep])).toEqual({ ok: true })
+})
+
+test.each([
+  'Visez 1 800 kcal par jour.',
+  'Un déficit de 500 calories suffit.',
+  'Vos besoins sont d’environ 2 400 kcal.',
+  'Vous dépensez 9 600 kJ par jour.',
+  'Mille calories de moins par jour, c’est trop.',
+  'Comptez vos calories pendant une semaine.',
+])('pour l assistant, un chiffre de calories ou l invitation à les compter est repéré : %s', (text) => {
+  expect(givesCalorieNumbers(text)).toBe(true)
+})
+
+test.each([
+  'La perte de gras vient d’un déficit calorique : manger un peu moins qu’on ne dépense.',
+  'Les boissons sucrées apportent beaucoup de calories sans caler.',
+  'Visez 120 g de protéines et 8 000 pas par jour.',
+  'En 2 semaines, les aliments les plus caloriques ne calent pas mieux.',
+])('pour l assistant, expliquer sans chiffrer reste permis : %s', (text) => {
+  expect(givesCalorieNumbers(text)).toBe(false)
 })
 
 test('une mesure en kilojoules compte comme des calories', () => {

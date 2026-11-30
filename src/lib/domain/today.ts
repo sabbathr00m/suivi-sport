@@ -14,7 +14,7 @@ import { addDays, daysBetween, parisDay } from './week.js'
 // Ce que dit Aujourd'hui (conception, §8.2) : état de la séance, titre-phrase, pastilles et cartes
 // conditionnelles. Tout est calculé ici, sans appel au modèle.
 
-export type SessionStatus = 'en-cours' | 'terminee' | 'arretee' | 'manquee' | 'premiere' | 'a-faire' | 'repos'
+export type SessionStatus = 'en-cours' | 'terminee' | 'arretee' | 'premiere' | 'a-faire' | 'repos'
 
 export type TodayExercise = {
   name: string
@@ -69,7 +69,7 @@ export function dayWord(day: string, today: string): string {
 export function sessionStatusOf(input: TodayInput): SessionStatus {
   if (input.sessionStatus === 'done') return 'terminee'
   if (input.setsLogged > 0) return input.endedEarly ? 'arretee' : 'en-cours'
-  if (input.sessionStatus === 'skipped') return 'manquee'
+  // Une séance « manquée » (ligne ancienne, l'assistant n'en déclare plus) se fait comme une autre.
   if (!input.anySessionEver) return 'premiere'
   return input.targetReached ? 'repos' : 'a-faire'
 }
@@ -126,8 +126,6 @@ export function headline(input: TodayInput): { title: string; subtitle: string }
       }
     case 'arretee':
       return { title: 'Séance arrêtée', subtitle: `${exercises(input.exercisesDone)} sur ${input.exercisesTotal}.` }
-    case 'manquee':
-      return { title: 'Séance manquée', subtitle: nextSessionText(input) }
     case 'premiere': {
       if (!input.programDayName) return { title: 'Première séance', subtitle: NOTHING_PLANNED }
       // Le jour même : les exercices chargés ; sinon, le compte du programme.
@@ -166,8 +164,6 @@ export function chipValues(input: TodayInput): Record<'seance' | 'proteines' | '
         return 'Faite'
       case 'arretee':
         return 'Arrêtée'
-      case 'manquee':
-        return 'Manquée'
       case 'a-faire':
         return 'À faire'
       case 'repos':

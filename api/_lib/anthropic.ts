@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type { ZodType } from 'zod'
 
-export type Tier = 'fast' | 'deep'
+export type Tier = 'fast' | 'expert' | 'deep'
 
 type Route = {
   model: string
@@ -13,9 +13,11 @@ type Route = {
 }
 
 /**
- * Routage des modèles (spec §7.6 et §12) : un Haiku pour le chat en séance, rapide et
- * économique ; un Sonnet pour le bilan hebdomadaire, seul appel qui demande de l'analyse.
- * Identifiants vérifiés le 29 novembre 2026 : ils évoluent, ne les changer qu'ici.
+ * Routage des modèles (spec §7.6 et §12, choix de Brayan du 30 novembre 2026) :
+ * - fast : un Haiku pour le chat en séance, entre deux séries, où la vitesse compte ;
+ * - expert : un Sonnet pour les questions posées hors séance (Aujourd'hui, une proposition) ;
+ * - deep : un Opus pour le bilan hebdomadaire, qui propose de changer le programme.
+ * Identifiants vérifiés le 30 novembre 2026 : ils évoluent, ne les changer qu'ici.
  *
  * Une fonction Vercel s'arrête à 300 s : délai × (1 + nouvelles tentatives) doit tenir
  * dessous, sinon la génération est facturée sans que rien ne soit enregistré. Le bilan ne
@@ -23,7 +25,8 @@ type Route = {
  */
 const ROUTES: Record<Tier, Route> = {
   fast: { model: 'claude-haiku-5-5', maxTokens: 4_000, effort: 'low', timeoutMs: 30_000, maxRetries: 1 },
-  deep: { model: 'claude-sonnet-5-5', maxTokens: 16_000, effort: 'medium', timeoutMs: 200_000, maxRetries: 0 },
+  expert: { model: 'claude-sonnet-5-5', maxTokens: 8_000, effort: 'low', timeoutMs: 60_000, maxRetries: 1 },
+  deep: { model: 'claude-opus-5-5', maxTokens: 16_000, effort: 'medium', timeoutMs: 200_000, maxRetries: 0 },
 }
 
 export type ModelRequest = {
@@ -31,6 +34,12 @@ export type ModelRequest = {
   messages: Anthropic.MessageParam[]
   /** Sortie JSON contrainte par ce schéma. La validation reste à faire par l'appelant. */
   schema?: ZodType
+  /**
+   * Met en cache le début de la requête (consignes, fiche d'expert, messages précédents) :
+   * le message suivant d'une même conversation, dans les cinq minutes, le relit pour un
+   * dixième (Haiku) à un vingtième (Sonnet, Opus) du prix.
+   */
+  cache?: boolean
 }
 
 export type ModelReply = {
@@ -59,6 +68,7 @@ export async function callModel(tier: Tier, request: ModelRequest): Promise<Mode
     max_tokens: route.maxTokens,
     system: request.system,
     messages: request.messages,
+    ...(request.cache ? { cache_control: { type: 'ephemeral' as const } } : {}),
     output_config: {
       effort: route.effort,
       ...(request.schema ? { format: zodOutputFormat(request.schema) } : {}),

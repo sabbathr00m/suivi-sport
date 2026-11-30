@@ -5,6 +5,7 @@ import type { Signal } from '../../src/lib/domain/signals.js'
 import { parisDay } from '../../src/lib/domain/week.js'
 import type { WeekStats } from '../../src/lib/domain/weeklyReview.js'
 import type { GuardContext, ProgramExerciseInfo } from './guards.js'
+import { lastLoads } from './loads.js'
 import { ProposalSchema, type Proposal } from './schemas.js'
 
 export type ReviewRecord = { id: string; weekOf: string; createdAt: string; commentary: string[] }
@@ -46,8 +47,6 @@ export interface ReviewStore {
 
 const UNIQUE_VIOLATION = '23505'
 const PROPOSAL_COLUMNS = 'id, type, content, reasoning, status, review_id, proposed_on'
-/** Assez de séries récentes pour retrouver la dernière séance de chaque exercice. */
-const RECENT_SETS = 500
 
 type ProposalRow = Pick<
   Database['public']['Tables']['proposals']['Row'],
@@ -84,30 +83,6 @@ export function supabaseReviewStore(token: string): ReviewStore {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
-
-  /** Charge la plus lourde de la dernière séance de chaque exercice, avant `today`. */
-  async function lastLoads(exerciseIds: string[], today: string): Promise<Map<string, number>> {
-    if (exerciseIds.length === 0) return new Map()
-    const { data, error } = await db
-      .from('session_sets')
-      .select('exercise_id, load_kg, sessions!inner(session_date)')
-      .in('exercise_id', exerciseIds)
-      .lt('sessions.session_date', today)
-      .not('load_kg', 'is', null)
-      .order('performed_at', { ascending: false })
-      .limit(RECENT_SETS)
-    if (error) throw error
-
-    const latest = new Map<string, { day: string; load: number }>()
-    for (const row of data) {
-      if (row.load_kg === null) continue
-      const day = row.sessions.session_date
-      const known = latest.get(row.exercise_id)
-      if (!known || day > known.day) latest.set(row.exercise_id, { day, load: row.load_kg })
-      else if (day === known.day && row.load_kg > known.load) known.load = row.load_kg
-    }
-    return new Map([...latest].map(([id, { load }]) => [id, load]))
-  }
 
   return {
     async findReview(weekOf) {
@@ -168,7 +143,8 @@ export function supabaseReviewStore(token: string): ReviewStore {
       const rows = days.data.flatMap((day) => day.program_exercises)
 
       const byId = new Map(catalogue.data.map((exercise) => [exercise.id, exercise]))
-      const loads = await lastLoads([...new Set(rows.map((row) => row.exercise_id))], today)
+      // Les séances d'avant aujourd'hui : celle du jour, peut-être en cours, ne compte pas.
+      const loads = await lastLoads(db, [...new Set(rows.map((row) => row.exercise_id))], today)
       const program: ProgramExerciseInfo[] = rows.flatMap((row) => {
         const exercise = byId.get(row.exercise_id)
         if (!exercise) return []

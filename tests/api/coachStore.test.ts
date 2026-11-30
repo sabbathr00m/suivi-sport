@@ -1,0 +1,207 @@
+// @vitest-environment node
+import { beforeEach, expect, test } from 'vitest'
+import { coachStoreFrom } from '../../api/_lib/coachStore'
+import { fakeDatabase } from './fakeDatabase'
+
+const TODAY = '2026-12-02'
+
+/** Faux PostgREST : les filtres ne sont pas appliqués, chaque table ne contient que ce qui y répond. */
+const backend = fakeDatabase()
+const seed = backend.seed
+
+const profile = {
+  height_cm: 180,
+  protein_target_g: 120,
+  weekly_loss_target_kg: 0.5,
+  quick_meals: [{ label: 'Skyr', grams: 20 }, { label: 'Sans grammes' }],
+}
+
+beforeEach(() => seed({ profile: [profile] }))
+
+const load = () => coachStoreFrom(backend.client).loadSnapshot(TODAY)
+
+test('le profil et ses repas récurrents sont lus, en écartant un repas mal formé', async () => {
+  const snapshot = await load()
+
+  expect(snapshot.today).toBe(TODAY)
+  expect(snapshot.profile).toEqual({
+    heightCm: 180,
+    proteinTargetG: 120,
+    weeklyLossTargetKg: 0.5,
+    quickMeals: [{ label: 'Skyr', grams: 20 }],
+  })
+})
+
+test('les journées de protéines gardent leurs repas, leur cible et leur écart', async () => {
+  seed({
+    profile: [profile],
+    nutrition_days: [
+      { day: '2026-11-30', protein_g: 130, target_met: true, deviation_declared: false, entries: [] },
+      {
+        day: TODAY,
+        protein_g: 65,
+        target_met: false,
+        deviation_declared: true,
+        entries: [{ label: 'Poulet', grams: 45 }, 'pas un repas'],
+      },
+    ],
+  })
+
+  const { nutrition } = await load()
+
+  expect(nutrition).toEqual([
+    { day: '2026-11-30', proteinG: 130, targetMet: true, deviation: false, entries: [] },
+    { day: TODAY, proteinG: 65, targetMet: false, deviation: true, entries: [{ label: 'Poulet', grams: 45 }] },
+  ])
+})
+
+test('les pesées et les séances partent de la plus récente', async () => {
+  seed({
+    profile: [profile],
+    measurements: [
+      { measured_on: '2026-11-23', weight_kg: 93, waist_cm: 102 },
+      { measured_on: '2026-11-30', weight_kg: 92.4, waist_cm: 101 },
+    ],
+    sessions: [
+      { session_date: '2026-11-27', status: 'partial', program_days: { name: 'Haut du corps B' } },
+      { session_date: '2026-11-30', status: 'done', program_days: { name: 'Bas du corps A' } },
+    ],
+  })
+
+  const { measurements, sessions } = await load()
+
+  expect(measurements).toEqual([
+    { day: '2026-11-30', weightKg: 92.4, waistCm: 101 },
+    { day: '2026-11-23', weightKg: 93, waistCm: 102 },
+  ])
+  expect(sessions).toEqual([
+    { day: '2026-11-30', name: 'Bas du corps A', status: 'done' },
+    { day: '2026-11-27', name: 'Haut du corps B', status: 'partial' },
+  ])
+})
+
+test('le programme actif donne ses séances dans l ordre, et la charge la plus lourde de la dernière séance de chaque exercice', async () => {
+  seed({
+    profile: [profile],
+    // La version active vient avec ses séances : un aller-retour de moins vers la base.
+    program_days: [
+      {
+        name: 'Haut du corps A',
+        weekday: 2,
+        program_versions: { created_at: '2026-11-29T08:00:00Z', is_active: true },
+        program_exercises: [
+          { position: 1, target_sets: 3, target_reps_min: 8, target_reps_max: 10, exercise_id: 'dc', exercises: { name: 'Développé couché', tracks_load: true, unit: 'reps' } },
+        ],
+      },
+      {
+        name: 'Bas du corps A',
+        weekday: 1,
+        program_versions: { created_at: '2026-11-29T08:00:00Z', is_active: true },
+        program_exercises: [
+          { position: 2, target_sets: 3, target_reps_min: 30, target_reps_max: 45, exercise_id: 'gainage', exercises: { name: 'Gainage', tracks_load: false, unit: 'seconds' } },
+          { position: 1, target_sets: 3, target_reps_min: 8, target_reps_max: 10, exercise_id: 'presse', exercises: { name: 'Presse à cuisses', tracks_load: true, unit: 'reps' } },
+        ],
+      },
+    ],
+    session_sets: [
+      // Séance du jour comprise : en séance, la dernière charge est celle qu'il vient de soulever.
+      { exercise_id: 'presse', load_kg: 42.5, reps: 8, set_number: 2, performed_at: '2026-12-02T18:20:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Presse à cuisses', unit: 'reps' } },
+      { exercise_id: 'presse', load_kg: 40, reps: 10, set_number: 1, performed_at: '2026-12-02T18:15:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Presse à cuisses', unit: 'reps' } },
+      { exercise_id: 'presse', load_kg: 45, reps: 6, set_number: 1, performed_at: '2026-11-27T18:15:00Z', sessions: { session_date: '2026-11-27' }, exercises: { name: 'Presse à cuisses', unit: 'reps' } },
+    ],
+  })
+
+  const { program } = await load()
+
+  expect(program).toEqual({
+    since: '2026-11-29',
+    days: [
+      {
+        name: 'Bas du corps A',
+        exercises: [
+          { name: 'Presse à cuisses', sets: 3, repsMin: 8, repsMax: 10, unit: 'reps', tracksLoad: true, lastLoadKg: 42.5 },
+          { name: 'Gainage', sets: 3, repsMin: 30, repsMax: 45, unit: 'seconds', tracksLoad: false, lastLoadKg: null },
+        ],
+      },
+      {
+        name: 'Haut du corps A',
+        exercises: [
+          { name: 'Développé couché', sets: 3, repsMin: 8, repsMax: 10, unit: 'reps', tracksLoad: true, lastLoadKg: null },
+        ],
+      },
+    ],
+  })
+})
+
+test('les séries du jour sont regroupées par exercice, dans l ordre où elles ont été faites', async () => {
+  seed({
+    profile: [profile],
+    session_sets: [
+      { exercise_id: 'fentes', load_kg: 12, reps: 10, set_number: 1, performed_at: '2026-12-02T18:30:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Fentes', unit: 'reps' } },
+      { exercise_id: 'presse', load_kg: 42.5, reps: 8, set_number: 2, performed_at: '2026-12-02T18:20:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Presse à cuisses', unit: 'reps' } },
+      { exercise_id: 'presse', load_kg: 40, reps: 10, set_number: 1, performed_at: '2026-12-02T18:15:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Presse à cuisses', unit: 'reps' } },
+      { exercise_id: 'gainage', load_kg: null, reps: 45, set_number: 1, performed_at: '2026-12-02T18:40:00Z', sessions: { session_date: TODAY }, exercises: { name: 'Gainage', unit: 'seconds' } },
+    ],
+  })
+
+  const { todaySets } = await load()
+
+  expect(todaySets).toEqual([
+    { exercise: 'Presse à cuisses', unit: 'reps', sets: [{ loadKg: 40, reps: 10 }, { loadKg: 42.5, reps: 8 }] },
+    { exercise: 'Fentes', unit: 'reps', sets: [{ loadKg: 12, reps: 10 }] },
+    { exercise: 'Gainage', unit: 'seconds', sets: [{ loadKg: null, reps: 45 }] },
+  ])
+})
+
+test('la montre : une liste par mesure, et le sommeil par nuit', async () => {
+  seed({
+    profile: [profile],
+    health_daily: [
+      { day: '2026-11-30', metric: 'steps', value: 8000 },
+      { day: '2026-11-30', metric: 'resting_hr', value: 61 },
+      { day: '2026-12-01', metric: 'steps', value: 8400 },
+      { day: '2026-12-01', metric: 'hrv', value: 48 },
+    ],
+    health_sleep: [
+      { night: '2026-12-01', asleep_h: 6.5 },
+      { night: TODAY, asleep_h: 7.25 },
+    ],
+  })
+
+  const { watch } = await load()
+
+  expect(watch).toEqual({ steps: [8000, 8400], restingHr: [61], hrv: [48], sleepHours: [6.5, 7.25] })
+})
+
+test('le dernier bilan et les propositions en attente encore valables sont lus', async () => {
+  seed({
+    profile: [profile],
+    weekly_reviews: [{ week_of: '2026-11-23', commentary: ['Trois séances sur quatre.', 3] }],
+    proposals: [
+      { type: 'load', content: { target: 'presse-cuisses', change: { loadKg: 36 } }, reasoning: 'Stagnation.', proposed_on: '2026-11-30' },
+      // Une semaine passée sans réponse : la proposition a expiré.
+      { type: 'protein_target', content: { target: 'protein', change: { grams: 110 } }, reasoning: 'Cible ratée.', proposed_on: '2026-11-24' },
+      { type: 'load', content: { target: 'presse-cuisses' }, reasoning: 'Sans changement.', proposed_on: '2026-11-30' },
+    ],
+  })
+
+  const { lastReview, pendingProposals } = await load()
+
+  expect(lastReview).toEqual({ weekOf: '2026-11-23', commentary: ['Trois séances sur quatre.'] })
+  expect(pendingProposals).toEqual([{ kind: 'load', target: 'presse-cuisses', change: { loadKg: 36 } }])
+})
+
+test('une base vide donne un résumé vide, sans erreur', async () => {
+  const snapshot = await load()
+
+  expect(snapshot).toMatchObject({
+    nutrition: [],
+    measurements: [],
+    sessions: [],
+    program: null,
+    todaySets: [],
+    watch: { steps: [], restingHr: [], hrv: [], sleepHours: [] },
+    lastReview: null,
+    pendingProposals: [],
+  })
+})

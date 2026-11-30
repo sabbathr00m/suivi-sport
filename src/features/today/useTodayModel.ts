@@ -158,8 +158,6 @@ function actionOf(status: SessionStatus): NonNullable<TodayModel['session']>['ac
     case 'en-cours':
     case 'arretee':
       return { label: 'Reprendre la séance', kind: 'principal' }
-    case 'manquee':
-      return { label: 'Faire la séance quand même', kind: 'secondaire' }
     case 'terminee':
       return { label: 'Revoir la séance', kind: 'secondaire' }
     case 'repos':

@@ -201,18 +201,38 @@ export function containsMedicalAdvice(text: string): boolean {
   return MEDICAL.some((pattern) => pattern.test(normalized))
 }
 
-/** Réponse unique quand le modèle parle de calories. */
+/** Réponse unique quand l'assistant chiffre les calories. */
 export const CALORIES_REPLY =
-  'Je ne donne pas de conseil sur les calories : l’application suit seulement vos protéines.'
+  'Je ne donne pas de chiffre de calories : l’application suit vos protéines, la tendance de votre poids et votre tour de taille.'
 
 // « kcal », « kJ », « calories », « déficit calorique », « hypocalorique »…
 const CALORIES = [/kcal/, /calori/, /\bkj\b/]
 
 /**
- * Vrai si un texte produit par le modèle parle de calories : l'application suit les
- * protéines, et rien d'autre côté alimentation (spec §7.3 et §10).
+ * Vrai si un texte parle de calories, même sans chiffre. Pour le bilan, qui ne commente que
+ * ses données : il n'en a aucune sur les calories (spec §7.3 et §10).
  */
 export function mentionsCalories(text: string): boolean {
   const normalized = normalize(text)
   return CALORIES.some((pattern) => pattern.test(normalized))
+}
+
+const CALORIE_UNIT = '(?:k?cal|calories?|kilocalories?|kj)'
+const CALORIE_NUMBERS = [
+  // « 1 800 kcal », « 500 calories », « 9 600 kJ »… mais ni « calorique » ni « 8 000 pas ».
+  new RegExp(`\\d[\\d\\s.,]*\\s*(?:[a-z]+\\s+){0,2}${CALORIE_UNIT}\\b`),
+  // « mille calories », « deux cents kcal ».
+  new RegExp(`\\b(?:cents?|mille)\\s+(?:[a-z]+\\s+){0,2}${CALORIE_UNIT}\\b`),
+  // « comptez vos calories », « calculer ses calories » : l'app ne les suit pas, et ne pousse pas à les compter ailleurs.
+  /\b(?:compte[rz]?|calcule[rz]?|suivez|suivre|note[rz]?)\s+(?:(?:vos|ses|les|tes|mes)\s+)?calories\b/,
+]
+
+/**
+ * Vrai si un texte de l'assistant chiffre les calories, ou invite à les compter. Décision de
+ * Brayan du 30 novembre 2026 : l'assistant peut expliquer le déficit calorique, jamais le
+ * chiffrer ni en faire une cible ; l'application reste centrée sur les protéines.
+ */
+export function givesCalorieNumbers(text: string): boolean {
+  const normalized = normalize(text)
+  return CALORIE_NUMBERS.some((pattern) => pattern.test(normalized))
 }

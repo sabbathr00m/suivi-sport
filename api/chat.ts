@@ -1,12 +1,17 @@
 import { z } from 'zod'
 import type { ChatAnswer, ChatRequest } from '../src/features/chat/types.js'
-import { callModel, type ModelReply } from './_lib/anthropic.js'
-import { verifyRequest } from './_lib/auth.js'
+import { parisDay } from '../src/lib/domain/week.js'
+import { callModel, type ModelReply, type Tier } from './_lib/anthropic.js'
+import { bearerToken, verifyRequest } from './_lib/auth.js'
+import { describeCoach } from './_lib/coachContext.js'
+import { supabaseCoachStore } from './_lib/coachStore.js'
+import { codeOf } from './_lib/errors.js'
+import { COACH_SHEET } from './_lib/expertise.js'
 import {
   CALORIES_REPLY,
   containsMedicalAdvice,
+  givesCalorieNumbers,
   HEALTH_REFERRAL,
-  mentionsCalories,
   mentionsPainOrInjury,
 } from './_lib/guards.js'
 import { MAX_RATIONALE_LENGTH } from './_lib/schemas.js'
@@ -49,33 +54,31 @@ const RequestSchema = z.object({
 const OutputSchema = z.object({
   reply: z.string(),
   replacementSlug: z.string().nullable(),
-  action: z.enum(['none', 'declare_deviation', 'declare_missed_session']),
-  missedReason: z.string().nullable(),
+  action: z.enum(['none', 'declare_deviation']),
 })
 
-const RULES = `Vous êtes l’assistant de séance de Brayan, qui reprend la musculation en salle après une longue pause, avec un objectif de perte de poids en gardant le muscle. Il vous écrit debout entre deux séries : répondez en français, en le vouvoyant, en une à trois phrases courtes.
+const ROLE = `Vous êtes le coach de Brayan dans son application de suivi. Brayan reprend la musculation en salle après une longue pause, pour perdre du poids en gardant son muscle. Répondez en français, en le vouvoyant.
 
-Vous servez à trois choses, et seulement à elles :
+Vous répondez à toutes ses questions de musculation, de nutrition, de perte de poids et de récupération, et à celles sur ses propres chiffres, avec la fiche d’expert et ses données ci-dessous. Deux gestes sont aussi à votre portée :
 1. Proposer un exercice de remplacement quand une machine est prise ou indisponible. Choisissez uniquement dans la liste « Remplaçants possibles » du contexte et mettez son identifiant dans replacementSlug. Sans liste, ou si rien ne convient, dites-le et laissez replacementSlug à null.
 2. Prendre note d’un écart alimentaire : action "declare_deviation". L’application demandera confirmation à Brayan : présentez-le comme une proposition, sans dire que c’est déjà enregistré.
-3. Prendre note de la séance du jour comme manquée : action "declare_missed_session", avec le motif dans missedReason s’il en donne un. Même règle : c’est une proposition à confirmer.
-Dans tous les autres cas, action vaut "none" et replacementSlug null. Pour une demande hors de ces trois usages, dites simplement que vous ne savez pas faire.
+Dans tous les autres cas, action vaut "none" et replacementSlug null.
 
-Ne donnez jamais de conseil médical, de diagnostic, ni de conseil sur un médicament ou un complément. Si Brayan évoque une douleur ou une blessure, renvoyez-le vers un professionnel de santé, sans rien ajouter.`
+Écrivez du texte simple, sans liste, sans titre ni mise en forme : l’écran affiche un seul paragraphe.`
 
-const PROPOSAL_RULES = `Vous êtes le coach de Brayan, qui reprend la musculation en salle pour perdre du poids en gardant son muscle. Il discute avec vous une proposition d’ajustement issue de son bilan hebdomadaire. Expliquez-la et répondez à ses questions en vous appuyant sur son raisonnement ; si une objection de Brayan est fondée, dites-le franchement. Vous ne pouvez ni modifier la proposition ni l’appliquer : il l’acceptera ou la refusera lui-même dans l’écran du bilan. Répondez en français, en le vouvoyant, en quelques phrases. Mettez toujours action à "none" et replacementSlug à null.
+/** Partie fixe des consignes, en tête de chaque requête : c'est elle que le cache relit. */
+const STABLE_RULES = `${ROLE}\n\n${COACH_SHEET}`
 
-Ne donnez jamais de conseil médical, de diagnostic, ni de conseil sur un médicament ou un complément. Si Brayan évoque une douleur ou une blessure, renvoyez-le vers un professionnel de santé, sans rien ajouter.`
+const IN_SESSION = 'Brayan vous écrit en pleine séance, entre deux séries : une à trois phrases courtes.'
+const ELSEWHERE = 'Allez droit au but : cinq phrases au plus.'
+const ON_PROPOSAL = `Brayan discute une proposition d’ajustement issue de son bilan hebdomadaire. Expliquez-la en vous appuyant sur son raisonnement et sur ses données ; si une objection de Brayan est fondée, dites-le franchement. Vous ne pouvez ni modifier la proposition ni l’appliquer : il l’acceptera ou la refusera lui-même dans l’écran du bilan. Mettez toujours action à "none" et replacementSlug à null. Cinq phrases au plus.`
+
+const DATA_UNAVAILABLE =
+  'Les données de Brayan sont indisponibles pour cette question : ne citez aucun de ses chiffres, et dites-le-lui s’il en demande.'
 
 const FALLBACK = 'Je n’ai pas bien compris. Pouvez-vous reformuler ?'
-const NO_SESSION_TODAY = 'Aucune séance n’est au programme aujourd’hui : il n’y a rien à déclarer.'
 
-const answer = (reply: string): ChatAnswer => ({
-  reply,
-  replacement: null,
-  action: 'none',
-  missedReason: null,
-})
+const answer = (reply: string): ChatAnswer => ({ reply, replacement: null, action: 'none' })
 
 type Context = ChatRequest['context']
 type SessionContext = Extract<Context, { kind: 'session' }>
@@ -90,26 +93,22 @@ function formatDay(day: string): string {
   }).format(new Date(`${day}T12:00:00Z`))
 }
 
-/** Contexte compact : la séance, l'exercice et ses remplaçants — jamais l'historique des données. */
-function systemPrompt(context: Context): string {
+/** D'où Brayan écrit : en séance sur un exercice, depuis Aujourd'hui, ou sur une proposition. */
+function contextSection(context: Context): string {
   if (context.kind === 'proposal') {
     const { title, rationale } = context.proposal
-    return [
-      PROPOSAL_RULES,
-      '',
-      'Proposition discutée :',
-      `- ${title}`,
-      `- Raisonnement : ${rationale}`,
-    ].join('\n')
+    return [ON_PROPOSAL, '', 'Proposition discutée :', `- ${title}`, `- Raisonnement : ${rationale}`].join('\n')
   }
   const lines = [
-    RULES,
+    context.exercise ? IN_SESSION : ELSEWHERE,
     '',
     'Contexte :',
     `- Aujourd’hui : ${formatDay(context.day)}.`,
+    // Séance suivante (30/11/2026) : celle commencée aujourd'hui, même terminée, sinon la prochaine
+    // dans l'ordre du programme ; les séances ne sont plus attachées à des jours.
     context.sessionName
-      ? `- Séance du jour : ${context.sessionName}.`
-      : '- Pas de séance au programme aujourd’hui.',
+      ? `- Séance du programme : ${context.sessionName} (celle commencée aujourd’hui, sinon la prochaine à faire).`
+      : '- Aucune séance du programme indiquée.',
   ]
   const { exercise } = context
   if (exercise) {
@@ -124,6 +123,27 @@ function systemPrompt(context: Context): string {
     }
   }
   return lines.join('\n')
+}
+
+/** Consignes fixes d'abord (mises en cache), puis l'endroit d'où il écrit, puis ses données. */
+function systemPrompt(context: Context, data: string): string {
+  return [STABLE_RULES, contextSection(context), data].join('\n\n')
+}
+
+/** En séance, sur un exercice, la vitesse prime ; ailleurs, le modèle plus capable répond. */
+function tierFor(context: Context): Tier {
+  return context.kind === 'session' && context.exercise !== null ? 'fast' : 'expert'
+}
+
+/** Ses données du moment, lues avec son jeton ; sans elles, le coach répond quand même, prévenu. */
+async function coachData(token: string): Promise<string> {
+  try {
+    return describeCoach(await supabaseCoachStore(token).loadSnapshot(parisDay(new Date())))
+  } catch (error) {
+    // Jamais l'erreur entière : une erreur Postgres peut citer des valeurs mesurées.
+    console.error('Données du coach illisibles', { code: codeOf(error) })
+    return DATA_UNAVAILABLE
+  }
 }
 
 function listedReplacements(context: SessionContext): string {
@@ -145,7 +165,8 @@ function interpret(reply: ModelReply, context: Context): ChatAnswer {
   const output = parsed.data
 
   if (containsMedicalAdvice(output.reply)) return answer(HEALTH_REFERRAL)
-  if (mentionsCalories(output.reply)) return answer(CALORIES_REPLY)
+  // Expliquer le déficit calorique est permis ; le chiffrer, non (décision du 30/11/2026).
+  if (givesCalorieNumbers(output.reply)) return answer(CALORIES_REPLY)
 
   // Sur une proposition, on discute seulement : ni remplaçant ni déclaration.
   if (context.kind === 'proposal') return answer(output.reply)
@@ -159,18 +180,14 @@ function interpret(reply: ModelReply, context: Context): ChatAnswer {
     return { ...answer(output.reply), replacement }
   }
 
-  if (output.action === 'declare_missed_session') {
-    if (context.sessionName === null) return answer(NO_SESSION_TODAY)
-    return { ...answer(output.reply), action: output.action, missedReason: output.missedReason }
-  }
-
   return { ...answer(output.reply), action: output.action }
 }
 
 export async function POST(request: Request): Promise<Response> {
   // Avant toute lecture du corps et tout appel payant : sans jeton valide, rien ne part.
   const user = await verifyRequest(request)
-  if (!user) return Response.json({ error: 'Authentification requise.' }, { status: 401 })
+  const token = bearerToken(request)
+  if (!user || !token) return Response.json({ error: 'Authentification requise.' }, { status: 401 })
 
   const parsed = RequestSchema.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: 'Requête invalide.' }, { status: 400 })
@@ -185,12 +202,14 @@ export async function POST(request: Request): Promise<Response> {
   // L'API exige que la conversation commence par un message de l'utilisateur.
   const firstUserTurn = history.findIndex((turn) => turn.role === 'user')
   const earlier = firstUserTurn === -1 ? [] : history.slice(firstUserTurn)
+  const data = await coachData(token)
 
   try {
-    const reply = await callModel('fast', {
-      system: systemPrompt(context),
+    const reply = await callModel(tierFor(context), {
+      system: systemPrompt(context, data),
       messages: [...earlier, { role: 'user', content: message }],
       schema: OutputSchema,
+      cache: true,
     })
     return Response.json(interpret(reply, context))
   } catch (error) {

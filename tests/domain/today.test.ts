@@ -123,15 +123,13 @@ test('le statut suit l’objectif de la semaine, jamais le jour', () => {
   expect(sessionStatusOf({ ...saturday, targetReached: true })).toBe('repos')
 })
 
-test('séance arrêtée, manquée, terminée', () => {
+test('séance arrêtée ou terminée ; une ancienne séance « manquée » est à faire', () => {
   expect(headline({ ...plannedMonday, setsLogged: 9, exercisesDone: 3, endedEarly: true })).toEqual({
     title: 'Séance arrêtée',
     subtitle: '3 exercices sur 5.',
   })
-  expect(headline({ ...plannedMonday, sessionStatus: 'skipped' })).toEqual({
-    title: 'Séance manquée',
-    subtitle: 'Prochaine séance\u00a0: bas du corps B.',
-  })
+  // L'assistant ne déclare plus de séance manquée : seule une ligne ancienne peut en porter l'état.
+  expect(sessionStatusOf({ ...plannedMonday, sessionStatus: 'skipped' })).toBe('a-faire')
   expect(headline({ ...plannedMonday, sessionStatus: 'done', setsLogged: 16 })).toEqual({
     title: 'Séance terminée',
     subtitle: '16 séries enregistrées.',
