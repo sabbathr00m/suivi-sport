@@ -12,6 +12,11 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../../src/features/nutrition/nutritionApi', () => api)
 
+// La photo d'un repas : réduction et estimation simulées, le reste de l'écran est le vrai.
+const photo = vi.hoisted(() => ({ estimateMeal: vi.fn(), shrinkPhoto: vi.fn() }))
+vi.mock('../../../src/features/nutrition/mealPhotoApi', () => ({ estimateMeal: photo.estimateMeal }))
+vi.mock('../../../src/lib/photo/shrinkPhoto', () => ({ shrinkPhoto: photo.shrinkPhoto }))
+
 import { ProteinDetail } from '../../../src/features/nutrition/ProteinDetail'
 
 // Lundi 30 novembre 2026, 13 h à Paris.
@@ -161,6 +166,35 @@ test('7 jours : 3 jours à la cible, les autres atténués', async () => {
   for (const text of ['cible atteinte', 'cible manquée', 'cible 120 g', 'plancher 100 g']) {
     expect(within(week).getByText(text)).toBeInTheDocument()
   }
+})
+
+test('la photo d’un repas, une fois confirmée, s’ajoute à la journée', async () => {
+  photo.shrinkPhoto.mockResolvedValue({ image: 'PHOTO-REDUITE', mediaType: 'image/jpeg' })
+  photo.estimateMeal.mockResolvedValue({
+    estimate: {
+      dish: 'Croziflette aux lardons végétaux',
+      items: [{ food: 'Reblochon', grams: 80, proteinG: 16 }],
+      lowG: 28,
+      highG: 38,
+      suggestedG: 28,
+      unseen: '',
+    },
+  })
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Photo d’un repas' }))
+  const sheet = screen.getByRole('dialog', { name: 'Photo d’un repas' })
+  await user.upload(within(sheet).getByLabelText('Photo du repas'), new File(['x'], 'repas.jpg', { type: 'image/jpeg' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Estimer' }))
+  await user.click(await within(sheet).findByRole('button', { name: 'Ajouter 28 g' }))
+
+  expect(screen.queryByRole('dialog', { name: 'Photo d’un repas' })).not.toBeInTheDocument()
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      entries: [...ENTRIES, { label: 'Croziflette aux lardons végétaux', grams: 28 }],
+      proteinG: 92,
+    }),
+  )
 })
 
 test('Modifier ouvre la feuille des repas récurrents', async () => {

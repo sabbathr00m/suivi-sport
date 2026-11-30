@@ -351,6 +351,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* — Photo d'un repas (feuille) — */
+
+.photo-repas__apercu {
+  display: block;
+  width: 100%;
+  max-height: 36vh;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.photo-repas__apercu--vignette {
+  max-height: 96px;
+}
+
+.photo-repas__estimation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.photo-repas__fourchette {
+  margin: 0;
+  font-family: var(--police-chiffres);
+  font-size: var(--t-section);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* — Corps — */
 
 .mensurations {

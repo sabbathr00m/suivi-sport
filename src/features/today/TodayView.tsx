@@ -22,6 +22,8 @@ export type TodayActions = {
   /** Saisie libre et détail des protéines. */
   openProtein(): void
   openQuickMeals(): void
+  /** Photo d'un repas, estimée par l'IA, confirmée avant l'ajout. */
+  openMealPhoto(): void
   openDetail(detail: Detail): void
   openBilan(): void
   newMeasurement(): void
@@ -70,6 +72,7 @@ export function TodayView({ model, actions }: Props) {
       protein={model.protein}
       onAddMeal={actions.addMeal}
       onOther={actions.openProtein}
+      onPhoto={actions.openMealPhoto}
       onCreateQuickMeals={actions.openQuickMeals}
       onOpenDetail={actions.openProtein}
     />

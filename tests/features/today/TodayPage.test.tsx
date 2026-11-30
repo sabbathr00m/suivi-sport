@@ -6,7 +6,11 @@ const today = vi.hoisted(() => ({ useTodayModel: vi.fn() }))
 
 vi.mock('../../../src/features/today/useTodayModel', () => today)
 vi.mock('../../../src/features/today/TodayView', () => ({
-  TodayView: ({ actions }: { actions: { openAssistant(): void; newMeasurement(): void; openQuickMeals(): void } }) => (
+  TodayView: ({
+    actions,
+  }: {
+    actions: { openAssistant(): void; newMeasurement(): void; openQuickMeals(): void; openMealPhoto(): void }
+  }) => (
     <div>
       <button type="button" onClick={actions.openAssistant}>
         Vue du jour
@@ -17,9 +21,17 @@ vi.mock('../../../src/features/today/TodayView', () => ({
       <button type="button" onClick={actions.openQuickMeals}>
         Créer mes repas
       </button>
+      <button type="button" onClick={actions.openMealPhoto}>
+        Carte protéines, photo
+      </button>
     </div>
   ),
 }))
+
+// La photo d'un repas : réduction et estimation simulées, la feuille est la vraie.
+const photo = vi.hoisted(() => ({ estimateMeal: vi.fn(), shrinkPhoto: vi.fn() }))
+vi.mock('../../../src/features/nutrition/mealPhotoApi', () => ({ estimateMeal: photo.estimateMeal }))
+vi.mock('../../../src/lib/photo/shrinkPhoto', () => ({ shrinkPhoto: photo.shrinkPhoto }))
 
 import { TodayPage } from '../../../src/features/today/TodayPage'
 
@@ -113,6 +125,25 @@ test('« Créer mes repas récurrents » ouvre la feuille des repas, enregistré
 
   expect(screen.getByRole('dialog', { name: 'Repas récurrents' })).toBeInTheDocument()
   expect(saveQuickMeals).toHaveBeenCalledWith([{ label: 'Skyr', grams: 15 }])
+})
+
+test('la photo d’un repas s’ouvre depuis la carte Protéines, et le repas confirmé s’ajoute à la journée', async () => {
+  const user = userEvent.setup()
+  const addMeal = vi.fn()
+  today.useTodayModel.mockReturnValue(loaded({ addMeal }))
+  photo.shrinkPhoto.mockResolvedValue({ image: 'PHOTO-REDUITE', mediaType: 'image/jpeg' })
+  photo.estimateMeal.mockResolvedValue({
+    estimate: { dish: 'Croziflette', items: [], lowG: 28, highG: 38, suggestedG: 28, unseen: '' },
+  })
+
+  render(<TodayPage date={date} nav={nav} />)
+  await user.click(screen.getByRole('button', { name: 'Carte protéines, photo' }))
+  await user.upload(screen.getByLabelText('Photo du repas'), new File(['x'], 'repas.jpg', { type: 'image/jpeg' }))
+  await user.click(screen.getByRole('button', { name: 'Estimer' }))
+  await user.click(await screen.findByRole('button', { name: 'Ajouter 28 g' }))
+
+  expect(addMeal).toHaveBeenCalledWith({ label: 'Croziflette', grams: 28 })
+  expect(screen.queryByRole('dialog', { name: 'Photo d’un repas' })).not.toBeInTheDocument()
 })
 
 test('de retour d’un détail, la journée se relit', () => {

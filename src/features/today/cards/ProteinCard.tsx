@@ -10,12 +10,14 @@ type Props = {
   protein: TodayModel['protein']
   onAddMeal(meal: Meal): void
   onOther(): void
+  /** Photo d'un repas : l'IA estime ses protéines, Brayan confirme avant l'ajout. */
+  onPhoto(): void
   onCreateQuickMeals(): void
   onOpenDetail(): void
 }
 
 /** Carte Protéines : l'anneau vers la cible, les repas récurrents à ajouter d'un geste. */
-export function ProteinCard({ protein, onAddMeal, onOther, onCreateQuickMeals, onOpenDetail }: Props) {
+export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuickMeals, onOpenDetail }: Props) {
   const { total, target, floor, quickMeals } = protein
   return (
     <Card label="Protéines" id="carte-proteines">
@@ -53,13 +55,22 @@ export function ProteinCard({ protein, onAddMeal, onOther, onCreateQuickMeals, o
                 <Icon name="plus" size={18} />
               </button>
             </li>
+            <li>
+              <button type="button" className="repas__bouton" aria-label="Photo d’un repas" onClick={onPhoto}>
+                <span className="repas__nom">Photo</span>
+                <Icon name="etincelle" size={18} />
+              </button>
+            </li>
           </ul>
         ) : (
           <p className="carte__vide">Créez vos repas récurrents pour ajouter vos protéines d’un geste</p>
         )}
       </div>
       {quickMeals.length === 0 && (
-        <SecondaryButton onClick={onCreateQuickMeals}>Créer mes repas récurrents</SecondaryButton>
+        <>
+          <SecondaryButton onClick={onCreateQuickMeals}>Créer mes repas récurrents</SecondaryButton>
+          <SecondaryButton onClick={onPhoto}>Photo d’un repas</SecondaryButton>
+        </>
       )}
       {protein.saveFailed && (
         // Un repas ajouté hors réseau : l'anneau l'a compté, la carte dit qu'il n'est pas en base.

@@ -10,6 +10,7 @@ import { Icon } from '../../ui/Icon'
 import { Skeleton } from '../../ui/Skeleton'
 import { TextField } from '../../ui/TextField'
 import { WEEKDAY_LETTERS } from '../../ui/weekdays'
+import { MealPhotoSheet } from './MealPhotoSheet'
 import type { Meal } from './nutritionApi'
 import { QuickMealsSheet } from './QuickMealsSheet'
 import { useNutritionDay } from './useNutritionDay'
@@ -30,6 +31,7 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
   const [inputError, setInputError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [editingMeals, setEditingMeals] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(false)
   const mealsId = useId()
   const otherId = useId()
   const entriesId = useId()
@@ -168,6 +170,8 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
                 {inputError}
               </p>
             )}
+            {/* Un plat composé : l'IA estime ses protéines d'après une photo, Brayan confirme. */}
+            <SecondaryButton onClick={() => setPhotoOpen(true)}>Photo d’un repas</SecondaryButton>
           </form>
 
           {nutrition.entries.length > 0 && (
@@ -231,6 +235,7 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
       {editingMeals && (
         <QuickMealsSheet meals={nutrition.quickMeals} onChange={nutrition.saveQuickMeals} onClose={() => setEditingMeals(false)} />
       )}
+      {photoOpen && <MealPhotoSheet onAdd={add} onClose={() => setPhotoOpen(false)} />}
     </DetailLayout>
   )
 }

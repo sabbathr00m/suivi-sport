@@ -7,6 +7,7 @@ import { Skeleton } from '../../ui/Skeleton'
 import { TabHeader } from '../../ui/TabHeader'
 import type { ChatContext } from '../chat/types'
 import { NewMeasurementSheet } from '../measurements/NewMeasurementSheet'
+import { MealPhotoSheet } from '../nutrition/MealPhotoSheet'
 import { QuickMealsSheet } from '../nutrition/QuickMealsSheet'
 import { TodayView } from './TodayView'
 import { useTodayModel } from './useTodayModel'
@@ -31,7 +32,7 @@ type Props = {
 export function TodayPage({ date, nav, visible = true }: Props) {
   const { model, retry, addMeal, programDay, quickMeals, saveQuickMeals, saveMeasurement, retryPending } =
     useTodayModel(date)
-  const [sheet, setSheet] = useState<'mesure' | 'repas' | null>(null)
+  const [sheet, setSheet] = useState<'mesure' | 'repas' | 'photo' | null>(null)
   const day = parisDay(date)
   useRefreshOnReturn(visible, retry)
 
@@ -73,6 +74,7 @@ export function TodayPage({ date, nav, visible = true }: Props) {
           addMeal,
           openProtein: () => nav.openDetail('proteines'),
           openQuickMeals: () => setSheet('repas'),
+          openMealPhoto: () => setSheet('photo'),
           openDetail: nav.openDetail,
           openBilan: nav.openBilan,
           newMeasurement: () => setSheet('mesure'),
@@ -84,6 +86,7 @@ export function TodayPage({ date, nav, visible = true }: Props) {
       />
       {sheet === 'mesure' && <NewMeasurementSheet date={date} onSave={saveMeasurement} onClose={() => setSheet(null)} />}
       {sheet === 'repas' && <QuickMealsSheet meals={quickMeals} onChange={saveQuickMeals} onClose={() => setSheet(null)} />}
+      {sheet === 'photo' && <MealPhotoSheet onAdd={addMeal} onClose={() => setSheet(null)} />}
     </>
   )
 }

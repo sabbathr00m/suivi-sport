@@ -162,6 +162,7 @@ const actions = {
   addMeal: vi.fn(),
   openProtein: vi.fn(),
   openQuickMeals: vi.fn(),
+  openMealPhoto: vi.fn(),
   openDetail: vi.fn(),
   openBilan: vi.fn(),
   newMeasurement: vi.fn(),
@@ -230,6 +231,15 @@ test('un repas récurrent s’ajoute d’un geste', async () => {
   await user.click(screen.getByRole('button', { name: 'Autre repas' }))
   expect(actions.openProtein).toHaveBeenCalled()
   expect(screen.getByText('Encore 56 g pour la cible.', { exact: false })).toBeInTheDocument()
+})
+
+test('la carte Protéines ouvre la photo d’un repas', async () => {
+  const user = userEvent.setup()
+  render(<TodayView model={monday} actions={actions} />)
+
+  await user.click(screen.getByRole('button', { name: 'Photo d’un repas' }))
+
+  expect(actions.openMealPhoto).toHaveBeenCalled()
 })
 
 test('sans repas récurrent, la carte invite à en créer', async () => {
