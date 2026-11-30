@@ -347,3 +347,55 @@ test('le bilan est dit établi quand il existe déjà ou vient d être reçu', a
   const second = await ready()
   expect(second.result.current.established).toBe(true)
 })
+
+test('onglet caché : jamais d’analyse', async () => {
+  const { result } = renderHook(() => useWeeklyReview(date, false))
+
+  await waitFor(() => expect(result.current.loading).toBe(false))
+
+  expect(api.fetchReviewData).toHaveBeenCalled()
+  expect(api.requestReview).not.toHaveBeenCalled()
+  expect(result.current.generating).toBe(false)
+  expect(result.current.stats).toMatchObject({ from: '2026-12-14', to: '2026-12-20' })
+})
+
+test('l’analyse part quand l’onglet s’affiche', async () => {
+  const { result, rerender } = renderHook(({ enabled }) => useWeeklyReview(date, enabled), {
+    initialProps: { enabled: false },
+  })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(api.requestReview).not.toHaveBeenCalled()
+
+  rerender({ enabled: true })
+
+  await waitFor(() => expect(api.requestReview).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(result.current.proposals).toEqual([deload]))
+})
+
+test('la pesée de la semaine est la dernière de la période, jamais une moyenne', async () => {
+  api.fetchReviewData.mockResolvedValue({
+    data: {
+      ...stagnating,
+      weighIns: [
+        { day: '2026-12-07', value: 85 },
+        { day: '2026-12-14', value: 84.6 },
+        { day: '2026-12-18', value: 84.2 },
+      ],
+    },
+    names,
+  })
+
+  const { result } = await ready()
+
+  expect(result.current.weekWeighIn).toBe(84.2)
+  // Le résumé envoyé à l'analyse garde sa moyenne : rien ne change côté serveur.
+  expect(result.current.stats?.weight.averageKg).toBe(84.4)
+})
+
+test('sans pesée dans la période, pas de pesée de la semaine', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: { ...stagnating, weighIns: [{ day: '2026-12-07', value: 85 }] }, names })
+
+  const { result } = await ready()
+
+  expect(result.current.weekWeighIn).toBeNull()
+})

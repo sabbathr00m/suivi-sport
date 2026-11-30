@@ -148,7 +148,7 @@ test('un jour manqué hors des sept derniers jours est ignoré', () => {
   expect(kinds({ nutrition })).toEqual([])
 })
 
-// --- Assiduité : séances réalisées / prévues sur 14 jours glissants ---
+// --- Assiduité : séances réalisées / attendues sur les deux dernières semaines complètes ---
 
 // Programme commencé le 5 octobre : la montée en charge est finie depuis longtemps.
 const longAgo = done('2026-10-05')
@@ -172,8 +172,8 @@ test('pas d assiduité faible à six séances sur huit', () => {
 })
 
 test('la montée en charge du programme réduit les séances prévues', () => {
-  // Début le 30 novembre : semaine 2 = lundi + mercredi, semaine 3 = lundi, mercredi, jeudi.
-  // Prévues du 7 au 20 décembre : 2 + 3 = 5. Faites : 4, soit 80 %.
+  // Début le 30 novembre : objectif de 2 séances en semaine 2, de 3 en semaine 3.
+  // Attendues du 7 au 20 décembre : 2 + 3 = 5. Faites : 4, soit 80 %.
   const sessions = ['2026-11-30', '2026-12-07', '2026-12-09', '2026-12-14', '2026-12-16'].map(done)
 
   expect(kinds({ sessions })).toEqual([])
@@ -261,4 +261,37 @@ test('detectSignals ajoute les signaux santé de la période du bilan', () => {
     kind: 'low_steps',
     detail: { averagePerDay: 5000, daysMeasured: 5, target: 8000 },
   })
+})
+
+test('l assiduité porte sur les deux dernières semaines complètes, pas sur la semaine en cours', () => {
+  // Jeudi 24 décembre : les semaines du 7 et du 14 comptent (8 attendues, 5 faites) ; les trois
+  // séances de la semaine en cours n'y entrent pas.
+  const sessions = [
+    longAgo,
+    ...['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-14', '2026-12-16'].map(done),
+    ...['2026-12-21', '2026-12-22', '2026-12-23'].map(done),
+  ]
+
+  expect(detectSignals(input({ today: '2026-12-24', sessions }))).toEqual([
+    { kind: 'low_adherence', detail: { done: 5, planned: 8, rate: 0.625, windowDays: 14 } },
+  ])
+})
+
+test('des séances faites n importe quel jour comptent pour l assiduité', () => {
+  // Quatre séances par semaine, du mercredi au samedi : aucune n'est un « jour prévu » d'avant.
+  const sessions = [
+    longAgo,
+    ...['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19'].map(done),
+  ]
+
+  expect(kinds({ sessions })).toEqual([])
+})
+
+test('les protéines du bilan portent sur la dernière semaine complète, pas la semaine en cours', () => {
+  // Jeudi 24 décembre : la semaine du 14 au 20 est à la cible ; les trois jours ratés de la semaine
+  // en cours sont pour le bilan suivant.
+  const lastWeek = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+  const nutrition = [...lastWeek.map((day) => eaten(day, 125)), ...['2026-12-21', '2026-12-22', '2026-12-23'].map((day) => eaten(day, 90))]
+
+  expect(kinds({ today: '2026-12-24', nutrition })).toEqual([])
 })

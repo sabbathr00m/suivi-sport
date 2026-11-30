@@ -1,10 +1,12 @@
 import { healthSignals, type HealthInput } from './health.js'
 import type { LoadHistoryEntry } from './progression.js'
-import { addDays, daysBetween, isoWeekday } from './week.js'
+import { lastCompleteWeek, mondayOf, programStart, weekTarget } from './schedule.js'
+import { addDays, daysBetween } from './week.js'
 import { trendPoints, WEIGH_IN_TOLERANCE_DAYS, weightTrend, type DayPoint } from './weight.js'
 
 // Spec §9 : le calcul est déterministe, l'IA ne fait qu'interpréter ce qui sort d'ici.
-// Toutes les fenêtres se terminent la veille de `today` : la journée en cours n'est pas finie.
+// Les fenêtres du bilan suivent sa semaine : la dernière semaine complète, du lundi au dimanche
+// (décision de Brayan du 30/11). La stagnation et le plateau lisent les séances et pesées passées.
 
 /** Stagnation : même charge sur 3 séances consécutives, sans les valider. */
 export const STAGNATION_SESSIONS = 3
@@ -15,19 +17,9 @@ export const STAGNATION_MAX_AGE_DAYS = 14
 export const PROTEIN_WINDOW_DAYS = 7
 export const PROTEIN_MISSED_DAYS = 3
 
-/** Assiduité : séances réalisées / prévues sur 14 jours glissants ; faible sous 75 %. */
+/** Assiduité : séances réalisées / attendues sur les deux dernières semaines complètes ; faible sous 75 %. */
 export const ADHERENCE_WINDOW_DAYS = 14
 export const ADHERENCE_MIN_RATE = 0.75
-
-/**
- * Montée en charge du programme (docs/programme-muscu-4j.md), comptée en semaines depuis
- * la première séance : semaines 1–2 lundi et mercredi, 3–4 lundi, mercredi et jeudi,
- * puis tous les jours du programme.
- */
-export const RAMP_UP: readonly { throughWeek: number; weekdays: readonly number[] }[] = [
-  { throughWeek: 2, weekdays: [1, 3] },
-  { throughWeek: 4, weekdays: [1, 3, 4] },
-]
 
 /** Tendance pondérale sur 3 semaines : avec une pesée par semaine, 4 pesées. */
 export const PLATEAU_WEEKS = 3
@@ -117,7 +109,8 @@ export function detectSignals(input: SignalInput): Signal[] {
     ...proteinDeficit(input),
     ...lowAdherence(input),
     ...weightPlateau(input),
-    ...(input.health ? healthSignals(input.health, addDays(input.today, -7), addDays(input.today, -1)) : []),
+    // Les signaux santé portent sur la semaine du bilan, comme ses chiffres.
+    ...(input.health ? healthSignals(input.health, lastCompleteWeek(input.today).from, lastCompleteWeek(input.today).to) : []),
   ]
 }
 
@@ -155,10 +148,11 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
 }
 
 function proteinDeficit({ today, nutrition, proteinTargetG }: SignalInput): Signal[] {
-  const from = addDays(today, -PROTEIN_WINDOW_DAYS)
+  // La semaine du bilan.
+  const { from, to } = lastCompleteWeek(today)
   // Un jour sans aucune saisie (un écart déclaré seul, par exemple) n'est pas une donnée.
   const logged = nutrition.filter(
-    (record) => record.day >= from && record.day < today && (record.proteinG > 0 || record.targetMet),
+    (record) => record.day >= from && record.day <= to && (record.proteinG > 0 || record.targetMet),
   )
   const missed = logged.filter((record) => !record.targetMet)
   if (missed.length < PROTEIN_MISSED_DAYS) return []
@@ -178,40 +172,6 @@ function proteinDeficit({ today, nutrition, proteinTargetG }: SignalInput): Sign
   ]
 }
 
-/** Jours prévus la semaine n° `week` du programme, montée en charge comprise. */
-function plannedWeekdays(week: number, programWeekdays: number[]): number[] {
-  const step = RAMP_UP.find((candidate) => week <= candidate.throughWeek)
-  return step ? programWeekdays.filter((day) => step.weekdays.includes(day)) : programWeekdays
-}
-
-/** Première séance de programme (faite ou déclarée manquée), ou `null` avant de commencer. */
-function programStart(sessions: SessionRecord[]): string | null {
-  const days = sessions.filter((session) => session.programDayId !== null).map((session) => session.day)
-  return days.length > 0 ? days.sort()[0] : null
-}
-
-/**
- * Séances prévues du `from` au `to` inclus : jours du programme, montée en charge comptée
- * depuis la semaine de la première séance. Rien n'est prévu avant cette première séance.
- */
-export function plannedDays(
-  sessions: SessionRecord[],
-  programWeekdays: number[],
-  from: string,
-  to: string,
-): number {
-  const start = programStart(sessions)
-  if (start === null) return 0
-
-  const firstMonday = addDays(start, 1 - isoWeekday(start))
-  let planned = 0
-  for (let day = from > start ? from : start; day <= to; day = addDays(day, 1)) {
-    const week = Math.floor(daysBetween(firstMonday, day) / 7) + 1
-    if (plannedWeekdays(week, programWeekdays).includes(isoWeekday(day))) planned++
-  }
-  return planned
-}
-
 /** Jours avec une séance de programme faite, même en partie, du `from` au `to` inclus. */
 export function doneDays(sessions: SessionRecord[], from: string, to: string): number {
   return new Set(
@@ -227,18 +187,24 @@ export function doneDays(sessions: SessionRecord[], from: string, to: string): n
   ).size
 }
 
+/**
+ * Assiduité sur les deux dernières semaines complètes (lundi–dimanche) : les séances se font
+ * n'importe quel jour, seul leur nombre compte face aux objectifs des deux semaines.
+ */
 function lowAdherence({ today, sessions, programWeekdays }: SignalInput): Signal[] {
   const start = programStart(sessions)
-  const windowStart = addDays(today, -ADHERENCE_WINDOW_DAYS)
-  // Moins de 14 jours de programme : la mesure sur 14 jours n'a pas encore de sens.
+  const thisMonday = mondayOf(today)
+  const windowStart = addDays(thisMonday, -ADHERENCE_WINDOW_DAYS)
+  const windowEnd = addDays(thisMonday, -1)
+  // Moins de deux semaines complètes de programme : la mesure n'a pas encore de sens.
   if (start === null || start > windowStart) return []
 
-  const yesterday = addDays(today, -1)
-  const planned = plannedDays(sessions, programWeekdays, windowStart, yesterday)
+  const count = programWeekdays.length
+  const planned = weekTarget(start, count, windowStart, today) + weekTarget(start, count, addDays(windowStart, 7), today)
   if (planned === 0) return []
 
-  const done = doneDays(sessions, windowStart, yesterday)
-  // Une séance déplacée d'un jour reste une séance faite : on plafonne à 100 %.
+  const done = doneDays(sessions, windowStart, windowEnd)
+  // Des séances en plus une semaine ne rattrapent rien au-delà : on plafonne à 100 %.
   const rate = Math.min(1, done / planned)
   if (rate >= ADHERENCE_MIN_RATE) return []
 

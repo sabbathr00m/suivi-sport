@@ -1,0 +1,336 @@
+/*
+ * Graphiques (conception, §7.4) : marques fines, grilles de 1 px pleines et discrètes,
+ * texte en encre (jamais dans la couleur de la catégorie), chiffres à chasse fixe.
+ */
+
+[data-tone='seance'] {
+  --ton: var(--categorie-seance);
+  --ton-voile: var(--voile-seance);
+}
+[data-tone='corps'] {
+  --ton: var(--categorie-corps);
+  --ton-voile: var(--voile-corps);
+}
+[data-tone='proteines'] {
+  --ton: var(--categorie-proteines);
+  --ton-voile: var(--voile-proteines);
+}
+[data-tone='sommeil'] {
+  --ton: var(--categorie-sommeil);
+  --ton-voile: var(--voile-sommeil);
+}
+[data-tone='activite'] {
+  --ton: var(--categorie-activite);
+  --ton-voile: var(--voile-activite);
+}
+[data-tone='coeur'] {
+  --ton: var(--categorie-coeur);
+  --ton-voile: var(--voile-coeur);
+}
+
+/* — Cadre commun — */
+
+.chart {
+  position: relative;
+}
+
+.chart__lecture {
+  min-height: 1.35em;
+  margin: 0 0 4px;
+  font-size: var(--t-secondaire);
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-principal);
+  text-align: right;
+}
+
+.chart__cadre {
+  position: relative;
+}
+
+.chart__trace {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart__grille {
+  stroke: var(--ligne-grille);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  shape-rendering: crispEdges;
+}
+
+.chart__axe {
+  fill: var(--texte-secondaire);
+  font-size: var(--t-axe);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-legende);
+  color: var(--texte-secondaire);
+}
+
+.chart__legende li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart__legende svg {
+  flex: none;
+}
+
+/* Pastille d'une légende de colonnes : pleine, ou en retrait comme les colonnes atténuées. */
+.legende-colonne {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--ton);
+}
+
+.legende-colonne--retrait {
+  opacity: 0.4;
+}
+
+/* — Colonnes — */
+
+.chart__colonne {
+  fill: var(--ton);
+  transition: opacity 0.15s ease;
+}
+
+.chart__colonne--retrait {
+  opacity: 0.4;
+}
+
+.chart__reference {
+  stroke: var(--texte-secondaire);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__reference--forte {
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+/* Une zone de toucher par colonne, sur toute la hauteur du tracé. */
+.chart__touches {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart__touches li {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.chart__touches button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chart__touches button:focus-visible {
+  outline: 2px solid var(--action-teinte);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+/* — Courbes — */
+
+.chart__trace--courbe {
+  /* Glisser à l'horizontale lit la courbe ; à la verticale, la page défile. */
+  touch-action: pan-y;
+}
+
+.chart__courbe {
+  fill: none;
+  stroke: var(--ton);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__point {
+  fill: var(--ton);
+  stroke: var(--fond-carte);
+  stroke-width: 2;
+}
+
+.chart__point--isole {
+  stroke: none;
+}
+
+.chart__habitude {
+  stroke: var(--texte-secondaire);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__repere {
+  stroke: var(--ligne-contour);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__etiquette {
+  fill: var(--texte-principal);
+  font-size: var(--t-legende);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* — Anneau — */
+
+.ring {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+}
+
+.ring__piste {
+  fill: none;
+  stroke: var(--ton-voile);
+}
+
+.ring__arc {
+  fill: none;
+  stroke: var(--ton);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+.ring__plancher {
+  fill: var(--texte-principal);
+  stroke: var(--fond-carte);
+  stroke-width: 2;
+}
+
+.ring__centre {
+  position: relative;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* — Barre segmentée — */
+
+.segments__trace {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.segments__duree {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Blanc ou presque-noir, choisi d'après la clarté du bloc. */
+.segments__duree[data-ink='clair'] {
+  fill: #ffffff;
+}
+
+.segments__duree[data-ink='sombre'] {
+  fill: #1c1c1e;
+}
+
+.segments__legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-legende);
+  color: var(--texte-secondaire);
+}
+
+.segments__legende li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.segments__pastille {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* — Mini-graphiques des tuiles — */
+
+.mini {
+  display: block;
+  width: 64px;
+  height: 28px;
+  overflow: visible;
+}
+
+/* Grand format (tuiles de Parcourir, maquette 8:187) : colonnes à gauche, courbe sur toute la largeur. */
+.mini--large {
+  width: 120px;
+  height: 32px;
+}
+
+.mini--courbe.mini--large {
+  width: 100%;
+  height: auto;
+}
+
+.mini rect {
+  fill: var(--ton);
+}
+
+.mini rect[data-muted='true'] {
+  opacity: 0.4;
+}
+
+.mini--courbe path {
+  fill: none;
+  stroke: var(--ton);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mini--courbe circle {
+  fill: var(--ton);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart__colonne,
+  .ring__arc {
+    transition: none;
+  }
+}

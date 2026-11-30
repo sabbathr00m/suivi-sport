@@ -1,0 +1,553 @@
+/* Composants de la refonte, d'après les maquettes Figma (conception, §7.3). */
+
+.icone {
+  display: block;
+  flex: none;
+}
+
+/* ---------- Écrans ---------- */
+.ecran {
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+}
+
+.ecran__contenu {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 4px max(var(--marge-page), env(safe-area-inset-right)) 0 max(var(--marge-page), env(safe-area-inset-left));
+}
+
+.titre-phrase {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.titre-phrase h1 {
+  font-size: var(--t-titre-phrase);
+  line-height: 1.17;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.titre-phrase p {
+  font-size: var(--t-corps);
+  color: var(--texte-secondaire);
+}
+
+.grand-titre {
+  font-size: var(--t-grand-titre);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.titre-section {
+  font-size: var(--t-section);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.texte-secondaire {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+/* ---------- Cartes ---------- */
+.carte {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border-radius: var(--rayon-carte);
+  background: var(--fond-carte);
+}
+
+.carte__entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.carte__titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.carte__titre h2 {
+  font-size: var(--t-carte);
+  font-weight: 600;
+}
+
+.carte__detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  cursor: pointer;
+}
+
+.carte__phrase {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+/* ---------- Badges d'icône ---------- */
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.badge--seance { background: var(--voile-seance); color: var(--categorie-seance); }
+.badge--corps { background: var(--voile-corps); color: var(--categorie-corps); }
+.badge--proteines { background: var(--voile-proteines); color: var(--categorie-proteines); }
+.badge--sommeil { background: var(--voile-sommeil); color: var(--categorie-sommeil); }
+.badge--activite { background: var(--voile-activite); color: var(--categorie-activite); }
+.badge--coeur { background: var(--voile-coeur); color: var(--categorie-coeur); }
+.badge--teinte { background: var(--voile-teinte); color: var(--action-teinte); }
+
+/* ---------- Boutons ---------- */
+.btn-principal,
+.btn-secondaire {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  font-size: var(--t-corps);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-principal {
+  min-height: 54px;
+  background: var(--action-encre);
+  color: var(--action-sur-encre);
+}
+
+.btn-secondaire {
+  min-height: 48px;
+  background: var(--fond-carte-2);
+  color: var(--texte-principal);
+}
+
+.btn-lien {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--action-teinte);
+  font-size: var(--t-corps);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:is(.btn-principal, .btn-secondaire, .btn-lien, .pastille, .carte__detail, .retour, .segmente__option, .bouton-rond):active {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+:is(.btn-principal, .btn-secondaire, .btn-lien):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bouton-rond {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fond-carte);
+  color: var(--action-teinte);
+  cursor: pointer;
+}
+
+/* ---------- Pastilles ---------- */
+.pastilles {
+  display: flex;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--marge-page));
+  padding: 0 var(--marge-page);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pastilles::-webkit-scrollbar {
+  display: none;
+}
+
+.pastille {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 14px 8px 10px;
+  border: 0;
+  border-radius: var(--rayon-pastille);
+  background: var(--fond-carte);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pastille__textes {
+  display: flex;
+  flex-direction: column;
+}
+
+.pastille__libelle {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+.pastille__valeur {
+  color: var(--texte-principal);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pastille--seance .pastille__icone { color: var(--categorie-seance); }
+.pastille--corps .pastille__icone { color: var(--categorie-corps); }
+.pastille--proteines .pastille__icone { color: var(--categorie-proteines); }
+.pastille--sommeil .pastille__icone { color: var(--categorie-sommeil); }
+.pastille--activite .pastille__icone { color: var(--categorie-activite); }
+.pastille--coeur .pastille__icone { color: var(--categorie-coeur); }
+.pastille--teinte .pastille__icone { color: var(--action-teinte); }
+.pastille--bon .pastille__icone { color: var(--etat-bon); }
+.pastille--attention .pastille__icone { color: var(--etat-attention); }
+
+/* ---------- Contrôle segmenté ---------- */
+.segmente {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--fond-carte-2);
+}
+
+.segmente__option {
+  position: relative;
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--texte-principal);
+  font-size: var(--t-secondaire);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Dessinée sur 36 px, l'option se touche sur 44 (conception, §7.3 et §10). */
+.segmente__option::before {
+  position: absolute;
+  inset: -4px 0;
+  content: '';
+}
+
+.segmente__option[aria-checked='true'] {
+  background: var(--fond-carte);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+
+/* ---------- Tuiles ---------- */
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tuile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px 14px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+}
+
+.tuile__entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tuile__libelle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  font-weight: 500;
+}
+
+.tuile--seance .tuile__icone { color: var(--categorie-seance); }
+.tuile--corps .tuile__icone { color: var(--categorie-corps); }
+.tuile--proteines .tuile__icone { color: var(--categorie-proteines); }
+.tuile--sommeil .tuile__icone { color: var(--categorie-sommeil); }
+.tuile--activite .tuile__icone { color: var(--categorie-activite); }
+.tuile--coeur .tuile__icone { color: var(--categorie-coeur); }
+
+.tuile__alerte {
+  display: inline-flex;
+  color: var(--etat-attention);
+}
+
+.tuile__valeur {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 1.412rem;
+}
+
+.tuile__unite {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.tuile__sous {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+/* ---------- Squelettes ---------- */
+.squelette {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.squelette__ligne {
+  height: 18px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, var(--fond-carte-2) 0%, var(--fond-carte) 50%, var(--fond-carte-2) 100%);
+  background-size: 200% 100%;
+  animation: squelette 1.4s ease-in-out infinite;
+}
+
+.squelette__ligne:first-child {
+  width: 70%;
+  height: 34px;
+}
+
+@keyframes squelette {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+/* ---------- Retour ---------- */
+.retour {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--action-teinte);
+  font-size: var(--t-corps);
+  cursor: pointer;
+}
+
+/* ---------- Feuilles ---------- */
+.feuille {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(0 0 0 / 35%);
+}
+
+.feuille__panneau {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top));
+  margin: 0 auto;
+  padding: 6px 16px calc(16px + env(safe-area-inset-bottom) + var(--clavier, 0px));
+  overflow-y: auto;
+  border-radius: 26px 26px 0 0;
+  background: var(--fond-page);
+  outline: none;
+}
+
+.feuille__poignee {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 2px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.feuille__poignee span {
+  width: 38px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ligne-contour);
+}
+
+.feuille__entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.feuille__entete h2 {
+  font-size: var(--t-carte);
+  font-weight: 600;
+}
+
+.feuille__fermer {
+  color: var(--texte-secondaire);
+}
+
+.feuille__contenu {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feuille__pied {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--fond-page);
+}
+
+/* ---------- Coquille, en-têtes et barre d'onglets ---------- */
+.ecran[hidden] {
+  display: none;
+}
+
+.entete-onglet {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.entete-onglet__textes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.entete-onglet__date {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.entete-onglet__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.barre-onglets {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 34px;
+  background: var(--fond-verre);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%), inset 0 0 0 1px rgb(255 255 255 / 35%);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .barre-onglets {
+    box-shadow: 0 8px 24px rgb(0 0 0 / 40%), inset 0 0 0 1px rgb(255 255 255 / 12%);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .barre-onglets {
+    background: var(--fond-carte);
+  }
+}
+
+.barre-onglets__onglet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 92px;
+  min-height: 52px;
+  border: 0;
+  border-radius: 26px;
+  background: none;
+  color: var(--texte-principal);
+  font-size: max(11px, 0.647rem);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.barre-onglets__onglet[aria-current='page'] {
+  background: var(--voile-teinte);
+  color: var(--action-teinte);
+}
+
+/* ---------- Confirmation dans la page ---------- */
+.confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+}
+
+.confirmation p {
+  font-weight: 600;
+}
+
+.confirmation__actions {
+  display: flex;
+  gap: 8px;
+}

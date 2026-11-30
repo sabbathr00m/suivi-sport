@@ -1,14 +1,18 @@
 import { expect, test } from 'vitest'
 import type { HealthInput } from '../../src/lib/domain/health'
-import { hasData, reviewPeriod, weekStats, type ReviewData } from '../../src/lib/domain/weeklyReview'
+import { hasData, reviewPeriod, waistChange, weekStats, type ReviewData } from '../../src/lib/domain/weeklyReview'
 
-test('le bilan porte sur les sept jours complets qui précèdent', () => {
-  // Mercredi 23 décembre 2026.
+test('le bilan porte sur la dernière semaine complète, du lundi au dimanche', () => {
+  // Mercredi 23 décembre 2026 : la semaine du 14 au 20, quel que soit le jour d'ouverture.
   expect(reviewPeriod('2026-12-23')).toEqual({
-    from: '2026-12-16',
-    to: '2026-12-22',
+    from: '2026-12-14',
+    to: '2026-12-20',
     weekOf: '2026-12-21',
   })
+  // Un lundi, rien ne change.
+  expect(reviewPeriod('2026-12-21')).toEqual({ from: '2026-12-14', to: '2026-12-20', weekOf: '2026-12-21' })
+  // Un dimanche, la semaine qui finit ce jour-là n'est pas encore complète.
+  expect(reviewPeriod('2026-12-27')).toEqual({ from: '2026-12-14', to: '2026-12-20', weekOf: '2026-12-21' })
 })
 
 test('un bilan par semaine : la clé est le lundi de la semaine en cours', () => {
@@ -65,7 +69,7 @@ test('les chiffres de la semaine : séances, protéines, poids moyen et tour de 
   expect(weekStats(data())).toEqual({
     from: '2026-12-14',
     to: '2026-12-20',
-    // Lundi à jeudi prévus ; mercredi déclaré manqué.
+    // Objectif de la semaine : 4 séances ; mercredi déclaré manqué.
     sessions: { done: 3, planned: 4 },
     // L'écart du jeudi, sans rien de saisi, ne compte ni comme atteint ni comme saisi.
     protein: { daysMet: 4, daysLogged: 5, targetG: 120 },
@@ -88,6 +92,20 @@ test('sans mesure quatre semaines plus tôt, l évolution du tour de taille est 
   const stats = weekStats(data({ waists: [{ day: '2026-12-20', value: 95 }] }))
 
   expect(stats.waist).toEqual({ lastCm: 95, deltaCm4Weeks: null })
+})
+
+test('tour de taille : écart sur 4 semaines à 3 jours près', () => {
+  const waists = [
+    { day: '2026-10-27', value: 93.5 },
+    { day: '2026-11-23', value: 92 },
+  ]
+  expect(waistChange(waists, '2026-11-29')).toEqual({ lastCm: 92, deltaCm4Weeks: -1.5 })
+  // Une mesure postérieure au jour de référence est ignorée.
+  expect(waistChange([...waists, { day: '2026-11-30', value: 91 }], '2026-11-29')).toEqual({
+    lastCm: 92,
+    deltaCm4Weeks: -1.5,
+  })
+  expect(waistChange([], '2026-11-29')).toEqual({ lastCm: null, deltaCm4Weeks: null })
 })
 
 test('avant la première séance, aucune séance n est encore prévue', () => {
@@ -124,4 +142,27 @@ test('hasData : des mesures de la montre seules suffisent', () => {
 test('hasData : une semaine vide n en a pas', () => {
   expect(hasData(weekStats(empty()))).toBe(false)
   expect(hasData(weekStats(data()))).toBe(true)
+})
+
+test('la semaine de la première séance attend 2 séances, même commencée un mercredi', () => {
+  const sessions = [day('2026-12-16'), day('2026-12-18')]
+  expect(weekStats(data({ sessions })).sessions).toEqual({ done: 2, planned: 2 })
+})
+
+test('un bilan ouvert en milieu de semaine compte la dernière semaine complète, pas la semaine en cours', () => {
+  // Mercredi 23 décembre, programme commencé le 5 octobre : la semaine du 14 au 20 compte trois séances
+  // sur quatre ; celles du 21 et du 22 sont pour le bilan suivant.
+  const sessions = [day('2026-10-05'), day('2026-12-14'), day('2026-12-16'), day('2026-12-19'), day('2026-12-21'), day('2026-12-22')]
+  const stats = weekStats(data({ today: '2026-12-23', sessions }))
+  expect(stats).toMatchObject({ from: '2026-12-14', to: '2026-12-20' })
+  expect(stats.sessions).toEqual({ done: 3, planned: 4 })
+})
+
+test('la première semaine : rien avant la première séance, puis l objectif de la semaine 1', () => {
+  // Séances le lundi 30 novembre et le mercredi 2 décembre.
+  const sessions = [day('2026-11-30'), day('2026-12-02')]
+  // Jeudi 3 décembre : la dernière semaine complète précède la première séance.
+  expect(weekStats(data({ today: '2026-12-03', sessions })).sessions).toEqual({ done: 0, planned: 0 })
+  // Lundi 7 décembre : la semaine du 30 novembre, deux séances sur deux.
+  expect(weekStats(data({ today: '2026-12-07', sessions })).sessions).toEqual({ done: 2, planned: 2 })
 })

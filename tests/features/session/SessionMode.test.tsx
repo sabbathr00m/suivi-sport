@@ -1,0 +1,464 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { ProgramDay, ProgramExercise, SessionLog, SessionSet } from '../../../src/features/session/types'
+
+const hook = vi.hoisted(() => ({ value: null as unknown as SessionLog, spy: vi.fn() }))
+
+vi.mock('../../../src/features/session/useSessionLog', () => ({
+  useSessionLog: (date: Date) => {
+    hook.spy(date)
+    return hook.value
+  },
+}))
+
+import { SessionMode } from '../../../src/features/session/SessionMode'
+
+const exercise = (overrides: Partial<ProgramExercise>): ProgramExercise => ({
+  exerciseId: 'ex',
+  name: 'Exercice',
+  position: 1,
+  targetSets: 4,
+  targetReps: 10,
+  unit: 'reps',
+  tracksLoad: true,
+  equipment: 'Machine',
+  note: null,
+  lastLoad: null,
+  suggestedLoad: null,
+  ...overrides,
+})
+
+const monday: ProgramDay = {
+  id: 'd1',
+  name: 'Bas du corps A',
+  weekday: 1,
+  exercises: [
+    exercise({ exerciseId: 'presse', name: 'Presse à cuisses', lastLoad: 40 }),
+    exercise({ exerciseId: 'curl', name: 'Leg curl allongé', position: 2, targetSets: 3, targetReps: 12 }),
+    exercise({
+      exerciseId: 'planche',
+      name: 'Gainage planche',
+      position: 3,
+      targetSets: 3,
+      targetReps: 40,
+      unit: 'seconds',
+      tracksLoad: false,
+    }),
+  ],
+}
+
+// Lundi 16 novembre 2026, 19 h à Paris ; le mardi, juste après minuit.
+const mondayDate = new Date('2026-11-16T18:00:00Z')
+const tuesdayDate = new Date('2026-11-16T23:05:00Z')
+const logSet = vi.fn()
+const reload = vi.fn()
+const retryFailed = vi.fn()
+const updateSet = vi.fn()
+const deleteLastSet = vi.fn()
+const endSession = vi.fn()
+const onBack = vi.fn()
+const onOpenAssistant = vi.fn()
+
+function setHook(overrides: Partial<SessionLog>) {
+  hook.value = {
+    loading: false,
+    error: false,
+    reload,
+    day: monday,
+    sets: [],
+    logSet,
+    retryFailed,
+    updateSet,
+    deleteLastSet,
+    deleteError: null,
+    ended: false,
+    endSession,
+    lastSetAt: null,
+    queuedElsewhere: 0,
+    earlierSent: 0,
+    ...overrides,
+  }
+}
+
+let nextKey = 0
+const sets = (exerciseId: string, count: number, sync: SessionSet['sync'] = 'synced'): SessionSet[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `k${++nextKey}`,
+    exerciseId,
+    setNumber: index + 1,
+    loadKg: 40,
+    reps: 10,
+    sync,
+  }))
+
+const show = (date = mondayDate) =>
+  render(<SessionMode date={date} onBack={onBack} onOpenAssistant={onOpenAssistant} />)
+
+beforeEach(() => {
+  ;[logSet, reload, retryFailed, updateSet, deleteLastSet, endSession, onBack, onOpenAssistant, hook.spy].forEach((fn) =>
+    fn.mockReset(),
+  )
+  logSet.mockResolvedValue(undefined)
+  updateSet.mockResolvedValue(undefined)
+  deleteLastSet.mockResolvedValue(undefined)
+  setHook({})
+})
+
+test('affiche l’exercice en cours et sa cible', () => {
+  show()
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Bas du corps A' })).toBeInTheDocument()
+  expect(screen.getByText('Exercice 1 sur 3')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Presse à cuisses' })).toBeInTheDocument()
+  expect(screen.getByText('4 séries de 10 répétitions')).toBeInTheDocument()
+})
+
+test('rappelle la dernière charge, ou la première fois', async () => {
+  const user = userEvent.setup()
+  show()
+
+  expect(screen.getByText(/Dernière fois : 40 kg/)).toBeInTheDocument()
+  await user.click(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name: /Leg curl allongé/ }))
+  expect(screen.getByText(/Première fois/)).toBeInTheDocument()
+})
+
+test('préremplit la charge proposée', () => {
+  setHook({
+    day: { ...monday, exercises: [exercise({ exerciseId: 'presse', name: 'Presse à cuisses', lastLoad: 40, suggestedLoad: 42.5 })] },
+  })
+
+  show()
+
+  expect(screen.getByRole('button', { name: 'Charge : 42,5 kg' })).toBeInTheDocument()
+})
+
+test('valider envoie la série affichée', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledWith({ exerciseId: 'presse', loadKg: 40, reps: 10 })
+})
+
+test('+ et − par pas de 2,5 kg et d’une répétition', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Augmenter la charge' }))
+  await user.click(screen.getByRole('button', { name: 'Diminuer les répétitions' }))
+  expect(screen.getByText('par pas de 2,5 kg')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledWith({ exerciseId: 'presse', loadKg: 42.5, reps: 9 })
+})
+
+test('les réglages restent d’une série à l’autre', async () => {
+  const user = userEvent.setup()
+  const view = show()
+  await user.click(screen.getByRole('button', { name: 'Augmenter la charge' }))
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  setHook({ sets: sets('presse', 1) })
+  view.rerender(<SessionMode date={mondayDate} onBack={onBack} onOpenAssistant={onOpenAssistant} />)
+
+  expect(screen.getByRole('button', { name: 'Charge : 42,5 kg' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Valider la série 2' })).toBeInTheDocument()
+})
+
+test('exercice en secondes par pas de 5 s, sans charge', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: [...sets('presse', 4), ...sets('curl', 3)] })
+  show()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Gainage planche' })).toBeInTheDocument()
+  expect(screen.getByText('3 séries de 40 s')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Charge/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Augmenter la durée' }))
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledWith({ exerciseId: 'planche', loadKg: null, reps: 45 })
+})
+
+test.each(['0', '-5', ''])('une charge nulle ou négative (%s) saisie au clavier est refusée', async (load) => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Charge : 40 kg' }))
+  const field = screen.getByRole('textbox', { name: 'la charge' })
+  await user.clear(field)
+  if (load) await user.type(field, load)
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(screen.getByRole('alert')).toHaveTextContent('La charge doit être supérieure à 0 kg.')
+  expect(logSet).not.toHaveBeenCalled()
+})
+
+test('zéro répétition est refusée', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Répétitions : 10 rép.' }))
+  const field = screen.getByRole('textbox', { name: 'les répétitions' })
+  await user.clear(field)
+  await user.type(field, '0')
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Le nombre de répétitions doit être un entier supérieur à 0.')
+  expect(logSet).not.toHaveBeenCalled()
+})
+
+test('saisie au clavier avec une virgule décimale', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Charge : 40 kg' }))
+  const field = screen.getByRole('textbox', { name: 'la charge' })
+  await user.clear(field)
+  await user.type(field, '42,5{Enter}')
+  expect(screen.getByRole('button', { name: 'Charge : 42,5 kg' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledWith({ exerciseId: 'presse', loadKg: 42.5, reps: 10 })
+})
+
+test('les séries faites se lisent dans les pastilles', () => {
+  setHook({ sets: sets('presse', 2) })
+  show()
+
+  expect(screen.getByRole('button', { name: 'Série 1, faite' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Série 2, faite' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Série 3, en cours')).toBeInTheDocument()
+  expect(screen.getByLabelText('Série 4, à venir')).toBeInTheDocument()
+  expect(screen.getByText('Série 3 sur 4')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Valider la série 3' })).toBeInTheDocument()
+})
+
+test('après la dernière série prévue, l’exercice suivant devient l’exercice en cours', () => {
+  setHook({ sets: sets('presse', 4) })
+  show()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Leg curl allongé' })).toBeInTheDocument()
+  expect(screen.getByText('Exercice 2 sur 3')).toBeInTheDocument()
+  // L'exercice terminé reste dans la liste, replié, avec son résumé.
+  expect(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name: /Presse à cuisses, fait/ })).toBeInTheDocument()
+})
+
+test('toucher un exercice de la liste en fait l’exercice en cours', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name: /Gainage planche/ }))
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Gainage planche' })).toBeInTheDocument()
+  expect(screen.getByText('Exercice 3 sur 3')).toBeInTheDocument()
+})
+
+test('revenir sur un exercice terminé permet une série en plus', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 4) })
+  show()
+
+  await user.click(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name: /Presse à cuisses/ }))
+
+  expect(screen.getByRole('button', { name: 'Valider la série 5' })).toBeInTheDocument()
+})
+
+test('une série non synchronisée se signale et se renvoie', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 1, 'failed') })
+  show()
+
+  expect(screen.getByRole('button', { name: 'Série 1, non synchronisée' })).toBeInTheDocument()
+  expect(screen.getByText('1 série en attente')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Renvoyer' }))
+
+  expect(retryFailed).toHaveBeenCalled()
+})
+
+test('l’assistant s’ouvre sur l’exercice en cours', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Assistant' }))
+
+  expect(onOpenAssistant).toHaveBeenCalledWith({
+    kind: 'session',
+    day: '2026-11-16',
+    programDayId: 'd1',
+    sessionName: 'Bas du corps A',
+    exerciseId: 'presse',
+  })
+})
+
+test('haltères : la charge est celle d’un haltère', () => {
+  setHook({
+    day: {
+      ...monday,
+      exercises: [
+        exercise({ exerciseId: 'fentes', name: 'Fentes marchées haltères', lastLoad: 12, equipment: 'Haltères', note: 'Par jambe' }),
+      ],
+    },
+  })
+
+  show()
+
+  expect(screen.getByRole('button', { name: 'Charge : 12 kg par haltère' })).toBeInTheDocument()
+  expect(screen.getByText(/Dernière fois : 12 kg par haltère/)).toBeInTheDocument()
+  expect(screen.getByText('4 séries de 10 répétitions par jambe')).toBeInTheDocument()
+})
+
+test('séance complète : carte Séance terminée', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: [...sets('presse', 4), ...sets('curl', 3), ...sets('planche', 3)] })
+  show()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Séance terminée' })).toBeInTheDocument()
+  expect(screen.getByText('10 séries enregistrées')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Valider la série/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Revenir à Aujourd’hui' }))
+
+  expect(onBack).toHaveBeenCalled()
+})
+
+test('chargement en échec : message et Réessayer', async () => {
+  const user = userEvent.setup()
+  setHook({ day: null, error: true })
+  show()
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Chargement impossible')
+  expect(screen.queryByText(/Pas de séance au programme/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
+test('jour sans séance au programme : message et retour', async () => {
+  const user = userEvent.setup()
+  setHook({ day: null })
+  show(new Date('2026-11-20T18:00:00Z'))
+
+  expect(screen.getByText('Pas de séance au programme aujourd’hui.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Valider la série/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
+
+  expect(onBack).toHaveBeenCalled()
+})
+
+test('le retour ramène à Aujourd’hui, la séance continue', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
+
+  expect(onBack).toHaveBeenCalled()
+})
+
+test('au premier chargement, la forme du contenu', () => {
+  setHook({ loading: true, day: null })
+  show()
+
+  expect(screen.getByRole('status')).toHaveTextContent('Chargement de la séance…')
+})
+
+// — Corriger, annuler, terminer (tâche 14) —
+
+test('la série validée s’annonce, et Annuler la supprime', async () => {
+  const user = userEvent.setup()
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(screen.getByRole('status')).toHaveTextContent('Série 1 enregistrée · 40 kg × 10')
+  await user.click(screen.getByRole('button', { name: 'Annuler' }))
+  expect(deleteLastSet).toHaveBeenCalledWith('presse')
+  expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+})
+
+test('toucher une série faite ouvre sa correction', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 2) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Série 1, faite' }))
+  const sheet = screen.getByRole('dialog', { name: 'Série 1' })
+  // Une série du milieu ne se supprime pas : son numéro serait réutilisé.
+  expect(within(sheet).queryByRole('button', { name: 'Supprimer la série' })).not.toBeInTheDocument()
+  await user.click(within(sheet).getByRole('button', { name: 'Augmenter la charge' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer' }))
+
+  expect(updateSet).toHaveBeenCalledWith(hook.value.sets[0].key, { loadKg: 42.5, reps: 10 })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('seule la dernière série propose Supprimer', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 2) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Série 2, faite' }))
+  await user.click(within(screen.getByRole('dialog', { name: 'Série 2' })).getByRole('button', { name: 'Supprimer la série' }))
+
+  expect(deleteLastSet).toHaveBeenCalledWith('presse')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('Terminer la séance demande une confirmation puis revient', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 1) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Terminer la séance' }))
+  expect(screen.getByText('Terminer la séance maintenant ? Les séries non faites resteront à faire.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Continuer la séance' }))
+  expect(endSession).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Terminer la séance' }))
+  await user.click(screen.getByRole('button', { name: 'Terminer' }))
+
+  expect(endSession).toHaveBeenCalled()
+  expect(onBack).toHaveBeenCalled()
+})
+
+test('sans aucune série, rien à terminer', () => {
+  show()
+  expect(screen.queryByRole('button', { name: 'Terminer la séance' })).not.toBeInTheDocument()
+})
+
+test('un échec de suppression se lit', () => {
+  setHook({ sets: sets('presse', 2), deleteError: 'La série n’a pas été supprimée. Vérifiez le réseau, puis réessayez.' })
+  show()
+
+  expect(screen.getByRole('alert')).toHaveTextContent('La série n’a pas été supprimée.')
+})
+
+test('à minuit, le mode séance suit le nouveau jour', () => {
+  const view = show()
+
+  view.rerender(<SessionMode date={tuesdayDate} onBack={onBack} onOpenAssistant={onOpenAssistant} />)
+
+  expect(hook.spy).toHaveBeenLastCalledWith(tuesdayDate)
+})
+
+test('chaque exercice à suivre se lit en entier : son nom, puis sa cible', () => {
+  render(<SessionMode date={mondayDate} onBack={vi.fn()} onOpenAssistant={vi.fn()} />)
+
+  const next = screen.getByRole('list', { name: 'À suivre' })
+  expect(within(next).getByRole('button', { name: 'Leg curl allongé, 3 × 12' })).toBeInTheDocument()
+})
+
+test('supprimer une série depuis sa feuille retire le bandeau d’annulation', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('presse', 1) })
+  show()
+  await user.click(screen.getByRole('button', { name: 'Valider la série 2' }))
+  expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Série 1, faite' }))
+  await user.click(within(screen.getByRole('dialog', { name: 'Série 1' })).getByRole('button', { name: 'Supprimer la série' }))
+
+  // « Annuler » visait la série tout juste validée : après une autre suppression, il viserait la mauvaise.
+  expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+  expect(deleteLastSet).toHaveBeenCalledTimes(1)
+})

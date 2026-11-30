@@ -1,0 +1,30 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { expect, test } from 'vitest'
+
+// Vitest neutralise les fichiers CSS : on lit les règles depuis la racine du projet.
+const read = (file: string) => readFileSync(resolve(process.cwd(), 'src/styles', file), 'utf8')
+
+/** Corps d'une règle CSS, par son sélecteur exact. */
+function rule(css: string, selector: string): string {
+  const start = css.indexOf(`${selector} {`)
+  expect(start, `règle ${selector}`).toBeGreaterThanOrEqual(0)
+  return css.slice(start, css.indexOf('}', start))
+}
+
+// Conception, §7.3 et §10 : toute cible fait au moins 44 points, même quand le dessin est plus petit.
+test('une pastille de série se touche sur 44 points, sans chevaucher sa voisine', () => {
+  const session = read('session.css')
+  expect(rule(session, '.serie')).toContain('width: 32px')
+  // 32 px de rond et 6 px de marge tactile de chaque côté : 44 px.
+  expect(rule(session, 'button.serie::before')).toContain('inset: -6px')
+  // Deux marges de 6 px tiennent dans l'écart : les zones ne se recouvrent pas.
+  expect(rule(session, '.series__pastilles')).toContain('gap: 12px')
+})
+
+test('une option du choix de période se touche sur 44 points de haut', () => {
+  const components = read('components.css')
+  expect(rule(components, '.segmente__option')).toContain('min-height: 36px')
+  expect(rule(components, '.segmente__option::before')).toContain('inset: -4px 0')
+})

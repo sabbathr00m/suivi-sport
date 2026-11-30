@@ -1,0 +1,97 @@
+/*
+ * Jetons de la refonte (conception, §7.1). Mêmes noms que les variables Figma, « / » devenu « - ».
+ * Les couleurs de catégorie et les phases du sommeil ont été validées pour les daltonismes,
+ * en clair sur #FFFFFF et en sombre sur #1C1C1E. Le texte ne prend jamais une couleur de catégorie.
+ */
+:root {
+  --fond-page: #f2f2f7;
+  --fond-carte: #ffffff;
+  --fond-carte-2: #e9e9ef;
+  --fond-verre: rgb(255 255 255 / 74%);
+  --texte-principal: #000000;
+  --texte-secondaire: #636366;
+  --ligne-grille: #e5e5ea;
+  --ligne-contour: #8e8e93;
+  --action-teinte: #007aff;
+  --action-encre: #1c1c1e;
+  --action-sur-encre: #ffffff;
+  --categorie-seance: #ff9500;
+  --categorie-corps: #af52de;
+  --categorie-proteines: #34c759;
+  --categorie-sommeil: #5856d6;
+  --categorie-activite: #30b0c7;
+  --categorie-coeur: #ff2d55;
+  --voile-seance: rgb(255 149 0 / 14%);
+  --voile-corps: rgb(175 82 222 / 14%);
+  --voile-proteines: rgb(52 199 89 / 14%);
+  --voile-sommeil: rgb(88 86 214 / 14%);
+  --voile-activite: rgb(48 176 199 / 14%);
+  --voile-coeur: rgb(255 45 85 / 14%);
+  --voile-teinte: rgb(0 122 255 / 12%);
+  --sommeil-eveil: #aeaeb2;
+  --sommeil-paradoxal: #9c9af2;
+  --sommeil-leger: #5856d6;
+  --sommeil-profond: #2e2c8c;
+  --etat-bon: #0ca30c;
+  --etat-attention: #fab219;
+  --etat-serieux: #ec835a;
+  --etat-critique: #d03b3b;
+
+  /* Échelle typographique, relative à la taille du texte d'iOS (17 px par défaut). */
+  --t-grand-titre: 2rem;
+  --t-titre-phrase: 1.765rem;
+  --t-section: 1.294rem;
+  --t-carte: 1rem;
+  --t-corps: 1rem;
+  --t-secondaire: 0.882rem;
+  --t-note: 0.765rem;
+  --t-legende: 0.706rem;
+  --t-axe: max(11px, 0.647rem);
+  --police-chiffres: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+
+  --rayon-carte: 24px;
+  --rayon-tuile: 20px;
+  --rayon-pastille: 16px;
+  --marge-page: 16px;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond-page: #000000;
+    --fond-carte: #1c1c1e;
+    --fond-carte-2: #2c2c2e;
+    --fond-verre: rgb(44 44 46 / 74%);
+    --texte-principal: #ffffff;
+    --texte-secondaire: #aeaeb2;
+    --ligne-grille: #38383a;
+    --ligne-contour: #8e8e93;
+    --action-teinte: #0a84ff;
+    --action-encre: #ffffff;
+    --action-sur-encre: #000000;
+    --categorie-seance: #d4760a;
+    --categorie-corps: #bf5af2;
+    --categorie-proteines: #2aae4c;
+    --categorie-sommeil: #6866ea;
+    --categorie-activite: #2fa6ba;
+    --categorie-coeur: #ff375f;
+    --voile-seance: rgb(212 118 10 / 26%);
+    --voile-corps: rgb(191 90 242 / 26%);
+    --voile-proteines: rgb(42 174 76 / 26%);
+    --voile-sommeil: rgb(104 102 234 / 26%);
+    --voile-activite: rgb(47 166 186 / 26%);
+    --voile-coeur: rgb(255 55 95 / 26%);
+    --voile-teinte: rgb(10 132 255 / 24%);
+    --sommeil-eveil: #636366;
+    --sommeil-paradoxal: #b4b2ff;
+    --sommeil-leger: #7472f0;
+    --sommeil-profond: #4341b8;
+    --etat-bon: #0ca30c;
+    --etat-attention: #fab219;
+    --etat-serieux: #ec835a;
+    --etat-critique: #d03b3b;
+
+    color-scheme: dark;
+  }
+}

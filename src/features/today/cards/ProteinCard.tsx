@@ -1,0 +1,75 @@
+import { Ring } from '../../../charts/Ring'
+import { formatNumber } from '../../../lib/format'
+import { SecondaryButton } from '../../../ui/Button'
+import { Card, CardHeader } from '../../../ui/Card'
+import { Icon } from '../../../ui/Icon'
+import type { Meal } from '../../nutrition/nutritionApi'
+import type { TodayModel } from '../useTodayModel'
+
+type Props = {
+  protein: TodayModel['protein']
+  onAddMeal(meal: Meal): void
+  onOther(): void
+  onCreateQuickMeals(): void
+  onOpenDetail(): void
+}
+
+/** Carte Protéines : l'anneau vers la cible, les repas récurrents à ajouter d'un geste. */
+export function ProteinCard({ protein, onAddMeal, onOther, onCreateQuickMeals, onOpenDetail }: Props) {
+  const { total, target, floor, quickMeals } = protein
+  return (
+    <Card label="Protéines" id="carte-proteines">
+      <CardHeader icon="proteines" tone="proteines" title="Protéines" detail="Aujourd’hui" onOpen={onOpenDetail} />
+      <div className="proteines">
+        <Ring
+          value={total}
+          target={target}
+          floor={floor}
+          tone="proteines"
+          size={104}
+          label={`${formatNumber(total)} g sur ${formatNumber(target)} g, plancher ${floor} g`}
+        >
+          <strong className="proteines__total">{formatNumber(total)} g</strong>
+          <span className="proteines__cible">sur {formatNumber(target)}</span>
+        </Ring>
+        {quickMeals.length > 0 ? (
+          <ul className="repas">
+            {quickMeals.map((meal, index) => (
+              <li key={`${meal.label}-${index}`}>
+                <button
+                  type="button"
+                  className="repas__bouton"
+                  aria-label={`${meal.label}, ${formatNumber(meal.grams)} g`}
+                  onClick={() => onAddMeal(meal)}
+                >
+                  <span className="repas__nom">{meal.label}</span>
+                  <strong className="repas__grammes">{formatNumber(meal.grams)} g</strong>
+                </button>
+              </li>
+            ))}
+            <li>
+              <button type="button" className="repas__bouton" aria-label="Autre repas" onClick={onOther}>
+                <span className="repas__nom">Autre</span>
+                <Icon name="plus" size={18} />
+              </button>
+            </li>
+          </ul>
+        ) : (
+          <p className="carte__vide">Créez vos repas récurrents pour ajouter vos protéines d’un geste</p>
+        )}
+      </div>
+      {quickMeals.length === 0 && (
+        <SecondaryButton onClick={onCreateQuickMeals}>Créer mes repas récurrents</SecondaryButton>
+      )}
+      {protein.saveFailed && (
+        // Un repas ajouté hors réseau : l'anneau l'a compté, la carte dit qu'il n'est pas en base.
+        <p role="alert" className="message-erreur">
+          Le dernier changement n’a pas été enregistré. Il reste affiché ; refaites une saisie quand le réseau revient.
+        </p>
+      )}
+      <p className="carte__phrase">
+        {protein.remaining} Le point marque le plancher de {floor} g.
+      </p>
+    </Card>
+  )
+}

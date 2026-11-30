@@ -1,19 +1,17 @@
 // Extensions explicites : ce module est aussi chargé par la fonction serveur, en ESM natif.
 import { healthStats, type HealthStats } from './health.js'
-import { doneDays, PLATEAU_WEEKS, plannedDays, type SignalInput } from './signals.js'
-import { addDays, daysBetween, isoWeekday } from './week.js'
+import { lastCompleteWeek, mondayOf, programStart, weekTarget } from './schedule.js'
+import { doneDays, PLATEAU_WEEKS, type SignalInput } from './signals.js'
+import { addDays, daysBetween } from './week.js'
 import { latestPerDay, trendPoints, weightTrend, type DayPoint } from './weight.js'
 
 /**
- * Période d'un bilan ouvert le jour `today` : les sept jours complets qui précèdent. Un seul
- * bilan par semaine (lundi–dimanche, spec §12) : `weekOf` est le lundi de la semaine en cours.
+ * Période d'un bilan ouvert le jour `today` : la dernière semaine complète, du lundi au dimanche,
+ * quel que soit le jour d'ouverture (décision de Brayan du 30/11 : les séances se font n'importe
+ * quel jour). Un seul bilan par semaine (spec §12) : `weekOf` est le lundi de la semaine en cours.
  */
 export function reviewPeriod(today: string): { from: string; to: string; weekOf: string } {
-  return {
-    from: addDays(today, -7),
-    to: addDays(today, -1),
-    weekOf: addDays(today, 1 - isoWeekday(today)),
-  }
+  return { ...lastCompleteWeek(today), weekOf: mondayOf(today) }
 }
 
 /** Chiffres de la période, affichés à Brayan et transmis au modèle en résumé. */
@@ -60,8 +58,20 @@ function closest(points: DayPoint[], day: string, tolerance: number): DayPoint |
   return best
 }
 
+/** Dernier tour de taille au plus tard le `to`, et son écart sur 4 semaines. */
+export function waistChange(waists: DayPoint[], to: string): WeekStats['waist'] {
+  const points = latestPerDay(waists.filter((point) => point.day <= to))
+  const last = points.at(-1) ?? null
+  const earlier = last && closest(points, addDays(last.day, -WAIST_DELTA_DAYS), WAIST_TOLERANCE_DAYS)
+  return {
+    lastCm: last?.value ?? null,
+    deltaCm4Weeks: last && earlier ? round(last.value - earlier.value, 1) : null,
+  }
+}
+
 export function weekStats(data: ReviewData): WeekStats {
   const { from, to } = reviewPeriod(data.today)
+  const start = programStart(data.sessions)
 
   // Comme pour les signaux : un jour sans aucune saisie n'est pas une donnée.
   const logged = data.nutrition.filter(
@@ -77,17 +87,13 @@ export function weekStats(data: ReviewData): WeekStats {
   const trendKgPerWeek =
     trendPoints(weighIns, PLATEAU_WEEKS).length >= 2 ? round(weightTrend(weighIns, PLATEAU_WEEKS), 2) : null
 
-  const waists = latestPerDay(data.waists.filter((point) => point.day <= to))
-  const lastWaist = waists.at(-1) ?? null
-  const earlier =
-    lastWaist && closest(waists, addDays(lastWaist.day, -WAIST_DELTA_DAYS), WAIST_TOLERANCE_DAYS)
-
   return {
     from,
     to,
     sessions: {
       done: doneDays(data.sessions, from, to),
-      planned: plannedDays(data.sessions, data.programWeekdays, from, to),
+      // L'objectif de la semaine analysée ; rien avant la première séance.
+      planned: start === null ? 0 : weekTarget(start, data.programWeekdays.length, from, data.today),
     },
     protein: {
       daysMet: logged.filter((record) => record.targetMet).length,
@@ -95,10 +101,7 @@ export function weekStats(data: ReviewData): WeekStats {
       targetG: data.proteinTargetG,
     },
     weight: { averageKg, trendKgPerWeek },
-    waist: {
-      lastCm: lastWaist?.value ?? null,
-      deltaCm4Weeks: lastWaist && earlier ? round(lastWaist.value - earlier.value, 1) : null,
-    },
+    waist: waistChange(data.waists, to),
     health: data.health ? healthStats(data.health, from, to) : null,
   }
 }

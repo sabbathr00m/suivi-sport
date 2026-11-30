@@ -26,8 +26,34 @@ async function fill(email: string, password: string): Promise<User> {
 }
 
 const signIn = (user: User) => user.click(screen.getByRole('button', { name: 'Se connecter' }))
-const askLink = (user: User) =>
-  user.click(screen.getByRole('button', { name: 'Recevoir un lien par e-mail' }))
+// Le lien par e-mail est replié derrière « Mot de passe oublié ? » (conception, §8.6).
+async function askLink(user: User) {
+  await user.click(screen.getByRole('button', { name: 'Mot de passe oublié ?' }))
+  await user.click(screen.getByRole('button', { name: 'Recevoir un lien par e-mail' }))
+}
+
+test('l’identité de l’app, puis le formulaire', async () => {
+  await fill('', '')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Suivi sport' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Adresse e-mail')).toHaveAttribute('autocomplete', 'username')
+  expect(screen.getByLabelText('Mot de passe')).toHaveAttribute('autocomplete', 'current-password')
+  expect(screen.getByLabelText('Mot de passe')).toHaveAttribute('type', 'password')
+})
+
+test('le lien par e-mail est replié derrière « Mot de passe oublié ? »', async () => {
+  const user = await fill('', '')
+
+  const forgotten = screen.getByRole('button', { name: 'Mot de passe oublié ?' })
+  expect(forgotten).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: 'Recevoir un lien par e-mail' })).not.toBeInTheDocument()
+
+  await user.click(forgotten)
+
+  expect(forgotten).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(/Recevez un lien de connexion/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Recevoir un lien par e-mail' })).toBeInTheDocument()
+})
 
 test('connecte avec l adresse et le mot de passe, tel que saisi', async () => {
   const user = await fill('moi@example.com', ' un mot de passe solide ')

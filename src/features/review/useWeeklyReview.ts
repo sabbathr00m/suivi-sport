@@ -4,6 +4,7 @@ import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../..
 import { detectSignals, type Signal } from '../../lib/domain/signals'
 import { parisDay } from '../../lib/domain/week'
 import { firstReviewDay, hasData, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
+import { latestPerDay } from '../../lib/domain/weight'
 import * as api from './reviewApi'
 import type { ReviewProposal } from './reviewApi'
 
@@ -20,6 +21,8 @@ export type ReviewState = {
   /** Jour du premier bilan possible, pendant la première semaine ; `null` sinon. */
   firstReviewOn: string | null
   stats: WeekStats | null
+  /** Dernière pesée de la période (conception, §8.5 : la pesée de la semaine, pas un poids moyen). */
+  weekWeighIn: number | null
   signals: Signal[]
   /** Nom des exercices par identifiant, pour lire les propositions. */
   names: Record<string, string>
@@ -56,9 +59,20 @@ function visible(proposals: ReviewProposal[], history: ProposalRecord[], today: 
   )
 }
 
-export function useWeeklyReview(date: Date): ReviewState {
+/**
+ * Le bilan de la semaine. Avec `enabled` faux (onglet Bilan caché), les données se lisent mais
+ * l'analyse ne part jamais ; elle part quand `enabled` devient vrai, avec les mêmes règles
+ * (une fois par semaine, attente de la synchronisation) — conception, §8.5.
+ */
+export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   const today = parisDay(date)
   const { weekOf } = reviewPeriod(today)
+  const enabledNow = useRef(enabled)
+  useEffect(() => {
+    enabledNow.current = enabled
+  })
+  // Une analyse est due, mais l'onglet était caché : elle attend son affichage.
+  const [deferred, setDeferred] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -66,6 +80,7 @@ export function useWeeklyReview(date: Date): ReviewState {
   const [empty, setEmpty] = useState(false)
   const [firstReviewOn, setFirstReviewOn] = useState<string | null>(null)
   const [stats, setStats] = useState<WeekStats | null>(null)
+  const [weekWeighIn, setWeekWeighIn] = useState<number | null>(null)
   const [signals, setSignals] = useState<Signal[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
   const [proposals, setProposals] = useState<ReviewProposal[]>([])
@@ -102,6 +117,9 @@ export function useWeeklyReview(date: Date): ReviewState {
       setEmpty(nothingYet)
       setFirstReviewOn(nothingYet ? firstDay : null)
       setStats(figures)
+      // La moyenne des pesées reste dans le résumé envoyé à l'analyse ; l'écran montre la dernière.
+      const periodWeighIns = latestPerDay(data.weighIns.filter((point) => point.day >= figures.from && point.day <= figures.to))
+      setWeekWeighIn(periodWeighIns.at(-1)?.value ?? null)
       setSignals(detected)
       setNames(exerciseNames)
       setProposals(visible(pending, history, today))
@@ -117,8 +135,18 @@ export function useWeeklyReview(date: Date): ReviewState {
         // Une analyse lancée par un chargement précédent ne concerne plus celui-ci.
         setGenerating(false)
         setWaitingForSync(false)
+        setDeferred(false)
         return
       }
+
+      // Onglet caché : rien n'est demandé au modèle tant qu'il ne s'affiche pas.
+      if (!enabledNow.current) {
+        setGenerating(false)
+        setWaitingForSync(false)
+        setDeferred(true)
+        return
+      }
+      setDeferred(false)
 
       // Le raccourci de la montre ne tourne qu'une fois par jour : on laisse sa chance au
       // chiffre du jour, sauf si la personne préfère ne pas attendre.
@@ -159,6 +187,14 @@ export function useWeeklyReview(date: Date): ReviewState {
       active = false
     }
   }, [today, weekOf, attempt])
+
+  // L'onglet s'affiche et une analyse attendait : on relit puis on la lance.
+  useEffect(() => {
+    if (enabled && deferred) {
+      setDeferred(false)
+      setAttempt((count) => count + 1)
+    }
+  }, [enabled, deferred])
 
   // La montre envoie son chiffre une fois par jour : de retour dans l'app, on regarde s'il est arrivé.
   useEffect(() => {
@@ -223,6 +259,7 @@ export function useWeeklyReview(date: Date): ReviewState {
     empty,
     firstReviewOn,
     stats,
+    weekWeighIn,
     signals,
     names,
     proposals,

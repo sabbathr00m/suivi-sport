@@ -1,26 +1,47 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
-import { PasswordForm } from './features/auth/PasswordForm'
+import { ProfileSheet } from './features/auth/ProfileSheet'
 import { useSession } from './features/auth/useSession'
-import { MeasurementsPage } from './features/measurements/MeasurementsPage'
-import { NutritionPage } from './features/nutrition/NutritionPage'
-import { WeeklyReviewPage } from './features/review/WeeklyReviewPage'
-import { SessionPage } from './features/session/SessionPage'
+import { ActivityDetail } from './features/browse/ActivityDetail'
+import { BrowsePage } from './features/browse/BrowsePage'
+import { HeartDetail } from './features/browse/HeartDetail'
+import { SleepDetail } from './features/browse/SleepDetail'
+import { TrainingDetail } from './features/browse/TrainingDetail'
+import { ChatPanel } from './features/chat/ChatPanel'
+import type { ChatContext } from './features/chat/types'
+import { BodyDetail } from './features/measurements/BodyDetail'
+import { ProteinDetail } from './features/nutrition/ProteinDetail'
+import { ReviewPage } from './features/review/ReviewPage'
+import { SessionMode } from './features/session/SessionMode'
+import { useSessionLog } from './features/session/useSessionLog'
+import { TodayPage } from './features/today/TodayPage'
+import { shouldOpenSession } from './lib/domain/today'
+import { sessionProgress } from './lib/domain/training'
 import { parisDay } from './lib/domain/week'
-import { supabase } from './lib/supabase'
+import type { Detail } from './navigation/routes'
+import { useNavigation } from './navigation/useNavigation'
+import { TabBar } from './ui/TabBar'
 
-const TABS = [
-  { id: 'session', label: 'Séance' },
-  { id: 'nutrition', label: 'Protéines' },
-  { id: 'measurements', label: 'Mesures' },
-  { id: 'review', label: 'Bilan' },
-] as const
-
-type TabId = (typeof TABS)[number]['id']
+/** Page de détail ouverte dans un onglet ; son retour porte le nom de l'onglet. */
+function DetailScreen({ detail, date, backLabel, onBack }: { detail: Detail; date: Date; backLabel: string; onBack(): void }) {
+  switch (detail) {
+    case 'sommeil':
+      return <SleepDetail date={date} backLabel={backLabel} onBack={onBack} />
+    case 'activite':
+      return <ActivityDetail date={date} backLabel={backLabel} onBack={onBack} />
+    case 'coeur':
+      return <HeartDetail date={date} backLabel={backLabel} onBack={onBack} />
+    case 'corps':
+      return <BodyDetail date={date} backLabel={backLabel} onBack={onBack} />
+    case 'proteines':
+      return <ProteinDetail date={date} backLabel={backLabel} onBack={onBack} />
+    case 'entrainement':
+      return <TrainingDetail date={date} backLabel={backLabel} onBack={onBack} />
+  }
+}
 
 export default function App() {
   const { session, loading } = useSession()
-  const [tab, setTab] = useState<TabId>('session')
   const [today, setToday] = useState(() => new Date())
 
   // Une app posée sur l'écran d'accueil est reprise sans rechargement : au retour,
@@ -39,41 +60,126 @@ export default function App() {
     }
   }, [])
 
-  if (loading) return <main className="page page--centered" aria-busy="true" />
+  if (loading) return <main aria-busy="true" />
   if (!session) return <LoginPage />
 
-  return (
-    <div className="app">
-      <div className="app__content">
-        {tab === 'session' && <SessionPage date={today} />}
-        {tab === 'nutrition' && <NutritionPage date={today} />}
-        {tab === 'measurements' && <MeasurementsPage date={today} />}
-        {tab === 'review' && <WeeklyReviewPage date={today} />}
-        <div className="page">
-          <details className="card">
-            <summary>Mot de passe</summary>
-            <div className="details__body">
-              <PasswordForm email={session.user.email ?? ''} />
-            </div>
-          </details>
-          <button type="button" className="button button--ghost" onClick={() => supabase.auth.signOut()}>
-            Se déconnecter
-          </button>
-        </div>
+  return <Shell email={session.user.email ?? ''} today={today} />
+}
+
+/**
+ * Coquille à trois onglets (conception, §8.1). Les onglets restent montés : en changer
+ * n'efface jamais l'écran. Les pages provisoires sont remplacées tâche après tâche.
+ */
+/**
+ * Au lancement, une séance en cours (des séries, ni complète ni arrêtée, la dernière il y a
+ * moins de 2 heures) rouvre directement le mode séance (conception, §8.1). Lu une seule fois.
+ */
+function LaunchCheck({ date, onDecide }: { date: Date; onDecide(open: boolean): void }) {
+  const log = useSessionLog(date)
+  const decided = useRef(false)
+
+  useEffect(() => {
+    if (log.loading || decided.current) return
+    decided.current = true
+    onDecide(
+      !log.error &&
+        shouldOpenSession({
+          setsLogged: log.sets.length,
+          complete: sessionProgress(log.day?.exercises ?? [], log.sets).complete,
+          ended: log.ended,
+          lastSetAt: log.lastSetAt,
+          now: new Date(),
+        }),
+    )
+  })
+
+  return null
+}
+
+function Shell({ email, today }: { email: string; today: Date }) {
+  const { route, openTab, openDetail, openSession, back } = useNavigation()
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [assistant, setAssistant] = useState<ChatContext | null>(null)
+  // Lancée directement en mode séance, l'app n'a rien à vérifier.
+  const [launchChecked, setLaunchChecked] = useState(() => route.session)
+  const openProfile = () => setProfileOpen(true)
+
+  // Une page de détail s'ouvre en haut, pas à la hauteur de la tuile touchée.
+  useEffect(() => {
+    if (route.detail) document.documentElement.scrollTop = 0
+  }, [route.detail])
+
+  // Un seul assistant, ouvert depuis Aujourd'hui, le mode séance ou le Bilan, avec le contexte de l'endroit.
+  const assistantPanel = assistant && (
+    <ChatPanel
+      key={assistant.kind === 'proposal' ? assistant.proposalId : `${assistant.day}:${assistant.exerciseId ?? ''}`}
+      context={assistant}
+      title={assistant.kind === 'proposal' ? 'En discuter' : 'Assistant'}
+      onClose={() => setAssistant(null)}
+    />
+  )
+
+  // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
+  if (route.session) {
+    return (
+      <div className="coquille">
+        <SessionMode date={today} onBack={back} onOpenAssistant={setAssistant} />
+        {assistantPanel}
       </div>
-      <nav className="tabbar" aria-label="Sections">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className="tabbar__item"
-            aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+    )
+  }
+
+  return (
+    <div className="coquille">
+      {!launchChecked && (
+        <LaunchCheck
+          date={today}
+          onDecide={(open) => {
+            setLaunchChecked(true)
+            if (open) openSession()
+          }}
+        />
+      )}
+      <div className="ecran" hidden={route.tab !== 'aujourdhui'}>
+        {/* Gardée montée sous un détail ; remontée au changement de jour, rien de la veille ne s'affiche comme du jour. */}
+        <div hidden={route.detail !== null}>
+          <TodayPage
+            key={parisDay(today)}
+            date={today}
+            visible={route.tab === 'aujourdhui' && route.detail === null}
+            nav={{
+              startSession: openSession,
+              openDetail,
+              openBilan: () => openTab('bilan'),
+              openAssistant: setAssistant,
+              openProfile,
+            }}
+          />
+        </div>
+        {route.tab === 'aujourdhui' && route.detail && (
+          <DetailScreen detail={route.detail} date={today} backLabel="Aujourd’hui" onBack={back} />
+        )}
+      </div>
+      <div className="ecran" hidden={route.tab !== 'parcourir'}>
+        <div hidden={route.detail !== null}>
+          <BrowsePage
+            date={today}
+            onOpenDetail={openDetail}
+            onOpenProfile={openProfile}
+            visible={route.tab === 'parcourir' && route.detail === null}
+          />
+        </div>
+        {route.tab === 'parcourir' && route.detail && (
+          <DetailScreen detail={route.detail} date={today} backLabel="Parcourir" onBack={back} />
+        )}
+      </div>
+      <div className="ecran" hidden={route.tab !== 'bilan'}>
+        {/* Gardé monté pour ses chiffres ; l'analyse ne part que l'onglet affiché (conception, §8.5). */}
+        <ReviewPage date={today} active={route.tab === 'bilan'} onOpenProfile={openProfile} onDiscuss={setAssistant} />
+      </div>
+      <TabBar tab={route.tab} onChange={openTab} />
+      {profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
+      {assistantPanel}
     </div>
   )
 }

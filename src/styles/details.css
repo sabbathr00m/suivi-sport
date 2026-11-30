@@ -1,0 +1,389 @@
+/* Détails Protéines, Corps et Entraînement, champs et feuilles de saisie (conception, §8.4 ;
+   maquettes 13:571, 13:722, 14:615). */
+
+/* — Champ de saisie : libellé, valeur et unité dans la même boîte — */
+
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--ligne-grille);
+  border-radius: 14px;
+  background: var(--fond-carte);
+  cursor: text;
+}
+
+/* Le contour du champ montre le focus à la place de celui de la saisie. */
+.champ:focus-within {
+  border-color: var(--action-teinte);
+  box-shadow: 0 0 0 1px var(--action-teinte);
+}
+
+.champ__libelle {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+.champ__ligne {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.champ__saisie {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texte-principal);
+  /* 17 px : sous 16 px, Safari agrandit la page au toucher du champ. */
+  font-size: var(--t-corps);
+  font-variant-numeric: tabular-nums;
+}
+
+.champ__saisie:focus {
+  outline: none;
+}
+
+.champ__saisie::placeholder {
+  color: var(--texte-secondaire);
+  opacity: 1;
+}
+
+.champ__unite {
+  flex: none;
+  color: var(--texte-secondaire);
+  font-weight: 600;
+}
+
+.champ--grand .champ__saisie {
+  font-family: var(--police-chiffres);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.message-erreur {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--fond-carte);
+  box-shadow: inset 3px 0 0 var(--etat-critique);
+  color: var(--texte-principal);
+  font-size: var(--t-secondaire);
+}
+
+/* — Feuilles — */
+
+.feuille__titres {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.feuille__sous-titre {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.feuille__confirmation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  font-weight: 600;
+}
+
+.feuille__confirmation .icone {
+  color: var(--etat-bon);
+}
+
+.mesure-du-jour,
+.nouveau-repas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mesure-du-jour__titre,
+.nouveau-repas__titre {
+  margin-top: 4px;
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.mesure-du-jour__mensurations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mesure-du-jour__note {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.nouveau-repas__champs {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+}
+
+.liste-repas {
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  list-style: none;
+}
+
+.liste-repas__ligne {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.liste-repas__ligne + .liste-repas__ligne {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.liste-repas__nom {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.liste-repas__grammes {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-lien--danger {
+  color: var(--etat-critique);
+}
+
+/* — Sections d'un détail — */
+
+.section-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section-detail__entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-detail__entete h2,
+.section-detail__titre {
+  font-size: var(--t-section);
+  font-weight: 700;
+}
+
+/* — Protéines — */
+
+.proteines-jour {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+.proteines-jour__chiffres {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.proteines-jour__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.proteines-jour__cible {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.proteines-jour__reste {
+  font-weight: 600;
+}
+
+.proteines-jour__plancher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+/* Le même point que celui posé sur l'anneau. */
+.proteines-jour__point {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--texte-principal);
+}
+
+.etiquette-ecart {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--fond-carte);
+  box-shadow: inset 0 0 0 1px var(--etat-attention);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.repas-recurrents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.repas-recurrents__bouton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'nom plus'
+    'grammes plus';
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px 10px 14px;
+  border: 0;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.repas-recurrents__bouton:active {
+  opacity: 0.7;
+}
+
+.repas-recurrents__nom {
+  grid-area: nom;
+  overflow-wrap: anywhere;
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.repas-recurrents__grammes {
+  grid-area: grammes;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.repas-recurrents__plus {
+  display: inline-flex;
+  grid-area: plus;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--voile-proteines);
+  color: var(--categorie-proteines);
+}
+
+.autre-repas__ligne {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.autre-repas__ligne .champ {
+  flex: 1;
+  justify-content: center;
+}
+
+.autre-repas__ajouter {
+  flex: none;
+  width: auto;
+  padding: 0 20px;
+}
+
+.saisies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saisies__ligne {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.saisies__ligne + .saisies__ligne {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.saisies__nom {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.saisies__grammes {
+  font-variant-numeric: tabular-nums;
+}
+
+/* — Corps — */
+
+.mensurations {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mensurations tr + tr {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.mensurations th,
+.mensurations td {
+  padding: 10px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.mensurations td {
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.prochaine-pesee {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  text-align: center;
+}
+
+/* — Entraînement — */
+
+.exercice-charge h3 {
+  font-size: var(--t-carte);
+  font-weight: 600;
+}

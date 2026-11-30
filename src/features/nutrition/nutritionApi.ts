@@ -39,6 +39,33 @@ export async function fetchDay(day: string): Promise<NutritionDay | null> {
   return data && { entries: toMeals(data.entries), deviationDeclared: data.deviation_declared }
 }
 
+export type ProteinRecord = { day: string; proteinG: number; targetMet: boolean }
+
+/** Protéines et cible de chaque journée saisie du `from` au `to` inclus. */
+export async function fetchNutritionRange(from: string, to: string): Promise<ProteinRecord[]> {
+  const { data, error } = await supabase
+    .from('nutrition_days')
+    .select('day, protein_g, target_met')
+    .gte('day', from)
+    .lte('day', to)
+    .order('day')
+  if (error) throw error
+  return data.map((row) => ({ day: row.day, proteinG: row.protein_g, targetMet: row.target_met }))
+}
+
+/** Premier jour avec des protéines ou la cible atteinte ; `null` avant toute saisie. */
+export async function fetchFirstNutritionDay(): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('nutrition_days')
+    .select('day')
+    // Une journée vide (un écart déclaré sans rien saisir) n'est pas une saisie.
+    .or('protein_g.gt.0,target_met.eq.true')
+    .order('day')
+    .limit(1)
+  if (error) throw error
+  return data[0]?.day ?? null
+}
+
 /** Écrit la journée entière : une ligne par jour, remplacée à chaque saisie. */
 export async function saveDay(input: SaveDayInput): Promise<void> {
   const { error } = await supabase.from('nutrition_days').upsert(

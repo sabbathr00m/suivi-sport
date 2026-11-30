@@ -1,5 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabase'
+import { LinkButton, PrimaryButton, SecondaryButton } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
+import { TextField } from '../../ui/TextField'
 import { isNetworkFailure, type AuthFailure } from './authErrors'
 
 function signInErrorMessage(error: AuthFailure): string {
@@ -18,12 +21,15 @@ function linkErrorMessage(error: AuthFailure): string {
     : 'Envoi impossible. Vérifiez l’adresse, puis réessayez.'
 }
 
+/** Connexion (conception, §8.6) : l'identité de l'app, l'adresse et le mot de passe, le lien replié. */
 export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [linkSentTo, setLinkSentTo] = useState<string | null>(null)
+  const [forgotten, setForgotten] = useState(false)
+  const helpId = useId()
 
   async function handleSignIn(event: FormEvent) {
     event.preventDefault()
@@ -81,54 +87,56 @@ export function LoginPage() {
   }
 
   return (
-    <main className="page page--centered">
-      <h1>Suivi sport</h1>
+    <main className="connexion">
+      <div className="connexion__identite">
+        <span className="connexion__icone" aria-hidden="true">
+          <Icon name="seance" size={40} />
+        </span>
+        <h1 className="grand-titre">Suivi sport</h1>
+        <p className="texte-secondaire">Vos séances, vos protéines et votre montre.</p>
+      </div>
 
-      <form className="card stack" onSubmit={handleSignIn} noValidate>
-        <label className="field">
-          <span>Adresse e-mail</span>
-          <input
-            type="email"
-            inputMode="email"
-            autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Mot de passe</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        <button type="submit" className="button" disabled={busy}>
+      <form className="connexion__formulaire" onSubmit={handleSignIn} noValidate>
+        <TextField label="Adresse e-mail" kind="email" autoComplete="username" value={email} onChange={setEmail} />
+        <TextField
+          label="Mot de passe"
+          kind="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+        />
+        {error && (
+          <p role="alert" className="message-erreur">
+            {error}
+          </p>
+        )}
+        <PrimaryButton type="submit" disabled={busy}>
           Se connecter
-        </button>
+        </PrimaryButton>
       </form>
 
-      {error && (
-        <p role="alert" className="notice notice--error">
-          {error}
-        </p>
-      )}
       {linkSentTo && (
-        <p role="status" className="notice">
-          Lien envoyé à {linkSentTo}. Ouvrez-le pour vous connecter dans votre navigateur.
+        <p role="status" className="connexion__envoye">
+          <Icon name="coche" size={18} />
+          {`Lien envoyé à ${linkSentTo}. Ouvrez-le pour vous connecter dans votre navigateur.`}
         </p>
       )}
 
-      <section className="stack">
-        <p className="muted">
-          Pas encore de mot de passe, ou oublié ? Recevez un lien de connexion, puis définissez-en
-          un depuis l’app.
-        </p>
-        <button type="button" className="button button--ghost" disabled={busy} onClick={handleSendLink}>
-          Recevoir un lien par e-mail
-        </button>
-      </section>
+      <div className="connexion__oubli">
+        <LinkButton aria-expanded={forgotten} aria-controls={helpId} onClick={() => setForgotten((open) => !open)}>
+          Mot de passe oublié ?
+        </LinkButton>
+        {forgotten && (
+          <div id={helpId} className="connexion__aide">
+            <p className="carte__phrase">
+              Pas encore de mot de passe, ou oublié ? Recevez un lien de connexion, puis définissez-en un depuis l’app.
+            </p>
+            <SecondaryButton disabled={busy} onClick={handleSendLink}>
+              Recevoir un lien par e-mail
+            </SecondaryButton>
+          </div>
+        )}
+      </div>
     </main>
   )
 }

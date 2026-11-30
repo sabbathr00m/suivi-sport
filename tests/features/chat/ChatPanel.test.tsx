@@ -7,7 +7,7 @@ const hook = vi.hoisted(() => ({ value: null as unknown as ChatState }))
 
 vi.mock('../../../src/features/chat/useChat', () => ({ useChat: () => hook.value }))
 
-import { ChatPanel } from '../../../src/features/chat/ChatPanel'
+import { ChatPanel, QUICK_PROMPTS } from '../../../src/features/chat/ChatPanel'
 
 const context: ChatContext = {
   kind: 'session',
@@ -15,6 +15,14 @@ const context: ChatContext = {
   programDayId: 'd1',
   sessionName: 'Bas du corps A',
   exerciseId: 'ex-presse',
+}
+
+const proposal: ChatContext = {
+  kind: 'proposal',
+  proposalId: 'p1',
+  proposalKind: 'load',
+  title: 'Charge de travail · Presse à cuisses : 82,5 kg',
+  rationale: 'Quatre séries validées.',
 }
 
 const hack = { slug: 'hack-squat', name: 'Hack squat', muscleGroup: 'Quadriceps', equipment: 'Machine' }
@@ -50,22 +58,67 @@ beforeEach(() => {
   setHook()
 })
 
-const renderPanel = () =>
-  render(<ChatPanel context={context} title="Presse à cuisses" onClose={onClose} />)
+const renderPanel = (panelContext: ChatContext = context) =>
+  render(<ChatPanel context={panelContext} title="Presse à cuisses" onClose={onClose} />)
 
-test('affiche les remplaçants du catalogue dès l ouverture', () => {
+test('le panneau est une feuille nommée par son titre', () => {
   renderPanel()
 
-  const dialog = screen.getByRole('dialog', { name: /Presse à cuisses/ })
-  expect(within(dialog).getByText(/Hack squat/)).toBeInTheDocument()
-  expect(within(dialog).getByText(/Goblet squat/)).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Presse à cuisses' })).toHaveAttribute('aria-modal', 'true')
+})
+
+test('affiche les remplaçants du catalogue dès l’ouverture', () => {
+  renderPanel()
+
+  const dialog = screen.getByRole('dialog', { name: 'Presse à cuisses' })
+  expect(within(dialog).getByRole('button', { name: 'Hack squat (machine)' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Goblet squat (haltères)' })).toBeInTheDocument()
+})
+
+test('un remplaçant du catalogue s’envoie d’un geste', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+
+  await user.click(screen.getByRole('button', { name: 'Hack squat (machine)' }))
+
+  expect(send).toHaveBeenCalledWith('Remplacer par Hack squat')
+})
+
+test('une amorce envoie son texte', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+
+  // Plus aucun jour n'est prévu (séance suivante, 30/11) : l'amorce « Séance manquée » n'a plus de sens.
+  expect(QUICK_PROMPTS).toEqual(['La machine est prise', 'Écart au repas'])
+  await user.click(screen.getByRole('button', { name: 'La machine est prise' }))
+
+  expect(send).toHaveBeenCalledWith('La machine est prise')
+})
+
+test('les amorces disparaissent après le premier message', () => {
+  setHook({ messages: [{ id: 'm1', role: 'user', content: 'La presse est prise' }] })
+
+  renderPanel()
+
+  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+})
+
+test('pas d’amorce de séance pour une proposition', () => {
+  setHook({ exercise: null })
+
+  renderPanel(proposal)
+
+  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+  expect(screen.getByText('Posez vos questions sur cette proposition, puis décidez dans le bilan.')).toBeInTheDocument()
 })
 
 test('envoie le message saisi puis vide le champ', async () => {
   const user = userEvent.setup()
   renderPanel()
 
-  await user.type(screen.getByRole('textbox', { name: 'Message' }), 'La presse est prise')
+  const field = screen.getByRole('textbox', { name: 'Message' })
+  expect(field).toHaveAttribute('placeholder', 'Écrivez ou choisissez…')
+  await user.type(field, 'La presse est prise')
   await user.click(screen.getByRole('button', { name: 'Envoyer' }))
 
   expect(send).toHaveBeenCalledWith('La presse est prise')
@@ -87,7 +140,7 @@ test('affiche la conversation et le remplaçant retenu', () => {
   expect(screen.getByText(/Remplaçant : Hack squat/)).toBeInTheDocument()
 })
 
-test('une action proposée se confirme d un geste', async () => {
+test('une action proposée se confirme d’un geste', async () => {
   const user = userEvent.setup()
   setHook({
     messages: [
@@ -121,19 +174,22 @@ test('une action enregistrée ne se propose plus', () => {
 
   renderPanel()
 
-  expect(screen.queryByRole('button', { name: /écart/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /écart/i })).not.toBeInTheDocument()
   expect(screen.getByText(/C’est noté/)).toBeInTheDocument()
 })
 
-test('pendant l attente de la réponse, l envoi est désactivé', () => {
+test('pendant l’attente de la réponse, rien ne part en double', () => {
   setHook({ pending: true })
 
   renderPanel()
 
   expect(screen.getByRole('button', { name: 'Envoyer' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'La machine est prise' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Hack squat (machine)' })).toBeDisabled()
+  expect(screen.getByRole('status')).toHaveTextContent('L’assistant répond…')
 })
 
-test('une erreur s affiche dans le panneau', () => {
+test('une erreur s’affiche dans le panneau', () => {
   setHook({ error: 'L’assistant ne répond pas. Vérifiez le réseau, puis réessayez.' })
 
   renderPanel()

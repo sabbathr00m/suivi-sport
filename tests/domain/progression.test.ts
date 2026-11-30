@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
-import { nextLoad } from '../../src/lib/domain/progression'
+import {
+  DUMBBELL_INCREMENT_KG,
+  LOAD_INCREMENT_KG,
+  loadStep,
+  nextLoad,
+  SECONDS_STEP,
+} from '../../src/lib/domain/progression'
 
 let day = 0
 const session = (load: number, allRepsCompleted: boolean) => ({
@@ -29,4 +35,16 @@ test('nextLoad ne regarde que la dernière séance', () => {
 
 test('nextLoad part de la charge de la dernière séance, même juste après une hausse', () => {
   expect(nextLoad([done(37.5), done(40)], 2.5)).toBe(42.5)
+})
+
+// Pas de l'haltère inconnu (salle de Brayan) : 2,5 kg par défaut, dans une constante à part.
+test('pas de charge des haltères', () => {
+  expect(LOAD_INCREMENT_KG).toBe(2.5)
+  expect(DUMBBELL_INCREMENT_KG).toBe(2.5)
+  expect(loadStep('Haltères')).toBe(DUMBBELL_INCREMENT_KG)
+  expect(loadStep('Machine')).toBe(LOAD_INCREMENT_KG)
+})
+
+test('les exercices en durée avancent de 5 secondes', () => {
+  expect(SECONDS_STEP).toBe(5)
 })

@@ -1,5 +1,5 @@
 import type { ProposalContent } from '../../lib/domain/proposals'
-import { SHORT_NIGHT_HOURS } from '../../lib/domain/health'
+import { SHORT_NIGHT_HOURS, SLEEP_TARGET_HOURS, type HealthStats } from '../../lib/domain/health'
 import type { Signal } from '../../lib/domain/signals'
 import { formatCount, formatHours, formatNumber, formatSigned } from '../../lib/format'
 
@@ -16,6 +16,38 @@ export function proposalTitle(proposal: ProposalContent, names: Record<string, s
     case 'exercise_swap': {
       const { replacementSlug } = proposal.change
       return `Remplacement · ${name} → ${names[replacementSlug] ?? replacementSlug}`
+    }
+  }
+}
+
+/** Catégorie d'une proposition, au-dessus de son changement : l'exercice, ou la cible de protéines. */
+export function proposalCategory(
+  proposal: ProposalContent,
+  names: Record<string, string>,
+): { label: string; tone: 'seance' | 'proteines' } {
+  return proposal.kind === 'protein_target'
+    ? { label: 'Cible de protéines', tone: 'proteines' }
+    : { label: names[proposal.target] ?? proposal.target, tone: 'seance' }
+}
+
+/** Le changement proposé, écrit en gros (maquette 10:355) : « Passer à 3 séries de 8 ». */
+export function proposalHeadline(
+  proposal: ProposalContent,
+  names: Record<string, string>,
+  proteinTargetG: number | null,
+): string {
+  switch (proposal.kind) {
+    case 'load':
+      return `Passer à ${formatNumber(proposal.change.loadKg)} kg`
+    case 'volume':
+      return `Passer à ${proposal.change.sets} séries de ${proposal.change.reps}`
+    case 'protein_target':
+      return proteinTargetG === null
+        ? `Passer à ${proposal.change.grams} g par jour`
+        : `Passer de ${formatNumber(proteinTargetG)} à ${proposal.change.grams} g par jour`
+    case 'exercise_swap': {
+      const { replacementSlug } = proposal.change
+      return `Remplacer par ${names[replacementSlug] ?? replacementSlug}`
     }
   }
 }
@@ -51,7 +83,8 @@ export function signalText(signal: Signal): string {
     }
     case 'low_adherence': {
       const { done, planned, windowDays } = signal.detail
-      return `Assiduité : ${done} séances sur ${planned} prévues en ${windowDays} jours`
+      // Les séances se font n'importe quel jour : seul leur nombre compte face à l'objectif.
+      return `Assiduité : ${done} séances sur ${planned} attendues en ${windowDays} jours`
     }
     case 'weight_plateau':
       return `Poids : ${formatSigned(signal.detail.slopeKgPerWeek)} kg par semaine sur 3 semaines, il ne baisse plus`
@@ -61,7 +94,10 @@ export function signalText(signal: Signal): string {
     }
     case 'short_sleep': {
       const { averageHours, shortNights } = signal.detail
-      return `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, ${shortNights} ${shortNights > 1 ? 'nuits' : 'nuit'} sous ${SHORT_NIGHT_HOURS} h`
+      // Le signal part aussi d'une moyenne sous l'objectif, sans aucune nuit courte.
+      return shortNights === 0
+        ? `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, sous l’objectif de ${SLEEP_TARGET_HOURS} h`
+        : `Sommeil : ${formatHours(averageHours)} par nuit en moyenne, ${shortNights} ${shortNights > 1 ? 'nuits' : 'nuit'} sous ${SHORT_NIGHT_HOURS} h`
     }
     case 'resting_hr_up': {
       const { averageBpm, baselineBpm } = signal.detail
@@ -72,4 +108,17 @@ export function signalText(signal: Signal): string {
       return `Variabilité cardiaque : ${formatNumber(averageMs, 0)} ms, contre ${formatNumber(baselineMs, 0)} d’habitude`
     }
   }
+}
+
+/** Les séances de la montre, réunies par nom français : « marche × 2 (1 h 35) ». */
+export function workoutsLine(health: HealthStats): string | null {
+  if (health.workouts.length === 0) return null
+  const byLabel = new Map<string, { count: number; minutes: number }>()
+  for (const { kind, count, minutes } of health.workouts) {
+    const label = workoutLabel(kind)
+    const group = byLabel.get(label) ?? { count: 0, minutes: 0 }
+    byLabel.set(label, { count: group.count + count, minutes: group.minutes + minutes })
+  }
+  const parts = [...byLabel].map(([label, { count, minutes }]) => `${label} × ${count} (${formatHours(minutes / 60)})`)
+  return `Activités de la montre : ${parts.join(' · ')}`
 }

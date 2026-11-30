@@ -1,0 +1,399 @@
+/* Mode séance plein écran (conception, §8.3 ; maquettes 7:143 et 7:236). */
+
+.seance {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  background: var(--fond-page);
+}
+
+.seance__contenu {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 4px max(var(--marge-page), env(safe-area-inset-right)) 16px max(var(--marge-page), env(safe-area-inset-left));
+}
+
+/* — En-tête : retour, séance et avancement, assistant — */
+
+.seance__entete {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.seance__titres {
+  min-width: 0;
+  text-align: center;
+}
+
+.seance__titres h1 {
+  font-size: var(--t-carte);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.seance__titres p {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.seance__avancement {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seance__segment {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--fond-carte-2);
+}
+
+.seance__segment--fait {
+  background: var(--categorie-seance);
+}
+
+.seance__segment--en-cours {
+  background: var(--voile-seance);
+  box-shadow: inset 0 0 0 1.5px var(--categorie-seance);
+}
+
+/* — Exercice en cours — */
+
+.exercice-en-cours {
+  gap: 14px;
+}
+
+.exercice-en-cours__textes h2 {
+  font-size: var(--t-section);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.exercice-en-cours__rappel {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ligne-grille);
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+/* — Pastilles des séries — */
+
+.series {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.series__pastilles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.serie {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font-size: var(--t-secondaire);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+button.serie {
+  position: relative;
+  cursor: pointer;
+}
+
+/* Le rond fait 32 px ; la cible, 44 (conception, §7.3 et §10) : on la touche aussi avec des mains moites. */
+button.serie::before {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  content: '';
+}
+
+.serie--faite {
+  background: var(--categorie-seance);
+  color: #1c1c1e;
+}
+
+.serie--attente {
+  background: var(--fond-carte);
+  box-shadow: inset 0 0 0 2px var(--etat-attention);
+  color: var(--etat-attention);
+}
+
+.serie--en-cours {
+  box-shadow: inset 0 0 0 2px var(--categorie-seance);
+  color: var(--texte-principal);
+}
+
+.serie--a-venir {
+  background: var(--fond-carte-2);
+  color: var(--texte-secondaire);
+}
+
+.series__compte {
+  font-size: var(--t-secondaire);
+}
+
+/* — Réglages : − valeur + — */
+
+.reglages {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.reglage {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.reglage__bouton {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fond-carte-2);
+  color: var(--texte-principal);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.reglage__bouton:active {
+  opacity: 0.7;
+}
+
+.reglage__centre {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.reglage__valeur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 6px;
+  min-height: 56px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--texte-principal);
+  cursor: text;
+}
+
+.reglage__nombre {
+  font-family: var(--police-chiffres);
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.reglage__unite {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.reglage__champ {
+  width: 100%;
+  max-width: 8ch;
+  min-height: 56px;
+  border: 2px solid var(--action-teinte);
+  border-radius: 14px;
+  background: var(--fond-carte);
+  color: var(--texte-principal);
+  font-family: var(--police-chiffres);
+  font-size: 2rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.reglage__pas {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+/* — Séries en attente — */
+
+.seance__attente {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  font-size: var(--t-secondaire);
+}
+
+.seance__attente .icone {
+  color: var(--etat-attention);
+  vertical-align: -3px;
+}
+
+/* — À suivre — */
+
+.a-suivre {
+  gap: 4px;
+}
+
+.a-suivre__titre {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  font-weight: 600;
+}
+
+.a-suivre__liste {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.a-suivre__liste li + li {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.a-suivre__exercice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.a-suivre__nom {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.a-suivre__detail {
+  flex: none;
+  max-width: 50%;
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  text-align: right;
+}
+
+.a-suivre__exercice--fait {
+  color: var(--texte-secondaire);
+}
+
+.a-suivre__exercice--fait .icone {
+  color: var(--categorie-seance);
+}
+
+/* — Fin de séance — */
+
+.seance-finie__exercices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seance-finie__exercices li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* — Bouton principal, en bas, toujours à portée de pouce — */
+
+.seance__pied {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px max(var(--marge-page), env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom))
+    max(var(--marge-page), env(safe-area-inset-left));
+  background: linear-gradient(to bottom, transparent, var(--fond-page) 24px);
+}
+
+/* Bandeau d'après validation : « Série 3 enregistrée · 82,5 kg × 10 · Annuler ». */
+.bandeau {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 16px;
+  background: var(--action-encre);
+  color: var(--action-sur-encre);
+  font-size: var(--t-secondaire);
+}
+
+.bandeau__texte {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.bandeau__annuler {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seance__erreur {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--fond-carte);
+  color: var(--texte-principal);
+  font-size: var(--t-secondaire);
+}

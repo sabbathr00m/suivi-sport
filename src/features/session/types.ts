@@ -7,6 +7,8 @@ export type ProgramExercise = {
   unit: 'reps' | 'seconds'
   /** Faux pour un exercice au poids du corps : pas de charge à saisir. */
   tracksLoad: boolean
+  /** Matériel du catalogue ; aux haltères, la charge notée est celle d'un seul haltère. */
+  equipment: string
   note: string | null
   /** Charge de la dernière séance, ou `null` si l'exercice n'a jamais été fait. */
   lastLoad: number | null
@@ -31,6 +33,11 @@ export type SessionSet = {
   loadKg: number | null
   reps: number
   sync: SyncState
+  /**
+   * La série existe en base (lue au chargement, ou écrite une fois avec succès), même si sa
+   * dernière correction a échoué : la supprimer doit aussi la supprimer en base.
+   */
+  inDatabase?: boolean
 }
 
 export type SetInput = {
@@ -48,4 +55,22 @@ export type SessionLog = {
   sets: SessionSet[]
   logSet(input: SetInput): Promise<void>
   retryFailed(): Promise<void>
+  /** Corrige une série : elle est réécrite sous le même numéro. */
+  updateSet(key: string, change: { loadKg: number | null; reps: number }): Promise<void>
+  /** Supprime la dernière série de l'exercice, la seule dont le numéro peut se libérer. */
+  deleteLastSet(exerciseId: string): Promise<void>
+  /** Échec de la dernière suppression : la série reste affichée. */
+  deleteError: string | null
+  /** Séance arrêtée avant la fin, notée sur l'appareil pour la journée. */
+  ended: boolean
+  endSession(): void
+  /** Heure (ISO) de la dernière série : celle de la base, ou celle d'une série tout juste validée. */
+  lastSetAt: string | null
+  /** Séries de jours précédents restées sur l'appareil, pas encore en base. */
+  queuedElsewhere: number
+  /**
+   * Nombre d'envois de séries d'un jour précédent qui ont abouti : les séances en base ont changé,
+   * Aujourd'hui les relit (la séance suivante en dépend).
+   */
+  earlierSent: number
 }

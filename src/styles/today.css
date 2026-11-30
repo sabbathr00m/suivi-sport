@@ -1,0 +1,350 @@
+/* Onglet Aujourd'hui (conception, §8.2 ; maquettes 4:2 et 12:465). */
+
+.aujourdhui .titre-phrase {
+  margin-top: 4px;
+}
+
+/* Grand chiffre d'une carte : « 6 h 40 », « 5 250 ». */
+.carte__chiffre {
+  font-family: var(--police-chiffres);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* État vide d'une carte : il dit quoi faire. */
+.carte__vide {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+/* Les tuiles posées dans une carte se détachent sur le gris. */
+.carte .tuile {
+  background: var(--fond-carte-2);
+}
+
+/* — Semaine — */
+
+/* Le libellé et le décompte sur une ligne, les 7 jours de la semaine sur la suivante. */
+.semaine {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.semaine__libelle {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+.semaine__jours {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.semaine__jour {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fond-carte-2);
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+  font-weight: 600;
+}
+
+.semaine__jour--aujourdhui {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--categorie-seance);
+  color: var(--texte-principal);
+}
+
+.semaine__jour--faite {
+  background: var(--categorie-seance);
+  color: #1c1c1e;
+}
+
+.semaine__compte {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: var(--t-secondaire);
+  font-variant-numeric: tabular-nums;
+}
+
+/* — Exercices de la séance — */
+
+.exercices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exercice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.exercice + .exercice {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.exercice__textes,
+.exercice__charge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exercice__nom {
+  font-size: var(--t-corps);
+}
+
+.exercice__cible {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.exercice__charge {
+  flex: none;
+  max-width: 50%;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.exercice__charge strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.exercice__charge span {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+/* — Protéines — */
+
+.proteines {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.proteines__total {
+  display: block;
+  font-family: var(--police-chiffres);
+  font-size: 1.412rem;
+  font-weight: 700;
+}
+
+.proteines__cible {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+.repas {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.repas__bouton {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fond-carte-2);
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.repas__bouton:active {
+  opacity: 0.7;
+}
+
+.repas__nom {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+}
+
+.repas__grammes {
+  font-variant-numeric: tabular-nums;
+}
+
+/* — Récupération — */
+
+.etat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--fond-carte-2);
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.etat--bonne .icone {
+  color: var(--etat-bon);
+}
+
+.etat--moins-bonne .icone {
+  color: var(--etat-attention);
+}
+
+/* — Pas — */
+
+.pas {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pas__textes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pas__graphique {
+  flex: 0 1 168px;
+  min-width: 120px;
+}
+
+/* — Pour bien démarrer — */
+
+.demarrer__barre {
+  display: flex;
+  gap: 4px;
+}
+
+.demarrer__segment {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--fond-carte-2);
+}
+
+.demarrer__segment--fait {
+  background: var(--action-teinte);
+}
+
+.demarrer__etapes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demarrer__etapes li + li {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.demarrer__etape {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.demarrer__etape > .icone {
+  flex: none;
+  color: var(--texte-secondaire);
+}
+
+.demarrer__case {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--ligne-contour);
+}
+
+.demarrer__case--faite {
+  background: var(--etat-bon);
+  box-shadow: none;
+  color: #ffffff;
+}
+
+.demarrer__textes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.demarrer__titre {
+  font-weight: 600;
+}
+
+.demarrer__aide {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+/* — Avis et pied de page — */
+
+.avis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  font-size: var(--t-secondaire);
+}
+
+.ligne-montre {
+  padding: 4px 0 8px;
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  text-align: center;
+}

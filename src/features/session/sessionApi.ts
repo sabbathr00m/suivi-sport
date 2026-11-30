@@ -1,6 +1,44 @@
+import { nextProgramDay, type OrderedSession } from '../../lib/domain/schedule'
 import { supabase } from '../../lib/supabase'
-import { summarizeHistory, type ExerciseTargets, type LoadHistory } from './history'
+import { summarizeHistory, type ExerciseTargets, type LoadHistory, type PastSet } from './history'
 import type { ProgramDay, ProgramExercise } from './types'
+
+/** Un jour de la version active du programme, sans ses exercices. */
+export type ProgramDaySummary = { id: string; weekday: number; name: string; exerciseCount: number }
+
+/** Les jours de la version active du programme, avec leur nombre d'exercices. */
+export async function fetchProgramDays(): Promise<ProgramDaySummary[]> {
+  const { data, error } = await supabase
+    .from('program_days')
+    .select('id, weekday, name, program_versions!inner(is_active), program_exercises(id)')
+    .eq('program_versions.is_active', true)
+    .order('weekday')
+  if (error) throw error
+  return data.map((row) => ({
+    id: row.id,
+    weekday: row.weekday,
+    name: row.name,
+    exerciseCount: row.program_exercises.length,
+  }))
+}
+
+/**
+ * Toutes les séances, avec le rang de leur séance de programme (son `weekday`) : la montée en
+ * charge se compte depuis la toute première, et le rang de la dernière décide de la suivante.
+ */
+export async function fetchSessions(): Promise<OrderedSession[]> {
+  const { data, error } = await supabase
+    .from('sessions')
+    .select('session_date, program_day_id, status, program_days(weekday)')
+    .order('session_date')
+  if (error) throw error
+  return data.map((row) => ({
+    day: row.session_date,
+    programDayId: row.program_day_id,
+    status: row.status,
+    programDayOrder: row.program_days?.weekday ?? null,
+  }))
+}
 
 /** Jour de programme tel qu'il est en base, avant enrichissement par l'historique. */
 export type ProgramDayBase = Omit<ProgramDay, 'exercises'> & {
@@ -17,21 +55,26 @@ export type StoredSet = {
   setNumber: number
   loadKg: number | null
   reps: number
+  /** Heure d'enregistrement (ISO), quand la base la donne. */
+  performedAt?: string
 }
 
 export type SaveSetInput = StoredSet & { day: string; programDayId: string }
 
-/** Jour de la version active du programme pour ce jour de semaine (1 = lundi), ou `null`. */
-export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase | null> {
-  const { data, error } = await supabase
+/**
+ * Jour de la version active du programme, désigné par son jour de semaine (1 = lundi) ou par son
+ * identifiant, ou `null`.
+ */
+async function readProgramDay(by: { weekday: number } | { id: string }): Promise<ProgramDayBase | null> {
+  const query = supabase
     .from('program_days')
     .select(
       `id, name, weekday,
        program_versions!inner(is_active, created_at),
        program_exercises(position, target_sets, target_reps_max, note, target_load_kg,
-         exercises(id, name, unit, tracks_load))`,
+         exercises(id, name, unit, tracks_load, equipment))`,
     )
-    .eq('weekday', weekday)
+  const { data, error } = await ('id' in by ? query.eq('id', by.id) : query.eq('weekday', by.weekday))
     .eq('program_versions.is_active', true)
     .maybeSingle()
   if (error) throw error
@@ -51,6 +94,7 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
         targetReps: row.target_reps_max,
         unit: row.exercises.unit,
         tracksLoad: row.exercises.tracks_load,
+        equipment: row.exercises.equipment,
         note: row.note,
         targetLoadKg: row.target_load_kg,
       }))
@@ -58,11 +102,29 @@ export async function fetchProgramDay(weekday: number): Promise<ProgramDayBase |
   }
 }
 
+/**
+ * Jour de la version active pour ce jour de semaine (1 = lundi), ou `null`. Ne sert plus qu'au
+ * repli des anciennes séries en attente, écrites sans séance de programme.
+ */
+export function fetchProgramDay(weekday: number): Promise<ProgramDayBase | null> {
+  return readProgramDay({ weekday })
+}
+
+/**
+ * Séance du jour `day` : celle commencée ce jour-là, sinon la suivante dans l'ordre du programme,
+ * quel que soit le jour de la semaine (conception du 30/11, « séance suivante ») ; `null` sans programme.
+ */
+export async function fetchNextProgramDay(day: string): Promise<ProgramDayBase | null> {
+  const [days, sessions] = await Promise.all([fetchProgramDays(), fetchSessions()])
+  const chosen = nextProgramDay(days, sessions, day)
+  return chosen ? readProgramDay({ id: chosen.id }) : null
+}
+
 /** Séries déjà enregistrées pour ce jour calendaire (`yyyy-MM-dd`). */
 export async function fetchSetsOfDay(day: string): Promise<StoredSet[]> {
   const { data, error } = await supabase
     .from('session_sets')
-    .select('exercise_id, set_number, load_kg, reps, sessions!inner(session_date)')
+    .select('exercise_id, set_number, load_kg, reps, performed_at, sessions!inner(session_date)')
     .eq('sessions.session_date', day)
     .order('performed_at')
   if (error) throw error
@@ -72,7 +134,54 @@ export async function fetchSetsOfDay(day: string): Promise<StoredSet[]> {
     setNumber: row.set_number,
     loadKg: row.load_kg,
     reps: row.reps,
+    performedAt: row.performed_at,
   }))
+}
+
+export type SetSlot = { day: string; programDayId: string; exerciseId: string; setNumber: number }
+
+/**
+ * Supprime une série en base. Seule la dernière série d'un exercice se supprime : le numéro
+ * d'une nouvelle série est le nombre de séries plus un, et l'écriture écraserait une série du milieu.
+ */
+export async function deleteSet(input: SetSlot): Promise<void> {
+  const session = await supabase
+    .from('sessions')
+    .select('id')
+    .eq('session_date', input.day)
+    .eq('program_day_id', input.programDayId)
+    .limit(1)
+    .maybeSingle()
+  if (session.error) throw session.error
+  // Pas de séance en base : la série n'y est pas non plus.
+  if (!session.data) return
+
+  const { error } = await supabase
+    .from('session_sets')
+    .delete()
+    .eq('session_id', session.data.id)
+    .eq('exercise_id', input.exerciseId)
+    .eq('set_number', input.setNumber)
+  if (error) throw error
+
+  // Plus aucune série : la séance restée vide part aussi. Sinon elle compterait comme faite et
+  // ferait avancer l'ordre du programme (revue du 30/11). Une séance déclarée manquée reste.
+  const left = await supabase.from('session_sets').select('id').eq('session_id', session.data.id).limit(1)
+  if (left.error) throw left.error
+  if (left.data.length > 0) return
+  const removed = await supabase.from('sessions').delete().eq('id', session.data.id).neq('status', 'skipped')
+  if (removed.error) throw removed.error
+}
+
+/** Une suppression a rendu la séance incomplète : « terminée » repasse à « partielle ». */
+export async function markSessionPartial(input: { day: string; programDayId: string }): Promise<void> {
+  const { error } = await supabase
+    .from('sessions')
+    .update({ status: 'partial' })
+    .eq('session_date', input.day)
+    .eq('program_day_id', input.programDayId)
+    .eq('status', 'done')
+  if (error) throw error
 }
 
 /**
@@ -106,6 +215,46 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
     })),
     targets,
   )
+}
+
+/** PostgREST renvoie au plus 1000 lignes par réponse : l'historique se lit par pages. */
+const HISTORY_PAGE_ROWS = 1000
+
+export type TrainingHistory = {
+  sets: PastSet[]
+  /** Nom de chaque exercice travaillé. */
+  names: Record<string, string>
+  /** Matériel de chaque exercice : une charge aux haltères se lit « par haltère ». */
+  equipment: Record<string, string>
+}
+
+/** Toutes les séries depuis `since` (détail Entraînement), avec le nom et le matériel de l'exercice. */
+export async function fetchTrainingHistory(since: string): Promise<TrainingHistory> {
+  const history: TrainingHistory = { sets: [], names: {}, equipment: {} }
+  for (let from = 0; ; from += HISTORY_PAGE_ROWS) {
+    const { data, error } = await supabase
+      .from('session_sets')
+      .select('exercise_id, load_kg, reps, performed_at, sessions!inner(session_date), exercises(name, equipment)')
+      .gte('sessions.session_date', since)
+      .order('performed_at')
+      .order('id')
+      .range(from, from + HISTORY_PAGE_ROWS - 1)
+    if (error) throw error
+    for (const row of data) {
+      history.sets.push({
+        exerciseId: row.exercise_id,
+        sessionDate: row.sessions.session_date,
+        loadKg: row.load_kg,
+        reps: row.reps,
+        performedAt: row.performed_at,
+      })
+      if (row.exercises) {
+        history.names[row.exercise_id] = row.exercises.name
+        history.equipment[row.exercise_id] = row.exercises.equipment
+      }
+    }
+    if (data.length < HISTORY_PAGE_ROWS) return history
+  }
 }
 
 // Une seule création de séance par jour, même si deux séries partent coup sur coup.

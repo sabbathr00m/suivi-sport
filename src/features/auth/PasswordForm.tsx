@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabase'
+import { PrimaryButton } from '../../ui/Button'
+import { TextField } from '../../ui/TextField'
 import { isNetworkFailure, type AuthFailure } from './authErrors'
 
 /** Longueur minimale exigée ici, au-delà du minimum de Supabase. */
@@ -54,43 +56,36 @@ export function PasswordForm({ email }: Props) {
   }
 
   return (
-    <form className="stack" onSubmit={handleSubmit} noValidate>
+    <form className="mot-de-passe" onSubmit={handleSubmit} noValidate>
       {/* Indique au gestionnaire de mots de passe à quel compte rattacher le nouveau mot de passe. */}
-      <label className="field">
-        <span>Compte</span>
-        <input type="email" autoComplete="username" value={email} readOnly />
-      </label>
-      <label className="field">
-        <span>Nouveau mot de passe</span>
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>Confirmation</span>
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
-        />
-      </label>
+      <TextField label="Compte" kind="email" autoComplete="username" value={email} onChange={() => {}} readOnly />
+      <TextField
+        label="Nouveau mot de passe"
+        kind="password"
+        autoComplete="new-password"
+        value={password}
+        onChange={setPassword}
+      />
+      <TextField
+        label="Confirmation"
+        kind="password"
+        autoComplete="new-password"
+        value={confirmation}
+        onChange={setConfirmation}
+      />
       {error && (
-        <p role="alert" className="notice notice--error">
+        <p role="alert" className="message-erreur">
           {error}
         </p>
       )}
       {saved && (
-        <p role="status" className="notice">
+        <p role="status" className="feuille__confirmation">
           Mot de passe enregistré. Utilisez-le pour vous connecter sur vos autres appareils.
         </p>
       )}
-      <button type="submit" className="button" disabled={saving}>
+      <PrimaryButton type="submit" disabled={saving}>
         Enregistrer le mot de passe
-      </button>
+      </PrimaryButton>
     </form>
   )
 }

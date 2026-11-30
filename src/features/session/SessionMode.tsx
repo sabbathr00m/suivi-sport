@@ -1,0 +1,315 @@
+import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { loadStep, SECONDS_STEP } from '../../lib/domain/progression'
+import { sessionProgress } from '../../lib/domain/training'
+import { parisDay } from '../../lib/domain/week'
+import { formatNumber } from '../../lib/format'
+import { LinkButton, PrimaryButton, SecondaryButton } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
+import { Skeleton } from '../../ui/Skeleton'
+import type { ChatContext } from '../chat/types'
+import { EditSetSheet } from './EditSetSheet'
+import { loadUnit, startingLoad, targetSentence } from './exerciseText'
+import { FinishedCard } from './FinishedCard'
+import { NextExercises } from './NextExercises'
+import { SetDots } from './SetDots'
+import { Stepper } from './Stepper'
+import type { SessionSet } from './types'
+import { UndoToast } from './UndoToast'
+import { useSessionLog } from './useSessionLog'
+
+type Props = {
+  date: Date
+  /** Retour vers Aujourd'hui : la séance continue. */
+  onBack(): void
+  /** L'assistant, avec l'exercice en cours pour contexte. */
+  onOpenAssistant(context: ChatContext): void
+}
+
+type Draft = { load: number | null; reps: number | null }
+
+/** Mode séance plein écran (conception, §8.3 ; maquette 7:143). */
+export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
+  const { loading, error, reload, day, sets, logSet, retryFailed, updateSet, deleteLastSet, deleteError, endSession } =
+    useSessionLog(date)
+  // Exercice choisi dans la liste (machine prise) ; sinon le premier exercice pas encore fait.
+  const [chosen, setChosen] = useState<string | null>(null)
+  // Réglages gardés d'une série à l'autre, par exercice.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [invalid, setInvalid] = useState<string | null>(null)
+  // Série touchée pour être corrigée, bandeau d'annulation, confirmation de fin.
+  const [editing, setEditing] = useState<SessionSet | null>(null)
+  const [toast, setToast] = useState<{ id: number; exerciseId: string; text: string } | null>(null)
+  const [confirmingEnd, setConfirmingEnd] = useState(false)
+  const dismissToast = useCallback(() => setToast(null), [])
+  // Chaque validation a son bandeau : un nouveau numéro relance le délai d'annulation.
+  const toastCount = useRef(0)
+
+  const exercises = day?.exercises ?? []
+  const progress = sessionProgress(exercises, sets)
+  const currentId = (chosen !== null && exercises.some((exercise) => exercise.exerciseId === chosen) ? chosen : null) ?? progress.current
+  const current = exercises.find((exercise) => exercise.exerciseId === currentId) ?? null
+
+  const openAssistant = () =>
+    onOpenAssistant({
+      kind: 'session',
+      day: parisDay(date),
+      programDayId: day?.id ?? null,
+      sessionName: day?.name ?? null,
+      exerciseId: current?.exerciseId ?? null,
+    })
+
+  const header = (title: string, subtitle?: string) => (
+    <header className="seance__entete">
+      <button type="button" className="bouton-rond" aria-label="Retour : Aujourd’hui" onClick={onBack}>
+        <Icon name="retour" size={22} />
+      </button>
+      <div className="seance__titres">
+        <h1>{title}</h1>
+        {subtitle && <p>{subtitle}</p>}
+      </div>
+      <button type="button" className="bouton-rond" aria-label="Assistant" onClick={openAssistant}>
+        <Icon name="assistant" size={22} />
+      </button>
+    </header>
+  )
+
+  const screen = (children: ReactNode) => <div className="seance">{children}</div>
+
+  if (loading) {
+    return screen(
+      <div className="seance__contenu" aria-busy="true">
+        {header('Séance')}
+        <p className="visually-hidden" role="status">
+          Chargement de la séance…
+        </p>
+        <div className="carte">
+          <Skeleton lines={5} />
+        </div>
+      </div>,
+    )
+  }
+
+  if (error) {
+    return screen(
+      <div className="seance__contenu">
+        {header('Séance')}
+        <div className="carte">
+          <p role="alert">Chargement impossible. Vérifiez le réseau, puis réessayez.</p>
+          <LinkButton onClick={reload}>Réessayer</LinkButton>
+        </div>
+      </div>,
+    )
+  }
+
+  if (!day) {
+    return screen(
+      <div className="seance__contenu">
+        {header('Repos')}
+        <div className="carte">
+          <p>Pas de séance au programme aujourd’hui.</p>
+          <p className="texte-secondaire">C’est là que le muscle se construit.</p>
+        </div>
+      </div>,
+    )
+  }
+
+  const currentSets = current
+    ? sets.filter((set) => set.exerciseId === current.exerciseId).sort((a, b) => a.setNumber - b.setNumber)
+    : []
+  const failed = sets.filter((set) => set.sync === 'failed').length
+  const index = current ? exercises.indexOf(current) + 1 : null
+  const timed = current?.unit === 'seconds'
+  const draft: Draft | null = current
+    ? (drafts[current.exerciseId] ?? { load: startingLoad(current), reps: current.targetReps })
+    : null
+
+  function change(field: keyof Draft, value: number | null) {
+    if (!current || !draft) return
+    setInvalid(null)
+    setDrafts((previous) => ({ ...previous, [current.exerciseId]: { ...draft, [field]: value } }))
+  }
+
+  function validate() {
+    if (!current || !draft) return
+    const loadKg = current.tracksLoad ? draft.load : null
+    if (current.tracksLoad && !(loadKg !== null && loadKg > 0)) {
+      setInvalid('La charge doit être supérieure à 0 kg.')
+      return
+    }
+    if (draft.reps === null || !Number.isInteger(draft.reps) || draft.reps <= 0) {
+      setInvalid(
+        timed
+          ? 'La durée doit être un nombre de secondes supérieur à 0.'
+          : 'Le nombre de répétitions doit être un entier supérieur à 0.',
+      )
+      return
+    }
+    setInvalid(null)
+    const number = currentSets.length + 1
+    const detail = loadKg !== null ? `${formatNumber(loadKg)} kg × ${draft.reps}` : timed ? `${draft.reps} s` : `${draft.reps} rép.`
+    toastCount.current += 1
+    setToast({ id: toastCount.current, exerciseId: current.exerciseId, text: `Série ${number} enregistrée · ${detail}` })
+    // Dernière série prévue : l'exercice suivant de la liste devient l'exercice en cours.
+    if (number >= current.targetSets) setChosen(null)
+    // Optimiste : on n'attend pas le réseau, l'échec se lit sur la pastille de la série.
+    void logSet({ exerciseId: current.exerciseId, loadKg, reps: draft.reps }).catch(() => {})
+  }
+
+  const canEnd = current !== null && sets.length > 0 && !progress.complete
+  const endFooter = canEnd ? (
+    confirmingEnd ? (
+      <div className="confirmation">
+        <p>Terminer la séance maintenant ? Les séries non faites resteront à faire.</p>
+        <div className="confirmation__actions">
+          <SecondaryButton onClick={() => setConfirmingEnd(false)}>Continuer la séance</SecondaryButton>
+          <SecondaryButton
+            onClick={() => {
+              endSession()
+              onBack()
+            }}
+          >
+            Terminer
+          </SecondaryButton>
+        </div>
+      </div>
+    ) : (
+      <LinkButton onClick={() => setConfirmingEnd(true)}>Terminer la séance</LinkButton>
+    )
+  ) : null
+
+  const editedExercise = editing ? exercises.find((exercise) => exercise.exerciseId === editing.exerciseId) : undefined
+  const lastNumberOf = (exerciseId: string) =>
+    Math.max(0, ...sets.filter((set) => set.exerciseId === exerciseId).map((set) => set.setNumber))
+
+  const step = current ? loadStep(current.equipment) : 0
+
+  return screen(
+    <>
+      <div className="seance__contenu">
+        {header(day.name, index === null ? 'Toutes les séries sont faites' : `Exercice ${index} sur ${exercises.length}`)}
+        <ol className="seance__avancement" aria-hidden="true">
+          {exercises.map((exercise) => {
+            const count = sets.filter((set) => set.exerciseId === exercise.exerciseId).length
+            const state = count >= exercise.targetSets ? 'fait' : exercise.exerciseId === currentId ? 'en-cours' : 'a-faire'
+            return <li key={exercise.exerciseId} className={`seance__segment seance__segment--${state}`} />
+          })}
+        </ol>
+
+        {current && draft ? (
+          <section className="carte exercice-en-cours" aria-labelledby="exercice-en-cours">
+            <div className="exercice-en-cours__textes">
+              <h2 id="exercice-en-cours">{current.name}</h2>
+              <p className="texte-secondaire">{targetSentence(current)}</p>
+            </div>
+            <SetDots sets={currentSets} target={current.targetSets} onSelect={setEditing} />
+            {current.tracksLoad && (
+              <p className="exercice-en-cours__rappel">
+                {current.lastLoad === null
+                  ? 'Première fois : prenez une charge confortable.'
+                  : `Dernière fois : ${formatNumber(current.lastLoad)} ${loadUnit(current)}`}
+              </p>
+            )}
+            <div className="reglages">
+              {current.tracksLoad && (
+                <Stepper
+                  label="la charge"
+                  title="Charge"
+                  value={draft.load}
+                  unit={loadUnit(current)}
+                  step={step}
+                  inputMode="decimal"
+                  format={(value) => formatNumber(value)}
+                  hint={`par pas de ${formatNumber(step)} kg`}
+                  onChange={(value) => change('load', value)}
+                />
+              )}
+              <Stepper
+                label={timed ? 'la durée' : 'les répétitions'}
+                title={timed ? 'Durée' : 'Répétitions'}
+                value={draft.reps}
+                unit={timed ? 's' : 'rép.'}
+                step={timed ? SECONDS_STEP : 1}
+                inputMode="numeric"
+                format={(value) => formatNumber(value)}
+                hint={timed ? `par pas de ${SECONDS_STEP} s` : 'par pas de 1'}
+                onChange={(value) => change('reps', value)}
+              />
+            </div>
+          </section>
+        ) : (
+          <FinishedCard exercises={exercises} sets={sets} onBack={onBack} />
+        )}
+
+        {failed > 0 && (
+          <div className="seance__attente">
+            <span>
+              <Icon name="attention" size={16} /> {failed} {failed > 1 ? 'séries en attente' : 'série en attente'}
+            </span>
+            <LinkButton onClick={() => void retryFailed()}>Renvoyer</LinkButton>
+          </div>
+        )}
+
+        {deleteError && (
+          <p role="alert" className="seance__erreur">
+            {deleteError}
+          </p>
+        )}
+
+        <NextExercises
+          exercises={exercises}
+          sets={sets}
+          currentId={currentId}
+          onSelect={(exerciseId) => {
+            setInvalid(null)
+            setChosen(exerciseId)
+          }}
+          footer={endFooter}
+        />
+      </div>
+
+      {current && (
+        <div className="seance__pied">
+          {toast && (
+            <UndoToast
+              key={toast.id}
+              text={toast.text}
+              onDismiss={dismissToast}
+              onUndo={() => {
+                void deleteLastSet(toast.exerciseId).catch(() => {})
+                setToast(null)
+              }}
+            />
+          )}
+          {invalid && (
+            <p role="alert" className="seance__erreur">
+              {invalid}
+            </p>
+          )}
+          <PrimaryButton onClick={validate}>Valider la série {currentSets.length + 1}</PrimaryButton>
+        </div>
+      )}
+
+      {editing && editedExercise && (
+        <EditSetSheet
+          set={editing}
+          isLast={editing.setNumber === lastNumberOf(editing.exerciseId)}
+          unit={loadUnit(editedExercise)}
+          step={loadStep(editedExercise.equipment)}
+          timed={editedExercise.unit === 'seconds'}
+          onClose={() => setEditing(null)}
+          onSave={(change) => {
+            void updateSet(editing.key, change).catch(() => {})
+            setEditing(null)
+          }}
+          onDelete={() => {
+            void deleteLastSet(editing.exerciseId).catch(() => {})
+            setEditing(null)
+            // « Annuler » visait la série tout juste validée : après une autre suppression, il
+            // supprimerait la précédente.
+            setToast(null)
+          }}
+        />
+      )}
+    </>,
+  )
+}

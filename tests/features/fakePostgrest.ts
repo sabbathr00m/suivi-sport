@@ -20,20 +20,29 @@ function compare(a: unknown, b: unknown): number {
 function fakePostgrest() {
   const tables: Record<string, Row[]> = {}
   const requests: URL[] = []
+  /** Tables dont la lecture échoue, comme une panne du serveur. */
+  const failing = new Set<string>()
 
   async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = new URL(input instanceof Request ? input.url : input)
     requests.push(url)
-    let rows = [...(tables[url.pathname.split('/').at(-1) ?? ''] ?? [])]
+    const table = url.pathname.split('/').at(-1) ?? ''
+    if (failing.has(table)) {
+      return Response.json({ message: 'Panne simulée', code: 'XX000', details: null, hint: null }, { status: 500 })
+    }
+    let rows = [...(tables[table] ?? [])]
 
+    // Tri sur la première colonne demandée ; à égalité, l'ordre d'insertion est gardé.
     const order = url.searchParams.get('order')
     if (order) {
-      const [column, direction] = order.split('.')
+      const [column, direction] = order.split(',')[0].split('.')
       const sign = direction === 'desc' ? -1 : 1
       rows.sort((a, b) => sign * compare(a[column], b[column]))
     }
+    // `.range()` envoie `offset` et `limit`.
+    const offset = Number(url.searchParams.get('offset') ?? 0)
     const limit = Number(url.searchParams.get('limit') ?? MAX_ROWS)
-    rows = rows.slice(0, Math.min(limit, MAX_ROWS))
+    rows = rows.slice(offset, offset + Math.min(limit, MAX_ROWS))
 
     // `.single()` demande un objet, pas un tableau.
     const single = new Headers(init?.headers).get('accept')?.includes('vnd.pgrst.object')
@@ -44,7 +53,7 @@ function fakePostgrest() {
     global: { fetch },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
-  return { client, tables, requests }
+  return { client, tables, requests, failing }
 }
 
 /** Une base par fichier de test : chaque fichier a ses propres modules. */

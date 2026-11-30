@@ -1,0 +1,84 @@
+/* Connexion (conception, §8.6) : l'identité de l'app, le formulaire, le lien par e-mail replié. */
+
+.connexion {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  width: 100%;
+  max-width: 420px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(32px, env(safe-area-inset-top)) var(--marge-page) max(32px, env(safe-area-inset-bottom));
+}
+
+.connexion__identite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+/* L'icône de l'app : la séance, sur un carré arrondi comme une icône d'écran d'accueil. */
+.connexion__icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  margin-bottom: 8px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, #ffb340, var(--categorie-seance));
+  box-shadow: 0 8px 24px rgb(255 149 0 / 28%);
+  color: #ffffff;
+}
+
+.connexion__formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connexion__formulaire .btn-principal {
+  margin-top: 4px;
+}
+
+.connexion__envoye {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  font-size: var(--t-secondaire);
+}
+
+.connexion__envoye .icone {
+  flex: none;
+  color: var(--etat-bon);
+}
+
+.connexion__oubli {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.connexion__aide {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px 16px;
+  border-radius: var(--rayon-carte);
+  background: var(--fond-carte);
+}
+
+/* Mot de passe du compte, dans la feuille Profil. */
+.mot-de-passe {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Sheet } from '../../ui/Sheet'
 import type { ChatAction, ChatContext } from './types'
 import { useChat } from './useChat'
 
@@ -8,115 +9,132 @@ type Props = {
   onClose(): void
 }
 
+/** Amorces proposées avant le premier message, dans le contexte d'une séance (conception, §8.3). */
+// Plus aucun jour n'est prévu (séance suivante, 30/11) : pas d'amorce « Séance manquée ».
+export const QUICK_PROMPTS = ['La machine est prise', 'Écart au repas'] as const
+
 const ACTION_LABELS: Record<ChatAction['type'], string> = {
   declare_missed_session: 'Marquer la séance comme manquée',
   declare_deviation: 'Déclarer un écart aujourd’hui',
 }
 
-/** Panneau de chat contextuel, ouvert par-dessus l'écran en cours. */
+/**
+ * L'assistant, dans une feuille : remplaçants du catalogue et amorces à toucher, conversation,
+ * champ de saisie. La logique de `useChat`, ses confirmations et ses garde-fous ne changent pas.
+ */
 export function ChatPanel({ context, title, onClose }: Props) {
   const { exercise, messages, pending, error, send, confirm } = useChat(context)
   const [draft, setDraft] = useState('')
-  const titleId = useId()
+
+  function submit(text: string) {
+    const trimmed = text.trim()
+    if (!trimmed || pending) return
+    void send(trimmed)
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    const text = draft.trim()
-    if (!text || pending) return
+    if (!draft.trim() || pending) return
+    const text = draft
     setDraft('')
-    void send(text)
+    submit(text)
   }
 
   const alternatives = exercise?.alternatives ?? []
+  const showPrompts = context.kind === 'session' && messages.length === 0
 
   return (
-    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div className="sheet__panel stack">
-        <div className="row row--between">
-          <h2 id={titleId}>{title}</h2>
-          <button type="button" className="button button--ghost" onClick={onClose}>
-            Fermer
-          </button>
-        </div>
-
-        {alternatives.length > 0 && (
-          <p className="muted">
-            Remplaçants du catalogue :{' '}
-            {alternatives
-              .map((option) => `${option.name} (${option.equipment.toLowerCase()})`)
-              .join(' · ')}
-          </p>
-        )}
-
-        {messages.length === 0 && (
-          <p className="muted">
-            {context.kind === 'proposal'
-              ? 'Posez vos questions sur cette proposition, puis décidez dans le bilan.'
-              : 'Machine prise, séance manquée, écart au repas : dites-le ici.'}
-          </p>
-        )}
-
-        {messages.length > 0 && (
-          <ol className="chat">
-            {messages.map((message) => (
-              <li key={message.id} className={`chat__message chat__message--${message.role}`}>
-                <p>{message.content}</p>
-                {message.replacement && (
-                  <p className="tag">Remplaçant : {message.replacement.name}</p>
-                )}
-                {message.action && (
-                  <ActionControl action={message.action} onConfirm={() => void confirm(message.id)} />
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-
-        {pending && (
-          <p className="muted" role="status">
-            L’assistant répond…
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="notice notice--error">
-            {error}
-          </p>
-        )}
-
-        <form className="row" onSubmit={handleSubmit} noValidate>
-          <label className="field">
-            <span className="visually-hidden">Message</span>
-            <input
-              type="text"
-              autoComplete="off"
-              enterKeyHint="send"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-          </label>
-          <button type="submit" className="button" disabled={pending}>
+    <Sheet
+      title={title}
+      onClose={onClose}
+      footer={
+        <form className="assistant__saisie" onSubmit={handleSubmit} noValidate>
+          <input
+            className="assistant__champ"
+            type="text"
+            aria-label="Message"
+            placeholder="Écrivez ou choisissez…"
+            autoComplete="off"
+            enterKeyHint="send"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button type="submit" className="assistant__envoyer" disabled={pending}>
             Envoyer
           </button>
         </form>
-      </div>
-    </div>
+      }
+    >
+      {alternatives.length > 0 && (
+        <div className="assistant__groupe">
+          <p className="assistant__libelle">Remplaçants du catalogue</p>
+          <ul className="assistant__choix">
+            {alternatives.map((option) => (
+              <li key={option.slug}>
+                <button
+                  type="button"
+                  className="choix"
+                  disabled={pending}
+                  onClick={() => submit(`Remplacer par ${option.name}`)}
+                >
+                  {option.name} ({option.equipment.toLowerCase()})
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {showPrompts && (
+        <ul className="assistant__choix">
+          {QUICK_PROMPTS.map((prompt) => (
+            <li key={prompt}>
+              <button type="button" className="choix" disabled={pending} onClick={() => submit(prompt)}>
+                {prompt}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* En séance, les amorces disent déjà de quoi parler. */}
+      {messages.length === 0 && context.kind === 'proposal' && (
+        <p className="texte-secondaire">Posez vos questions sur cette proposition, puis décidez dans le bilan.</p>
+      )}
+
+      {messages.length > 0 && (
+        <ol className="discussion">
+          {messages.map((message) => (
+            <li key={message.id} className={`message message--${message.role}`}>
+              <p>{message.content}</p>
+              {message.replacement && <p className="message__note">Remplaçant : {message.replacement.name}</p>}
+              {message.action && <ActionControl action={message.action} onConfirm={() => void confirm(message.id)} />}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {pending && (
+        <p className="texte-secondaire" role="status">
+          L’assistant répond…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="avis">
+          {error}
+        </p>
+      )}
+    </Sheet>
   )
 }
 
 function ActionControl({ action, onConfirm }: { action: ChatAction; onConfirm(): void }) {
-  if (action.status === 'done') return <p className="muted">C’est noté.</p>
+  if (action.status === 'done') return <p className="message__note">C’est noté.</p>
 
   return (
-    <div className="stack">
-      {action.status === 'failed' && (
-        <p className="notice notice--warn">L’enregistrement a échoué. Réessayez.</p>
-      )}
-      <button
-        type="button"
-        className="button button--ghost"
-        disabled={action.status === 'saving'}
-        onClick={onConfirm}
-      >
+    <div className="message__action">
+      {action.status === 'failed' && <p className="message__note">L’enregistrement a échoué. Réessayez.</p>}
+      <button type="button" className="choix" disabled={action.status === 'saving'} onClick={onConfirm}>
         {ACTION_LABELS[action.type]}
       </button>
     </div>

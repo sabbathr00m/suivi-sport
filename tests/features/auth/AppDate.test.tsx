@@ -6,9 +6,16 @@ vi.mock('../../../src/features/auth/useSession', () => ({
   useSession: () => ({ session: { user: { id: 'u1' } } as unknown as Session, loading: false }),
 }))
 vi.mock('../../../src/lib/supabase', () => ({ supabase: { auth: { signOut: vi.fn() } } }))
-vi.mock('../../../src/features/session/SessionPage', () => ({
-  SessionPage: ({ date }: { date: Date }) => <p>Séance du {date.toISOString()}</p>,
+vi.mock('../../../src/features/session/SessionMode', () => ({ SessionMode: () => null }))
+vi.mock('../../../src/features/session/useSessionLog', () => ({
+  useSessionLog: () => ({ loading: false, error: false, day: null, sets: [], ended: false, lastSetAt: null }),
 }))
+vi.mock('../../../src/features/today/TodayPage', () => ({
+  TodayPage: ({ date }: { date: Date }) => <p>Séance du {date.toISOString()}</p>,
+}))
+vi.mock('../../../src/features/measurements/BodyDetail', () => ({ BodyDetail: () => null }))
+vi.mock('../../../src/features/browse/BrowsePage', () => ({ BrowsePage: () => null }))
+vi.mock('../../../src/features/review/ReviewPage', () => ({ ReviewPage: () => null }))
 
 import App from '../../../src/App'
 

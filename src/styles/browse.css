@@ -1,0 +1,250 @@
+/* Onglet Parcourir et pages de détail (conception, §8.4 ; maquettes 8:187, 9:291, 14:739). */
+
+/* — Tuiles — */
+
+.tuiles-parcourir {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tuile-parcourir {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 148px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte);
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tuile-parcourir:active {
+  opacity: 0.8;
+}
+
+.tuile-parcourir--squelette {
+  justify-content: flex-end;
+  cursor: default;
+}
+
+.tuile-parcourir__entete {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-secondaire);
+  font-weight: 600;
+}
+
+.tuile-parcourir__chiffres {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.tuile-parcourir__valeur {
+  font-family: var(--police-chiffres);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuile-parcourir__sous {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
+
+.tuile-parcourir__graphique {
+  margin-top: auto;
+}
+
+/* Les 7 jours de la semaine sur une ligne : les ronds rétrécissent avec la tuile. */
+.tuile-parcourir__jours {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: auto;
+}
+
+.tuile-parcourir__jours .semaine__jour {
+  width: 100%;
+  max-width: 26px;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* — Autres mesures — */
+
+.autres-mesures {
+  gap: 4px;
+}
+
+.autres-mesures__titre {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  font-weight: 600;
+}
+
+.autres-mesures__liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.autres-mesures__liste li + li {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.mesure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--texte-principal);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mesure__nom {
+  flex: 1;
+  min-width: 0;
+}
+
+.mesure__valeur {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mesure > .icone:last-child {
+  flex: none;
+  color: var(--texte-secondaire);
+}
+
+/* — Pages de détail — */
+
+.detail__retour {
+  display: flex;
+}
+
+.detail__titre {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.detail__vide {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+.heros {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.heros__libelle {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.heros__valeur {
+  font-family: var(--police-chiffres);
+  font-size: 2.4rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.heros__periode {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+}
+
+.carte__titre-seul {
+  font-size: var(--t-carte);
+  font-weight: 600;
+}
+
+.carte__surtitre {
+  color: var(--texte-secondaire);
+  font-size: var(--t-legende);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.carte__chiffre-unite {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* Phases de la nuit : nom, durée, part. */
+.phases {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-secondaire);
+}
+
+.phases tr + tr {
+  border-top: 1px solid var(--ligne-grille);
+}
+
+.phases th,
+.phases td {
+  padding: 8px 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.phases th {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.phases__pastille {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.phases__duree {
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.phases__part {
+  width: 4.5ch;
+  color: var(--texte-secondaire);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Note du détail Cœur : des repères, pas un avis médical. */
+.note-sante {
+  padding: 14px 16px;
+  border-radius: var(--rayon-tuile);
+  background: var(--fond-carte-2);
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+}
