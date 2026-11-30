@@ -175,7 +175,26 @@ test('le bilan interroge le palier deep avec les signaux et les chiffres de la s
   const sent = JSON.stringify(request)
   expect(sent).toContain('Presse à cuisses')
   expect(sent).toContain('40 kg')
-  expect(sent).toContain('3 séances sur 4')
+  expect(sent).toContain('3 faites pour un objectif de 4')
+})
+
+test('assiduité et protéines se décrivent sur leurs semaines complètes, face à l objectif', async () => {
+  const adherence: Signal = { kind: 'low_adherence', detail: { done: 3, planned: 6, rate: 0.5, windowDays: 14 } }
+  const protein: Signal = {
+    kind: 'protein_deficit',
+    detail: { missedDays: 4, loggedDays: 6, windowDays: 7, averageProteinG: 104, targetG: 120 },
+  }
+
+  await review({ signals: [adherence, protein], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  const message = request.messages[0].content as string
+  expect(message).toContain(
+    'Assiduité faible : 3 séances faites pour un objectif de 6 sur les deux dernières semaines complètes (50 %).',
+  )
+  expect(message).toContain(
+    'Déficit de protéines : cible de 120 g manquée 4 jours sur 6 saisis, sur la semaine du lundi au dimanche (moyenne 104 g).',
+  )
 })
 
 test('le bilan s appuie sur la même fiche d expert que l assistant', async () => {

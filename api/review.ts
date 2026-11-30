@@ -40,6 +40,7 @@ Forme d’une proposition :
 Commentaire de la semaine (champ commentary, une chaîne par phrase) :
 - Deux à quatre phrases, de ${COMMENTARY_MAX_LENGTH} caractères au plus ; chacune cite au moins un chiffre fourni.
 - Reliez entraînement, protéines, poids et montre quand les données s’y prêtent.
+- Les séances se font n’importe quel jour, dans l’ordre du programme : jugez-les au nombre fait dans la semaine face à son objectif, jamais à des jours prévus.
 - Jamais le mot « calorie » : vous n’avez aucune donnée de calories. Si besoin, parlez de déficit énergétique.
 - Aucune conclusion médicale : une fréquence cardiaque au repos en hausse ou une variabilité en baisse se lit seulement comme une récupération moins bonne.
 - Des données incomplètes se signalent, elles ne s’interprètent pas.
@@ -103,13 +104,15 @@ function describeSignal(signal: Signal): string {
       const { exercise, slug, sessions, loadKg, since } = signal.detail
       return `Stagnation : ${exercise} (${slug}), ${sessions} séances de suite à ${fr(loadKg)} kg sans valider toutes les séries, depuis le ${longDay(since)}.`
     }
+    // Période du bilan (décision du 30/11/2026) : la dernière semaine complète, du lundi au
+    // dimanche ; l'assiduité, sur les deux dernières, face aux objectifs de séances.
     case 'protein_deficit': {
-      const { targetG, missedDays, loggedDays, windowDays, averageProteinG } = signal.detail
-      return `Déficit de protéines : cible de ${targetG} g manquée ${missedDays} jours sur ${loggedDays} saisis, sur les ${windowDays} derniers jours (moyenne ${fr(averageProteinG)} g).`
+      const { targetG, missedDays, loggedDays, averageProteinG } = signal.detail
+      return `Déficit de protéines : cible de ${targetG} g manquée ${missedDays} jours sur ${loggedDays} saisis, sur la semaine du lundi au dimanche (moyenne ${fr(averageProteinG)} g).`
     }
     case 'low_adherence': {
-      const { done, planned, windowDays, rate } = signal.detail
-      return `Assiduité faible : ${done} séances faites sur ${planned} prévues en ${windowDays} jours (${Math.round(rate * 100)} %).`
+      const { done, planned, rate } = signal.detail
+      return `Assiduité faible : ${done} séances faites pour un objectif de ${planned} sur les deux dernières semaines complètes (${Math.round(rate * 100)} %).`
     }
     case 'weight_plateau': {
       const { slopeKgPerWeek, weighIns, from, to } = signal.detail
@@ -165,7 +168,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
     ...signals.map((signal) => `- ${describeSignal(signal)}`),
     '',
     'Chiffres de la période :',
-    `- Séances : ${sessions.done} séances sur ${sessions.planned} prévues.`,
+    `- Séances : ${sessions.done} faites pour un objectif de ${sessions.planned} cette semaine.`,
     `- Protéines : cible de ${protein.targetG} g atteinte ${protein.daysMet} jours sur ${protein.daysLogged} saisis.`,
     `- Poids moyen : ${weight.averageKg === null ? 'pas de pesée' : `${fr(weight.averageKg)} kg`} ; tendance ${
       weight.trendKgPerWeek === null ? 'inconnue' : `${fr(weight.trendKgPerWeek, 2)} kg par semaine`

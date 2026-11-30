@@ -16,7 +16,7 @@ export type ChatContext =
       kind: 'session'
       /** Jour calendaire à Paris, `yyyy-MM-dd`. */
       day: string
-      /** Jour de programme du jour, ou `null` un jour de repos. */
+      /** Séance commencée ce jour-là, sinon la suivante du programme ; `null` sans programme. */
       programDayId: string | null
       sessionName: string | null
       exerciseId: string | null
