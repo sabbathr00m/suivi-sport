@@ -42,6 +42,8 @@ const snapshot: CoachSnapshot = {
     { day: '2026-11-30', name: 'Bas du corps A', status: 'done' },
     { day: '2026-11-27', name: 'Haut du corps B', status: 'partial' },
   ],
+  // Lundi 16 novembre : le mercredi 2 décembre tombe en semaine 3 du programme.
+  firstSessionDay: '2026-11-16',
   todaySets: [
     { exercise: 'Presse à cuisses', unit: 'reps', sets: [{ loadKg: 40, reps: 10 }, { loadKg: 42.5, reps: 8 }] },
     { exercise: 'Gainage', unit: 'seconds', sets: [{ loadKg: null, reps: 45 }] },
@@ -57,6 +59,12 @@ const snapshot: CoachSnapshot = {
           { name: 'Gainage', sets: 3, repsMin: 30, repsMax: 45, unit: 'seconds', tracksLoad: false, lastLoadKg: null },
         ],
       },
+      ...['Haut du corps A', 'Bas du corps B', 'Haut du corps B'].map((name) => ({
+        name,
+        exercises: [
+          { name: 'Rowing', sets: 3, repsMin: 8, repsMax: 10, unit: 'reps' as const, tracksLoad: true, lastLoadKg: 30 },
+        ],
+      })),
     ],
   },
   watch: { steps: [8000, 8400, 7900, 8600, 8100, 8200], sleepHours: [7, 6.5, 7.5, 6, 7, 7.2, 7.1], restingHr: [61, 60, 62], hrv: [] },
@@ -70,6 +78,7 @@ const empty: CoachSnapshot = {
   nutrition: [],
   measurements: [],
   sessions: [],
+  firstSessionDay: null,
   todaySets: [],
   program: null,
   watch: { steps: [], sleepHours: [], restingHr: [], hrv: [] },
@@ -102,11 +111,18 @@ test('les pesées vont de la plus récente à la plus ancienne, avec l évolutio
   expect(text).toContain('Évolution : −1,7 kg et −2 cm en 21 jours.')
 })
 
-test('les séances de la semaine se comptent depuis lundi', () => {
+test('les séances de la semaine se comptent depuis lundi, face à l objectif de la semaine du programme', () => {
   const text = describeCoach(snapshot)
 
   expect(text).toContain('lun. 30 nov. Bas du corps A, faite ; ven. 27 nov. Haut du corps B, commencée.')
-  expect(text).toContain('Depuis lundi : 1 séance.')
+  expect(text).toContain('Cette semaine (semaine 3 du programme) : 1 séance faite, pour un objectif de 3.')
+})
+
+test('avant la première séance, l objectif est celui de la semaine 1', () => {
+  const text = describeCoach({ ...snapshot, sessions: [], firstSessionDay: null })
+
+  expect(text).toContain('Séances de programme : aucune enregistrée.')
+  expect(text).toContain('Cette semaine (semaine 1 du programme) : 0 séance faite, pour un objectif de 2.')
 })
 
 test('les séries du jour sont données par exercice, en secondes pour un gainage sans charge', () => {

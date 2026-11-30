@@ -68,7 +68,7 @@ test('les pesées et les séances partent de la plus récente', async () => {
     ],
   })
 
-  const { measurements, sessions } = await load()
+  const { measurements, sessions, firstSessionDay } = await load()
 
   expect(measurements).toEqual([
     { day: '2026-11-30', weightKg: 92.4, waistCm: 101 },
@@ -78,6 +78,8 @@ test('les pesées et les séances partent de la plus récente', async () => {
     { day: '2026-11-30', name: 'Bas du corps A', status: 'done' },
     { day: '2026-11-27', name: 'Haut du corps B', status: 'partial' },
   ])
+  // La première séance de programme fixe la semaine du programme, donc l'objectif de séances.
+  expect(firstSessionDay).toBe('2026-11-27')
 })
 
 test('le programme actif donne ses séances dans l ordre, et la charge la plus lourde de la dernière séance de chaque exercice', async () => {

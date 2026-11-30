@@ -25,6 +25,7 @@ const snapshot: CoachSnapshot = {
   nutrition: [],
   measurements: [{ day: '2026-11-30', weightKg: 92.4, waistCm: 101 }],
   sessions: [],
+  firstSessionDay: null,
   todaySets: [],
   program: null,
   watch: { steps: [], sleepHours: [], restingHr: [], hrv: [] },

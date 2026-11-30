@@ -36,7 +36,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
   return {
     async loadSnapshot(today) {
       const from = addDays(today, -COACH_WINDOW_DAYS)
-      const [profile, nutrition, measurements, sessions, days, health, sleep, review, proposals, sets] =
+      const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets] =
         await Promise.all([
           db.from('profile').select('height_cm, protein_target_g, weekly_loss_target_kg, quick_meals').single(),
           db
@@ -58,6 +58,14 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             .lte('session_date', today)
             .order('session_date', { ascending: false })
             .limit(SESSIONS),
+          // La première séance de programme : elle fixe la semaine du programme, donc l'objectif.
+          db
+            .from('sessions')
+            .select('session_date')
+            .not('program_day_id', 'is', null)
+            .order('session_date')
+            .limit(1)
+            .maybeSingle(),
           db
             .from('program_days')
             .select(
@@ -93,7 +101,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             .eq('sessions.session_date', today)
             .order('performed_at'),
         ])
-      for (const result of [profile, nutrition, measurements, sessions, days, health, sleep, review, proposals, sets]) {
+      for (const result of [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets]) {
         if (result.error) throw result.error
       }
       if (!profile.data) throw new Error('Profil introuvable.')
@@ -153,6 +161,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           name: row.program_days?.name ?? null,
           status: row.status,
         })),
+        firstSessionDay: firstSession.data?.session_date ?? null,
         todaySets,
         program:
           programDays.length === 0

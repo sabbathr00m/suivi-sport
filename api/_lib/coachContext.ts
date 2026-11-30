@@ -1,5 +1,6 @@
 import { formatNumber, formatSigned } from '../../src/lib/format.js'
-import { addDays, daysBetween, isoWeekday } from '../../src/lib/domain/week.js'
+import { mondayOf, programWeekOf, weekTarget } from '../../src/lib/domain/schedule.js'
+import { addDays, daysBetween } from '../../src/lib/domain/week.js'
 import type { Proposal } from './schemas.js'
 
 export type Meal = { label: string; grams: number }
@@ -28,6 +29,8 @@ export type CoachSnapshot = {
   measurements: { day: string; weightKg: number; waistCm: number }[]
   /** Dernières séances de programme, de la plus récente à la plus ancienne. */
   sessions: { day: string; name: string | null; status: 'done' | 'partial' | 'skipped' }[]
+  /** Première séance de programme : elle fixe la semaine du programme, donc l'objectif de séances. */
+  firstSessionDay: string | null
   /** Séries enregistrées aujourd'hui, par exercice, dans l'ordre où elles ont été faites. */
   todaySets: { exercise: string; unit: 'reps' | 'seconds'; sets: { loadKg: number | null; reps: number }[] }[]
   /** Programme actif, ses séances dans l'ordre, ou `null` s'il est introuvable. */
@@ -152,16 +155,31 @@ function describeMeasurements({ measurements }: CoachSnapshot): string[] {
   return lines
 }
 
-function describeSessions({ today, sessions }: CoachSnapshot): string {
-  if (sessions.length === 0) return '- Séances de programme : aucune enregistrée.'
-  const monday = addDays(today, 1 - isoWeekday(today))
+/**
+ * Séances récentes, puis celles de la semaine face à son objectif (séance suivante, 30/11/2026) :
+ * les séances se font n'importe quel jour, seul leur nombre compte.
+ */
+function describeSessions({ today, sessions, firstSessionDay, program }: CoachSnapshot): string[] {
   const items = sessions.map(
     (session) => `${shortDay(session.day)} ${session.name ?? 'séance'}, ${STATUS_LABELS[session.status]}`,
   )
-  const thisWeek = sessions.filter((session) => session.day >= monday && session.status !== 'skipped').length
-  return `- Séances de programme récentes, la plus récente d’abord : ${items.join(' ; ')}. Depuis lundi : ${thisWeek} séance${
-    thisWeek > 1 ? 's' : ''
-  }.`
+  const lines = [
+    sessions.length === 0
+      ? '- Séances de programme : aucune enregistrée.'
+      : `- Séances de programme récentes, la plus récente d’abord : ${items.join(' ; ')}.`,
+  ]
+  const monday = mondayOf(today)
+  const done = sessions.filter((session) => session.day >= monday && session.status !== 'skipped').length
+  const plural = done > 1 ? 's' : ''
+  if (program) {
+    const target = weekTarget(firstSessionDay, program.days.length, monday, today)
+    lines.push(
+      `- Cette semaine (semaine ${programWeekOf(firstSessionDay, today)} du programme) : ${done} séance${plural} faite${plural}, pour un objectif de ${target}.`,
+    )
+  } else if (sessions.length > 0) {
+    lines.push(`- Depuis lundi : ${done} séance${plural}.`)
+  }
+  return lines
 }
 
 function describeTodaySets({ todaySets }: CoachSnapshot): string {
@@ -255,7 +273,7 @@ export function describeCoach(snapshot: CoachSnapshot): string {
     describeToday(snapshot),
     describePreviousDays(snapshot),
     ...describeMeasurements(snapshot),
-    describeSessions(snapshot),
+    ...describeSessions(snapshot),
     describeTodaySets(snapshot),
     ...describeProgram(snapshot),
     describeWatch(snapshot),
