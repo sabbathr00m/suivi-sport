@@ -10,7 +10,7 @@ type Props = {
   set: SessionSet
   /** Rang de la série dans son exercice, celui des pastilles ; à défaut, son numéro. */
   position?: number
-  /** Seule la dernière série d'un exercice se supprime : son numéro peut se libérer. */
+  /** Seule la dernière série d'un exercice se supprime. */
   isLast: boolean
   /** Unité et pas de la charge : « kg » ou « kg par haltère ». */
   unit: string

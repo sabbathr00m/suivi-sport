@@ -57,9 +57,9 @@ export type SessionLog = {
   retryFailed(): Promise<void>
   /** Corrige une série : elle est réécrite sous le même numéro. */
   updateSet(key: string, change: { loadKg: number | null; reps: number }): Promise<void>
-  /** Supprime la dernière série de l'exercice, la seule dont le numéro peut se libérer. */
+  /** Supprime la dernière série de l'exercice ; son numéro n'est jamais repris. */
   deleteLastSet(exerciseId: string): Promise<void>
-  /** Échec de la dernière suppression : la série reste affichée. */
+  /** Échec de la dernière suppression d'une série déjà en base : elle revient à l'écran. */
   deleteError: string | null
   /** Séance arrêtée avant la fin, notée sur l'appareil pour la journée. */
   ended: boolean

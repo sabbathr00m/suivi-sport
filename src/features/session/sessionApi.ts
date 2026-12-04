@@ -141,8 +141,8 @@ export async function fetchSetsOfDay(day: string): Promise<StoredSet[]> {
 export type SetSlot = { day: string; programDayId: string; exerciseId: string; setNumber: number }
 
 /**
- * Supprime une série en base. Seule la dernière série d'un exercice se supprime : le numéro
- * d'une nouvelle série est le nombre de séries plus un, et l'écriture écraserait une série du milieu.
+ * Supprime une série en base. L'écran ne propose que la dernière série d'un exercice ; son numéro
+ * n'est jamais repris par une nouvelle série (contrôle du 03/12, P4 et P5).
  */
 export async function deleteSet(input: SetSlot): Promise<void> {
   const session = await supabase

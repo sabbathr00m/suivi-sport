@@ -142,8 +142,10 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   function validate(at: number) {
     if (!current || !draft) return
     // Le second toucher d'un double toucher enregistrerait une série non faite, sur la série
-    // suivante, voire sur l'exercice suivant après la dernière série prévue (M2).
-    if (at - lastValidation.current < DOUBLE_TAP_MS) return
+    // suivante, voire sur l'exercice suivant après la dernière série prévue (M2). Un toucher daté
+    // avant le précédent (une autre horloge) n'en est pas un : « Valider » ne se bloque jamais.
+    const gap = at - lastValidation.current
+    if (gap >= 0 && gap < DOUBLE_TAP_MS) return
     const loadKg = current.tracksLoad ? draft.load : null
     if (current.tracksLoad && !(loadKg !== null && loadKg > 0)) {
       setInvalid('La charge doit être supérieure à 0 kg.')

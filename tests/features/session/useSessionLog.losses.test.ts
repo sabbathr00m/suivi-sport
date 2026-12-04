@@ -333,6 +333,32 @@ test('M1 : une relecture ratée garde la séance et la saisie', async () => {
   expect(stored('presse', 2)).toEqual({ loadKg: 40, reps: 9 })
 })
 
+test('minuit : une série en échec de la veille repart vers son jour, jamais sous la date du jour', async () => {
+  // Lundi soir en salle, sans réseau : la série 1 échoue et reste sur l'appareil.
+  api.saveSet.mockRejectedValue(new Error('Failed to fetch'))
+  const view = renderHook(({ date }) => useSessionLog(date), { initialProps: { date: monday } })
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  await act(() => view.result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 }))
+  expect(view.result.current.sets).toMatchObject([{ setNumber: 1, sync: 'failed' }])
+
+  // Mardi matin, l'app est reprise toujours sans réseau : la lecture du jour échoue.
+  api.fetchNextProgramDay.mockRejectedValue(new Error('Failed to fetch'))
+  api.fetchSetsOfDay.mockRejectedValue(new Error('Failed to fetch'))
+  view.rerender({ date: new Date('2026-11-17T06:00:00Z') })
+  await waitFor(() => expect(view.result.current.error).toBe(true))
+  expect(view.result.current.sets).toEqual([])
+
+  // Le réseau revient : la série de lundi part vers lundi, et seulement vers lundi.
+  api.saveSet.mockImplementation(async (input: Slot & Values) => writeToDb(input))
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+  await waitFor(() => expect(stored('presse', 1)).toEqual({ loadKg: 40, reps: 10 }))
+  const days = api.saveSet.mock.calls.map(([input]) => (input as Slot).day)
+  expect(days.filter((day) => day !== '2026-11-16')).toEqual([])
+  expect(queued()).toEqual([])
+})
+
 test('une relecture partie pendant une écriture ne fait pas passer la série en échec', async () => {
   const { result } = await ready()
   const slow = gate()

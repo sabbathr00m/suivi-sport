@@ -103,6 +103,21 @@ test('témoin : deux séries validées à plus d’une seconde d’écart sont d
   expect(logSet).toHaveBeenCalledTimes(2)
 })
 
+test('témoin : un toucher daté avant le précédent (une autre horloge) n’est jamais pris pour un double toucher', async () => {
+  const user = userEvent.setup()
+  show()
+  const now = Date.now()
+
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+  vi.spyOn(Date, 'now').mockReturnValue(now - 60_000)
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+  vi.spyOn(Date, 'now').mockReturnValue(now - 58_000)
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledTimes(3)
+})
+
 test('M1 : rouvert sans réglage touché, le mode séance reprend la dernière série du jour', () => {
   // Le mode séance remonté (app relancée par iOS) : 42,5 kg × 8 à la dernière série, au lieu des
   // 40 kg × 10 proposés.

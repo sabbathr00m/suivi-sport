@@ -301,6 +301,17 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
     if (first) {
       setLoading(true)
       setError(false)
+      if (shownDay.current !== null) {
+        // Un autre jour commence (l'app reprise après minuit) : rien de la veille ne reste affiché,
+        // ni ne repart sous la date du jour. Ce qu'elle n'a pas envoyé reste dans la file de son
+        // jour, que flushEarlierDays lui envoie ; une suppression de la veille qui échoue ne
+        // remet rien à l'écran.
+        shownDay.current = null
+        programDayRef.current = null
+        setProgramDay(null)
+        setLastSetAt(null)
+        update([])
+      }
     }
     setEnded(readEnded(day))
     setDeleteError(null)
