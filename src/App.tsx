@@ -10,6 +10,7 @@ import { TrainingDetail } from './features/browse/TrainingDetail'
 import { ChatPanel } from './features/chat/ChatPanel'
 import type { ChatContext } from './features/chat/types'
 import { BodyDetail } from './features/measurements/BodyDetail'
+import { createNutritionDays, NutritionDaysContext } from './features/nutrition/nutritionDays'
 import { ProteinDetail } from './features/nutrition/ProteinDetail'
 import { ReviewPage } from './features/review/ReviewPage'
 import { SessionMode } from './features/session/SessionMode'
@@ -97,6 +98,16 @@ function LaunchCheck({ date, onDecide }: { date: Date; onDecide(open: boolean): 
 }
 
 function Shell({ email, today }: { email: string; today: Date }) {
+  // Une seule copie de chaque journée de repas pour tous les écrans, mode séance compris.
+  const [nutritionDays] = useState(createNutritionDays)
+  return (
+    <NutritionDaysContext.Provider value={nutritionDays}>
+      <ShellScreens email={email} today={today} />
+    </NutritionDaysContext.Provider>
+  )
+}
+
+function ShellScreens({ email, today }: { email: string; today: Date }) {
   const { route, openTab, openDetail, openSession, back } = useNavigation()
   const [profileOpen, setProfileOpen] = useState(false)
   const [assistant, setAssistant] = useState<ChatContext | null>(null)

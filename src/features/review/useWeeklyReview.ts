@@ -90,8 +90,10 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   const [established, setEstablished] = useState(false)
   const [sync, setSync] = useState<SyncState>('never')
   const [waitingForSync, setWaitingForSync] = useState(false)
-  // Levée de l'attente : une fois demandée, elle vaut pour la durée de l'écran.
+  // Levée de l'attente : une fois demandée, elle vaut pour la semaine en cours.
   const skipWait = useRef(false)
+  // Semaine à laquelle appartient la lecture affichée.
+  const shownWeek = useRef(weekOf)
   const now = useRef(date)
   useEffect(() => {
     now.current = date
@@ -99,6 +101,15 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
 
   useEffect(() => {
     let active = true
+
+    // Nouvelle semaine sans rechargement : la lecture de la précédente ne reste pas affichée
+    // sous la nouvelle période, et l'attente de la montre se demande de nouveau.
+    if (shownWeek.current !== weekOf) {
+      shownWeek.current = weekOf
+      skipWait.current = false
+      setCommentary([])
+      setEstablished(false)
+    }
 
     async function load() {
       const [{ data, names: exerciseNames }, { pending, history }, reviewed] = await Promise.all([

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { declareDeviation } from '../nutrition/nutritionApi'
+import { NutritionDaysContext } from '../nutrition/nutritionDays'
 import * as api from './chatApi'
 import type {
   ChatAction,
@@ -26,6 +27,8 @@ function requestContext(context: ChatContext, exercise: ChatExercise | null): Ch
 }
 
 export function useChat(context: ChatContext): ChatState {
+  // La journée de repas que montrent les autres écrans : l'écart déclaré ici doit y rester.
+  const nutritionDays = useContext(NutritionDaysContext)
   const exerciseId = context.kind === 'session' ? context.exerciseId : null
   // Une discussion sur une proposition y reste rattachée dans l'historique.
   const proposalId = context.kind === 'proposal' ? context.proposalId : null
@@ -140,12 +143,13 @@ export function useChat(context: ChatContext): ChatState {
         const current = contextRef.current
         if (current.kind !== 'session') throw new Error('Aucune déclaration hors séance.')
         await declareDeviation(current.day)
+        nutritionDays?.noteDeviationDeclared(current.day)
         setStatus('done')
       } catch {
         setStatus('failed')
       }
     },
-    [update],
+    [update, nutritionDays],
   )
 
   return { loading, exercise, messages, pending, error, send, confirm }
