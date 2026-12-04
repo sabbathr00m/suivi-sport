@@ -182,9 +182,10 @@ test('le mode séance s’affiche en plein écran, sans barre d’onglets', () =
 
   render(<App />)
 
-  expect(screen.getByText('Mode séance')).toBeInTheDocument()
+  expect(screen.getByText('Mode séance')).toBeVisible()
   expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument()
-  expect(screen.queryByText('Écran Aujourd’hui')).not.toBeInTheDocument()
+  // Les onglets restent montés dessous, cachés : en revenir ne les recharge pas.
+  expect(screen.getByText('Écran Aujourd’hui')).not.toBeVisible()
 })
 
 test('un détail s’ouvre dans son onglet, son retour porte le nom de l’onglet', () => {

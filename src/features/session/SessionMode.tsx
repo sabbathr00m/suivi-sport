@@ -27,6 +27,9 @@ type Props = {
 
 type Draft = { load: number | null; reps: number | null }
 
+/** Deux touchers sur « Valider » plus rapprochés que ça sont un double toucher, pas deux séries. */
+const DOUBLE_TAP_MS = 1000
+
 /** Mode séance plein écran (conception, §8.3 ; maquette 7:143). */
 export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   const { loading, error, reload, day, sets, logSet, retryFailed, updateSet, deleteLastSet, deleteError, endSession } =
@@ -43,6 +46,8 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   const dismissToast = useCallback(() => setToast(null), [])
   // Chaque validation a son bandeau : un nouveau numéro relance le délai d'annulation.
   const toastCount = useRef(0)
+  // Instant du toucher qui a validé la dernière série, pour ignorer le second d'un double toucher.
+  const lastValidation = useRef(Number.NEGATIVE_INFINITY)
 
   const exercises = day?.exercises ?? []
   const progress = sessionProgress(exercises, sets)
@@ -119,8 +124,12 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   const failed = sets.filter((set) => set.sync === 'failed').length
   const index = current ? exercises.indexOf(current) + 1 : null
   const timed = current?.unit === 'seconds'
+  // Sans réglage touché depuis l'ouverture (l'app relancée par iOS, par exemple), la série suivante
+  // reprend la dernière faite aujourd'hui, comme le font les réglages gardés d'une série à l'autre.
+  const lastSet = currentSets.at(-1)
   const draft: Draft | null = current
-    ? (drafts[current.exerciseId] ?? { load: startingLoad(current), reps: current.targetReps })
+    ? (drafts[current.exerciseId] ??
+      (lastSet ? { load: lastSet.loadKg, reps: lastSet.reps } : { load: startingLoad(current), reps: current.targetReps }))
     : null
 
   function change(field: keyof Draft, value: number | null) {
@@ -129,8 +138,12 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
     setDrafts((previous) => ({ ...previous, [current.exerciseId]: { ...draft, [field]: value } }))
   }
 
-  function validate() {
+  /** `at` : l'instant du toucher, celui de l'évènement. */
+  function validate(at: number) {
     if (!current || !draft) return
+    // Le second toucher d'un double toucher enregistrerait une série non faite, sur la série
+    // suivante, voire sur l'exercice suivant après la dernière série prévue (M2).
+    if (at - lastValidation.current < DOUBLE_TAP_MS) return
     const loadKg = current.tracksLoad ? draft.load : null
     if (current.tracksLoad && !(loadKg !== null && loadKg > 0)) {
       setInvalid('La charge doit être supérieure à 0 kg.')
@@ -145,6 +158,7 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
       return
     }
     setInvalid(null)
+    lastValidation.current = at
     const number = currentSets.length + 1
     const detail = loadKg !== null ? `${formatNumber(loadKg)} kg × ${draft.reps}` : timed ? `${draft.reps} s` : `${draft.reps} rép.`
     toastCount.current += 1
@@ -178,6 +192,14 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   ) : null
 
   const editedExercise = editing ? exercises.find((exercise) => exercise.exerciseId === editing.exerciseId) : undefined
+  // Rang de la série touchée parmi celles de son exercice, comme sur les pastilles : son numéro en
+  // base peut sauter une valeur après une suppression.
+  const editedPosition = editing
+    ? sets
+        .filter((set) => set.exerciseId === editing.exerciseId)
+        .sort((a, b) => a.setNumber - b.setNumber)
+        .findIndex((set) => set.key === editing.key) + 1
+    : 0
   const lastNumberOf = (exerciseId: string) =>
     Math.max(0, ...sets.filter((set) => set.exerciseId === exerciseId).map((set) => set.setNumber))
 
@@ -285,13 +307,14 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
               {invalid}
             </p>
           )}
-          <PrimaryButton onClick={validate}>Valider la série {currentSets.length + 1}</PrimaryButton>
+          <PrimaryButton onClick={(event) => validate(event.timeStamp)}>Valider la série {currentSets.length + 1}</PrimaryButton>
         </div>
       )}
 
       {editing && editedExercise && (
         <EditSetSheet
           set={editing}
+          position={editedPosition > 0 ? editedPosition : undefined}
           isLast={editing.setNumber === lastNumberOf(editing.exerciseId)}
           unit={loadUnit(editedExercise)}
           step={loadStep(editedExercise.equipment)}

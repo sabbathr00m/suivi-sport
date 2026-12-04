@@ -171,6 +171,8 @@ export async function deleteSet(input: SetSlot): Promise<void> {
   if (left.data.length > 0) return
   const removed = await supabase.from('sessions').delete().eq('id', session.data.id).neq('status', 'skipped')
   if (removed.error) throw removed.error
+  // La prochaine série crée une nouvelle séance, au lieu d'écrire dans celle-ci, qui n'existe plus (M3).
+  forgetSession(input.day, input.programDayId, session.data.id)
 }
 
 /** Une suppression a rendu la séance incomplète : « terminée » repasse à « partielle ». */
@@ -290,8 +292,10 @@ async function findOrCreateSession(day: string, programDayId: string): Promise<s
   return created.data.id
 }
 
+const sessionKey = (day: string, programDayId: string) => `${day}|${programDayId}`
+
 function sessionIdFor(day: string, programDayId: string): Promise<string> {
-  const key = `${day}|${programDayId}`
+  const key = sessionKey(day, programDayId)
   let pending = sessionIds.get(key)
   if (!pending) {
     pending = findOrCreateSession(day, programDayId)
@@ -300,6 +304,18 @@ function sessionIdFor(day: string, programDayId: string): Promise<string> {
     pending.catch(() => sessionIds.delete(key))
   }
   return pending
+}
+
+/** La séance `sessionId` a été supprimée : elle sort du cache si c'est elle qu'il garde. */
+function forgetSession(day: string, programDayId: string, sessionId: string) {
+  const key = sessionKey(day, programDayId)
+  const cached = sessionIds.get(key)
+  void cached?.then(
+    (id) => {
+      if (id === sessionId && sessionIds.get(key) === cached) sessionIds.delete(key)
+    },
+    () => {},
+  )
 }
 
 /** Toutes les séries prévues sont enregistrées : la séance passe au statut terminé. */
@@ -315,7 +331,8 @@ export async function markSessionDone(input: { day: string; programDayId: string
 
 /** Écrit une série. Rejouable sans doublon : même séance, même exercice, même numéro. */
 export async function saveSet(input: SaveSetInput): Promise<void> {
-  const sessionId = await sessionIdFor(input.day, input.programDayId)
+  const session = sessionIdFor(input.day, input.programDayId)
+  const sessionId = await session
   const { error } = await supabase.from('session_sets').upsert(
     {
       session_id: sessionId,
@@ -326,5 +343,11 @@ export async function saveSet(input: SaveSetInput): Promise<void> {
     },
     { onConflict: 'session_id,exercise_id,set_number' },
   )
-  if (error) throw error
+  if (error) {
+    // La séance a pu disparaître entre-temps (sa dernière série annulée ailleurs) : le prochain
+    // essai la cherche à nouveau, au lieu d'échouer jusqu'à la relance de l'app (M3).
+    const key = sessionKey(input.day, input.programDayId)
+    if (sessionIds.get(key) === session) sessionIds.delete(key)
+    throw error
+  }
 }

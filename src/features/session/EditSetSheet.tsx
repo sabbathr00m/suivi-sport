@@ -8,6 +8,8 @@ import type { SessionSet } from './types'
 
 type Props = {
   set: SessionSet
+  /** Rang de la série dans son exercice, celui des pastilles ; à défaut, son numéro. */
+  position?: number
   /** Seule la dernière série d'un exercice se supprime : son numéro peut se libérer. */
   isLast: boolean
   /** Unité et pas de la charge : « kg » ou « kg par haltère ». */
@@ -21,7 +23,7 @@ type Props = {
 }
 
 /** Feuille « Série 2 » : mêmes réglages que le mode séance, « Enregistrer », et « Supprimer la série » pour la dernière. */
-export function EditSetSheet({ set, isLast, unit, step, timed, onSave, onDelete, onClose }: Props) {
+export function EditSetSheet({ set, position, isLast, unit, step, timed, onSave, onDelete, onClose }: Props) {
   const tracksLoad = set.loadKg !== null
   const [load, setLoad] = useState<number | null>(set.loadKg)
   const [reps, setReps] = useState<number | null>(set.reps)
@@ -45,7 +47,7 @@ export function EditSetSheet({ set, isLast, unit, step, timed, onSave, onDelete,
 
   return (
     <Sheet
-      title={`Série ${set.setNumber}`}
+      title={`Série ${position ?? set.setNumber}`}
       onClose={onClose}
       footer={<PrimaryButton onClick={save}>Enregistrer</PrimaryButton>}
     >

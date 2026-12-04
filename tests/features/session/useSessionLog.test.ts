@@ -392,6 +392,7 @@ test('une charge acceptée le soir même d une séance vaut pour la séance suiv
 // — Corriger, annuler, terminer (tâche 14) —
 
 const QUEUE = 'suivi-sport:series-non-synchronisees:2026-11-16'
+const DELETIONS = 'suivi-sport:suppressions-en-attente:2026-11-16'
 
 test('modifier une série la réécrit sous le même numéro', async () => {
   api.fetchSetsOfDay.mockResolvedValue(setsOf('presse', 2, 40, 10))
@@ -446,17 +447,27 @@ test('supprimer la dernière série libère son numéro', async () => {
   expect(api.saveSet).toHaveBeenLastCalledWith(expect.objectContaining({ setNumber: 2 }))
 })
 
-test('une série non synchronisée se supprime sur l’iPhone seulement', async () => {
+test('une série non synchronisée se supprime de l’iPhone tout de suite, même hors réseau', async () => {
   api.saveSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.deleteSet.mockRejectedValueOnce(new Error('Failed to fetch'))
   const { result } = await ready()
   await act(() => result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 }))
   expect(localStorage.getItem(QUEUE)).not.toBeNull()
 
   await act(() => result.current.deleteLastSet('presse'))
 
-  expect(api.deleteSet).not.toHaveBeenCalled()
   expect(result.current.sets).toHaveLength(0)
+  expect(result.current.deleteError).toBeNull()
   expect(localStorage.getItem(QUEUE)).toBeNull()
+  // Elle a pu arriver en base sans réponse, avec sa séance : sa suppression attend le réseau.
+  expect(localStorage.getItem(DELETIONS)).not.toBeNull()
+
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+
+  await waitFor(() => expect(localStorage.getItem(DELETIONS)).toBeNull())
+  expect(api.deleteSet).toHaveBeenLastCalledWith({ day: '2026-11-16', programDayId: 'd1', exerciseId: 'presse', setNumber: 1 })
 })
 
 test('annuler une série encore en vol la supprime une fois écrite', async () => {
@@ -482,7 +493,7 @@ test('annuler une série encore en vol la supprime une fois écrite', async () =
   expect(result.current.sets).toHaveLength(0)
 })
 
-test('annuler une série en vol dont l’écriture échoue ne touche pas la base', async () => {
+test('annuler une série en vol dont l’écriture échoue la retire, et nettoie la base au passage', async () => {
   let failSave = () => {}
   api.saveSet.mockReturnValueOnce(new Promise<void>((_, reject) => (failSave = () => reject(new Error('Failed to fetch')))))
   const { result } = await ready()
@@ -499,12 +510,14 @@ test('annuler une série en vol dont l’écriture échoue ne touche pas la base
     await deleting
   })
 
-  expect(api.deleteSet).not.toHaveBeenCalled()
+  // L'écriture a pu arriver en base sans réponse (ou créer la séance) : la suppression y passe aussi.
+  expect(api.deleteSet).toHaveBeenCalledWith({ day: '2026-11-16', programDayId: 'd1', exerciseId: 'presse', setNumber: 1 })
   expect(result.current.sets).toHaveLength(0)
   expect(localStorage.getItem(QUEUE)).toBeNull()
+  expect(localStorage.getItem(DELETIONS)).toBeNull()
 })
 
-test('une série validée pendant une suppression attend son numéro', async () => {
+test('une série validée pendant une suppression s’affiche tout de suite, sans reprendre le numéro supprimé', async () => {
   api.fetchSetsOfDay.mockResolvedValue(setsOf('presse', 2, 40, 10))
   let finishDelete = () => {}
   api.deleteSet.mockReturnValueOnce(new Promise<void>((resolve) => (finishDelete = resolve)))
@@ -515,18 +528,22 @@ test('une série validée pendant une suppression attend son numéro', async () 
   act(() => {
     deleting = result.current.deleteLastSet('presse')
   })
+  // La série 2 quitte l'écran sans attendre la base.
+  expect(result.current.sets.map((set) => set.setNumber)).toEqual([1])
   act(() => {
     logging = result.current.logSet({ exerciseId: 'presse', loadKg: 42.5, reps: 10 })
   })
+  expect(result.current.sets.map((set) => set.setNumber)).toEqual([1, 3])
   await act(async () => {
     finishDelete()
     await deleting
     await logging
   })
 
-  // La série 2 supprimée, la nouvelle reprend le numéro 2 : ni trou, ni écrasement.
-  expect(api.saveSet).toHaveBeenLastCalledWith(expect.objectContaining({ setNumber: 2, loadKg: 42.5 }))
-  expect(result.current.sets.map((set) => set.setNumber)).toEqual([1, 2])
+  // Le numéro 2 reste pris tant que sa suppression n'a pas répondu : si elle n'a pas abouti, la
+  // nouvelle série n'écrase pas l'ancienne, et si elle aboutit après, elle ne l'emporte pas.
+  expect(api.saveSet).toHaveBeenLastCalledWith(expect.objectContaining({ setNumber: 3, loadKg: 42.5 }))
+  expect(result.current.sets.map((set) => set.setNumber)).toEqual([1, 3])
 })
 
 test('un échec de suppression garde la série et le dit', async () => {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { loadStep, nextLoad } from '../../lib/domain/progression'
 import { isoWeekday, parisDay } from '../../lib/domain/week'
 import * as api from './sessionApi'
+import { SessionLogContext } from './sessionLogContext'
 import type { ProgramDay, SessionLog, SessionSet, SetInput, SyncState } from './types'
 
 let nextKey = 0
@@ -10,77 +11,143 @@ const newKey = () => `set-${++nextKey}`
 /** Série gardée sur l'appareil ; son jour de programme permet de l'envoyer un autre jour. */
 type UnsyncedSet = Pick<SessionSet, 'exerciseId' | 'setNumber' | 'loadKg' | 'reps'> & { programDayId?: string }
 
+/** La place d'une série : son exercice et son numéro, uniques dans une séance en base. */
+type Slot = Pick<SessionSet, 'exerciseId' | 'setNumber'>
+
+/**
+ * Série annulée sans savoir si elle est en base : son écriture a échoué ou n'a pas répondu, mais
+ * elle a pu y arriver, avec sa séance. Sa suppression attend sur l'appareil que le réseau
+ * revienne, et son numéro reste pris d'ici là.
+ */
+type PendingDeletion = Slot & { programDayId: string }
+
 // Les séries pas encore écrites en base sont gardées sur l'appareil : elles survivent
 // à un changement d'onglet ou à un rechargement, tant qu'elles ne sont pas synchronisées.
+// Chaque changement ne touche que sa série : un autre écran, ou une réponse tardive, ne
+// réécrit jamais la file entière (perte P1 du contrôle du 03/12).
 const QUEUE_PREFIX = 'suivi-sport:series-non-synchronisees:'
 const storageKey = (day: string) => `${QUEUE_PREFIX}${day}`
+const DELETIONS_PREFIX = 'suivi-sport:suppressions-en-attente:'
+const deletionsKey = (day: string) => `${DELETIONS_PREFIX}${day}`
 // Une séance arrêtée avant la fin l'est pour la journée (conception, §8.3).
 const endedKey = (day: string) => `suivi-sport:seance-arretee:${day}`
 
 const DELETE_ERROR = 'La série n’a pas été supprimée. Vérifiez le réseau, puis réessayez.'
 
-function readUnsynced(day: string): UnsyncedSet[] {
+function readList<T>(key: string): T[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey(day)) ?? '[]')
-    return Array.isArray(parsed) ? (parsed as UnsyncedSet[]) : []
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(parsed) ? (parsed as T[]) : []
   } catch {
     return []
   }
 }
 
-function storeUnsynced(day: string, unsynced: UnsyncedSet[]) {
+function storeList(key: string, list: unknown[]) {
   try {
-    if (unsynced.length === 0) localStorage.removeItem(storageKey(day))
-    else localStorage.setItem(storageKey(day), JSON.stringify(unsynced))
+    if (list.length === 0) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(list))
   } catch {
     // Stockage indisponible (navigation privée, quota) : on garde au moins l'état en mémoire.
   }
 }
 
-function writeUnsynced(day: string, sets: SessionSet[], programDayId: string | undefined) {
-  storeUnsynced(
-    day,
-    sets
-      .filter((set) => set.sync !== 'synced')
-      .map(({ exerciseId, setNumber, loadKg, reps }) => ({ exerciseId, setNumber, loadKg, reps, programDayId })),
-  )
-}
+const sameSlot = (a: Slot, b: Slot) => a.exerciseId === b.exerciseId && a.setNumber === b.setNumber
 
-const sameValues = (a: UnsyncedSet, b: UnsyncedSet) =>
-  a.exerciseId === b.exerciseId && a.setNumber === b.setNumber && a.loadKg === b.loadKg && a.reps === b.reps
+const sameValues = (a: UnsyncedSet, b: UnsyncedSet) => sameSlot(a, b) && a.loadKg === b.loadKg && a.reps === b.reps
+
+const readUnsynced = (day: string) => readList<UnsyncedSet>(storageKey(day))
+
+/** Garde une série sur l'appareil jusqu'à sa réponse : à la place de celle de même numéro, sinon à la suite. */
+function keepQueued(day: string, set: UnsyncedSet) {
+  const queued = readUnsynced(day)
+  const index = queued.findIndex((item) => sameSlot(item, set))
+  if (index >= 0) queued[index] = set
+  else queued.push(set)
+  storeList(storageKey(day), queued)
+}
 
 /** Retire de la file d'un jour une série désormais en base (une correction plus récente reste). */
 function forgetQueued(day: string, set: UnsyncedSet) {
-  storeUnsynced(
-    day,
+  storeList(
+    storageKey(day),
     readUnsynced(day).filter((queued) => !sameValues(queued, set)),
   )
 }
 
-/** Jours antérieurs à `today` dont l'appareil garde des séries. */
+/** Retire de la file une série supprimée, quelles que soient ses valeurs. */
+function dropQueued(day: string, slot: Slot) {
+  storeList(
+    storageKey(day),
+    readUnsynced(day).filter((queued) => !sameSlot(queued, slot)),
+  )
+}
+
+const readDeletions = (day: string) => readList<PendingDeletion>(deletionsKey(day))
+
+function keepDeletion(day: string, deletion: PendingDeletion) {
+  storeList(deletionsKey(day), [...readDeletions(day).filter((item) => !sameSlot(item, deletion)), deletion])
+}
+
+function forgetDeletion(day: string, slot: Slot) {
+  storeList(
+    deletionsKey(day),
+    readDeletions(day).filter((item) => !sameSlot(item, slot)),
+  )
+}
+
+const toQueued = (set: SessionSet, programDayId: string | undefined): UnsyncedSet => ({
+  exerciseId: set.exerciseId,
+  setNumber: set.setNumber,
+  loadKg: set.loadKg,
+  reps: set.reps,
+  programDayId,
+})
+
+/** Supprime en base une série annulée hors réseau ; vrai si c'est fait, sinon elle reste notée. */
+async function sendDeletion(day: string, deletion: PendingDeletion): Promise<boolean> {
+  try {
+    await api.deleteSet({
+      day,
+      programDayId: deletion.programDayId,
+      exerciseId: deletion.exerciseId,
+      setNumber: deletion.setNumber,
+    })
+    forgetDeletion(day, deletion)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Jours antérieurs à `today` dont l'appareil garde des séries ou des suppressions. */
 function earlierQueuedDays(today: string): string[] {
   try {
-    return Object.keys(localStorage)
-      .filter((key) => key.startsWith(QUEUE_PREFIX))
-      .map((key) => key.slice(QUEUE_PREFIX.length))
-      .filter((day) => day < today)
+    const days = new Set<string>()
+    for (const key of Object.keys(localStorage)) {
+      for (const prefix of [QUEUE_PREFIX, DELETIONS_PREFIX]) {
+        if (key.startsWith(prefix)) days.add(key.slice(prefix.length))
+      }
+    }
+    return [...days].filter((day) => day < today)
   } catch {
     return []
   }
 }
 
-// Un seul envoi des jours précédents à la fois, même si Aujourd'hui et le mode séance le demandent.
-let flushing: Promise<{ sent: number; remaining: number }> | null = null
+// Un seul envoi des jours précédents à la fois, même si plusieurs écrans le demandent.
+let flushing: Promise<{ changed: number; remaining: number }> | null = null
 
 /**
  * Envoie les séries restées sur l'appareil des jours précédents (une séance finie hors réseau,
- * puis minuit) ; rend combien sont parties et combien restent à envoyer. Une ancienne série sans
- * jour de programme prend celui de son jour de la semaine.
+ * puis minuit), et leurs suppressions en attente ; rend combien de changements ont atteint la base
+ * et combien de séries restent à envoyer. Une ancienne série sans jour de programme prend celui de
+ * son jour de la semaine.
  */
-function flushEarlierDays(today: string): Promise<{ sent: number; remaining: number }> {
+function flushEarlierDays(today: string): Promise<{ changed: number; remaining: number }> {
   if (flushing) return flushing
   const run = (async () => {
-    let sent = 0
+    let changed = 0
     let remaining = 0
     for (const day of earlierQueuedDays(today)) {
       let fallbackId: string | null | undefined
@@ -96,13 +163,17 @@ function flushEarlierDays(today: string): Promise<{ sent: number; remaining: num
         try {
           await api.saveSet({ day, programDayId, exerciseId: set.exerciseId, setNumber: set.setNumber, loadKg: set.loadKg, reps: set.reps })
           forgetQueued(day, set)
-          sent++
+          changed++
         } catch {
           remaining++
         }
       }
+      // Une séance restée vide en base compterait comme faite, et déciderait de la suivante.
+      for (const deletion of readDeletions(day)) {
+        if (await sendDeletion(day, deletion)) changed++
+      }
     }
-    return { sent, remaining }
+    return { changed, remaining }
   })()
   flushing = run
   void run.finally(() => {
@@ -128,8 +199,7 @@ function writeEnded(day: string, ended: boolean) {
   }
 }
 
-const sameSlot = (a: UnsyncedSet, b: UnsyncedSet) =>
-  a.exerciseId === b.exerciseId && a.setNumber === b.setNumber
+const slotId = (slot: Slot) => `${slot.exerciseId}#${slot.setNumber}`
 
 /** Chaque exercice du jour a au moins ses séries prévues, toutes écrites en base. */
 const isComplete = (day: ProgramDay, sets: SessionSet[]) =>
@@ -144,7 +214,19 @@ function checkValues(loadKg: number | null, reps: number) {
   if (!(reps > 0)) throw new Error('Les répétitions doivent être supérieures à 0.')
 }
 
+/**
+ * Le journal de séance du jour. Dans l'app, la coquille en tient une seule copie pour tous ses
+ * écrans (`SessionLogContext`) : une seule file, un seul renvoi, et le mode séance retrouve sa
+ * séance telle quelle en revenant. Sans elle, ou pour un autre jour, l'appel tient la sienne.
+ */
 export function useSessionLog(date: Date): SessionLog {
+  const shared = useContext(SessionLogContext)
+  const fromShell = shared !== null && shared.day === parisDay(date)
+  const own = useDayLog(date, !fromShell)
+  return fromShell ? shared.log : own
+}
+
+function useDayLog(date: Date, enabled: boolean): SessionLog {
   const day = parisDay(date)
 
   const [loading, setLoading] = useState(true)
@@ -161,23 +243,32 @@ export function useSessionLog(date: Date): SessionLog {
   const [retryTick, setRetryTick] = useState(0)
   // Miroir synchrone de `sets` : deux saisies rapprochées doivent voir le même état.
   const setsRef = useRef<SessionSet[]>([])
+  // Jour des séries affichées : la première lecture d'un jour fait attendre l'écran, une relecture non.
+  const shownDay = useRef<string | null>(null)
   // Jour de programme chargé : il accompagne les séries gardées sur l'appareil.
   const programDayRef = useRef<ProgramDay | null>(null)
   // La séance n'est marquée terminée qu'une fois par jour affiché.
   const doneRef = useRef<string | null>(null)
   // Écriture en cours de chaque série : une correction ou une suppression attend sa réponse.
   const inflight = useRef(new Map<string, Promise<boolean>>())
-  // Suppression en cours : une série validée entre-temps attend de connaître son numéro.
-  const deleting = useRef<Promise<void> | null>(null)
+  // Séries en cours de suppression : leur numéro reste pris, et une relecture ne les fait pas revenir.
+  const removing = useRef(new Map<string, Slot>())
+  // Chaque saisie avance le compteur : une relecture partie avant ne remplace pas l'écran.
+  const revision = useRef(0)
+  // Un journal démonté ne renvoie plus rien de lui-même : un autre écran a pu corriger ou supprimer depuis.
+  const alive = useRef(true)
 
-  const update = useCallback(
-    (next: SessionSet[]) => {
-      setsRef.current = next
-      setSets(next)
-      writeUnsynced(day, next, programDayRef.current?.id)
-    },
-    [day],
-  )
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+
+  const update = useCallback((next: SessionSet[]) => {
+    setsRef.current = next
+    setSets(next)
+  }, [])
 
   const mark = useCallback(
     (key: string, change: { sync: SyncState; inDatabase?: boolean }) =>
@@ -185,12 +276,38 @@ export function useSessionLog(date: Date): SessionLog {
     [update],
   )
 
+  /**
+   * Numéro de la prochaine série d'un exercice : après le plus grand, affiché, gardé sur l'appareil
+   * ou en cours de suppression. Un numéro libéré par une suppression qui n'a peut-être pas abouti
+   * n'est jamais repris : la nouvelle série ne peut ni écraser une autre, ni être emportée par
+   * cette suppression (P4, P5). Un trou dans les numéros ne se voit pas : l'écran compte les séries.
+   */
+  const nextNumber = useCallback(
+    (exerciseId: string) => {
+      const taken = [...setsRef.current, ...readUnsynced(day), ...readDeletions(day), ...removing.current.values()]
+        .filter((slot) => slot.exerciseId === exerciseId)
+        .map((slot) => slot.setNumber)
+      return Math.max(0, ...taken) + 1
+    },
+    [day],
+  )
+
   useEffect(() => {
+    if (!enabled) return
     let active = true
-    setLoading(true)
-    setError(false)
+    // La première lecture d'un jour fait attendre l'écran. Une relecture le garde, et son échec
+    // n'efface rien : le mode séance reste utilisable hors réseau (M1).
+    const first = shownDay.current !== day
+    if (first) {
+      setLoading(true)
+      setError(false)
+    }
     setEnded(readEnded(day))
     setDeleteError(null)
+    // Une écriture encore en route au départ, ou une saisie faite pendant la lecture, rendrait ce
+    // qu'elle trouve plus ancien que l'écran : l'écran reste alors tel quel.
+    const startRevision = revision.current
+    const quiet = inflight.current.size === 0 && removing.current.size === 0
 
     async function load() {
       // La séance commencée aujourd'hui, sinon la suivante du programme, n'importe quel jour.
@@ -204,56 +321,77 @@ export function useSessionLog(date: Date): SessionLog {
       const history = base ? await api.fetchLoadHistory(targets, day) : {}
       if (!active) return
 
-      const loadedDay: ProgramDay | null =
-        base && {
-          ...base,
-          exercises: base.exercises.map((exercise) => {
-            const past = history[exercise.exerciseId] ?? []
-            // Une charge fixée par une proposition acceptée vaut pour la première séance de
-            // la nouvelle version ; ensuite, la règle de progression reprend la main. On
-            // compare des heures, pas des jours : une proposition acceptée le soir d'une
-            // séance vaut pour la suivante.
-            const since = Date.parse(base.versionCreatedAt)
-            const fixed =
-              exercise.targetLoadKg !== null &&
-              !past.some((entry) => entry.performedAt !== undefined && Date.parse(entry.performedAt) > since)
-            return {
-              ...exercise,
-              lastLoad: past.length > 0 ? past[past.length - 1].load : null,
-              // Le pas dépend du matériel : un haltère n'avance pas forcément comme une machine.
-              suggestedLoad: fixed ? exercise.targetLoadKg : nextLoad(past, loadStep(exercise.equipment)),
-            }
-          }),
-        }
-      programDayRef.current = loadedDay
-      setProgramDay(loadedDay)
+      if (first || (quiet && revision.current === startRevision)) {
+        const loadedDay: ProgramDay | null =
+          base && {
+            ...base,
+            exercises: base.exercises.map((exercise) => {
+              const past = history[exercise.exerciseId] ?? []
+              // Une charge fixée par une proposition acceptée vaut pour la première séance de
+              // la nouvelle version ; ensuite, la règle de progression reprend la main. On
+              // compare des heures, pas des jours : une proposition acceptée le soir d'une
+              // séance vaut pour la suivante.
+              const since = Date.parse(base.versionCreatedAt)
+              const fixed =
+                exercise.targetLoadKg !== null &&
+                !past.some((entry) => entry.performedAt !== undefined && Date.parse(entry.performedAt) > since)
+              return {
+                ...exercise,
+                lastLoad: past.length > 0 ? past[past.length - 1].load : null,
+                // Le pas dépend du matériel : un haltère n'avance pas forcément comme une machine.
+                suggestedLoad: fixed ? exercise.targetLoadKg : nextLoad(past, loadStep(exercise.equipment)),
+              }
+            }),
+          }
+        programDayRef.current = loadedDay
+        setProgramDay(loadedDay)
 
-      // Séries restées sur l'appareil : inconnues de la base, ou corrigées sans être réécrites.
-      const local = readUnsynced(day)
-      const merged: SessionSet[] = stored.map((remote) => {
-        const edited = local.find(
-          (item) => sameSlot(item, remote) && (item.loadKg !== remote.loadKg || item.reps !== remote.reps),
+        // Séries restées sur l'appareil : inconnues de la base, ou corrigées sans être réécrites.
+        // Une série dont la suppression attend sur l'appareil ne revient pas.
+        const local = readUnsynced(day)
+        const deletions = readDeletions(day)
+        const present = stored.filter((remote) => !deletions.some((deletion) => sameSlot(deletion, remote)))
+        // Relue, une série affichée garde sa clé : une correction ouverte sur elle la retrouve.
+        const keyOf = (slot: Slot) =>
+          (first ? undefined : setsRef.current.find((set) => sameSlot(set, slot))?.key) ?? newKey()
+        const merged: SessionSet[] = present.map((remote) => {
+          const edited = local.find(
+            (item) => sameSlot(item, remote) && (item.loadKg !== remote.loadKg || item.reps !== remote.reps),
+          )
+          const values = edited ?? remote
+          const fields = { exerciseId: values.exerciseId, setNumber: values.setNumber, loadKg: values.loadKg, reps: values.reps }
+          // Corrigée ou non, la série est en base : la supprimer devra la supprimer en base.
+          return { ...fields, key: keyOf(fields), sync: edited ? 'failed' : 'synced', inDatabase: true }
+        })
+        // Ce que la base a déjà, avec les mêmes valeurs, n'a plus à rester sur l'appareil.
+        for (const item of local) {
+          if (present.some((remote) => sameValues(item, remote))) forgetQueued(day, item)
+        }
+        const leftover = local.filter(
+          (item) =>
+            !present.some((remote) => sameSlot(item, remote)) &&
+            !deletions.some((deletion) => sameSlot(deletion, item)),
         )
-        const values = edited ?? remote
-        const fields = { exerciseId: values.exerciseId, setNumber: values.setNumber, loadKg: values.loadKg, reps: values.reps }
-        // Corrigée ou non, la série est en base : la supprimer devra la supprimer en base.
-        return { ...fields, key: newKey(), sync: edited ? 'failed' : 'synced', inDatabase: true }
-      })
-      const leftover = local.filter((item) => !stored.some((remote) => sameSlot(item, remote)))
-      const next = [
-        ...merged,
-        ...leftover.map(({ exerciseId, setNumber, loadKg, reps }) => ({
-          exerciseId,
-          setNumber,
-          loadKg,
-          reps,
-          key: newKey(),
-          sync: 'failed' as const,
-        })),
-      ]
-      update(next)
+        shownDay.current = day
+        update([
+          ...merged,
+          ...leftover.map(({ exerciseId, setNumber, loadKg, reps }) => ({
+            exerciseId,
+            setNumber,
+            loadKg,
+            reps,
+            key: keyOf({ exerciseId, setNumber }),
+            sync: 'failed' as const,
+          })),
+        ])
+
+        const times = stored.flatMap((set) => (set.performedAt ? [set.performedAt] : []))
+        setLastSetAt(times.length > 0 ? times.reduce((latest, time) => (Date.parse(time) > Date.parse(latest) ? time : latest)) : null)
+      }
       // Rien à toucher : ce qui est resté sur l'appareil repart tout seul.
-      if (next.some((set) => set.sync === 'failed')) setRetryTick((count) => count + 1)
+      if (setsRef.current.some((set) => set.sync === 'failed') || readDeletions(day).length > 0) {
+        setRetryTick((count) => count + 1)
+      }
       // Les séries d'un jour précédent (séance finie hors réseau, puis minuit) partent aussi, sans
       // retenir l'écran : un envoi en suspens ne bloque jamais le chargement. Si des séries partent
       // et qu'aucune n'est encore notée aujourd'hui, la séance du jour se choisit à nouveau, sur
@@ -261,20 +399,18 @@ export function useSessionLog(date: Date): SessionLog {
       void flushEarlierDays(day).then((flushed) => {
         if (!active) return
         setQueuedElsewhere(flushed.remaining)
-        if (flushed.sent > 0) {
+        if (flushed.changed > 0) {
           setEarlierSent((count) => count + 1)
           if (setsRef.current.length === 0) setAttempt((count) => count + 1)
         }
       })
-
-      const times = stored.flatMap((set) => (set.performedAt ? [set.performedAt] : []))
-      setLastSetAt(times.length > 0 ? times.reduce((latest, time) => (Date.parse(time) > Date.parse(latest) ? time : latest)) : null)
     }
 
     load()
       .catch(() => {
-        // Une lecture ratée n'est pas un jour de repos : on le dit, et on propose de réessayer.
-        if (active) setError(true)
+        // Une première lecture ratée n'est pas un jour de repos : on le dit, et on propose de
+        // réessayer. Une relecture ratée garde ce qui est affiché.
+        if (active && first) setError(true)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -283,15 +419,15 @@ export function useSessionLog(date: Date): SessionLog {
     return () => {
       active = false
     }
-  }, [day, attempt, update])
+  }, [day, attempt, enabled, update])
 
   const reload = useCallback(() => setAttempt((count) => count + 1), [])
 
   /** Écrit une série ; vrai si elle est en base. Les corrections et suppressions attendent cette réponse. */
   const send = useCallback(
     (set: SessionSet): Promise<boolean> => {
-      // Une réponse peut arriver après minuit, quand l'écran montre déjà un autre jour : elle ne
-      // touche alors qu'à la file de son propre jour, jamais aux séries affichées.
+      // Une réponse peut arriver après minuit, ou une fois la série supprimée : elle ne touche
+      // alors qu'à la file de son propre jour, jamais aux séries affichées.
       const shown = () => setsRef.current.some((candidate) => candidate.key === set.key)
       const writing = (async () => {
         if (!programDay) return false
@@ -304,10 +440,9 @@ export function useSessionLog(date: Date): SessionLog {
             loadKg: set.loadKg,
             reps: set.reps,
           })
-          if (!shown()) {
-            forgetQueued(day, set)
-            return true
-          }
+          // La base a ces valeurs ; une correction faite depuis reste sur l'appareil.
+          forgetQueued(day, set)
+          if (!shown()) return true
           mark(set.key, { sync: 'synced', inDatabase: true })
           if (doneRef.current !== day && isComplete(programDay, setsRef.current)) {
             doneRef.current = day
@@ -318,8 +453,8 @@ export function useSessionLog(date: Date): SessionLog {
           }
           return true
         } catch {
-          // La série reste à l'écran, marquée non synchronisée, pour être renvoyée plus tard ;
-          // un autre jour, elle reste dans la file du sien, envoyée au prochain chargement.
+          // La série reste à l'écran, marquée non synchronisée, et sur l'appareil, pour être
+          // renvoyée plus tard ; un autre jour, elle reste dans la file du sien.
           if (shown()) mark(set.key, { sync: 'failed' })
           return false
         }
@@ -336,14 +471,11 @@ export function useSessionLog(date: Date): SessionLog {
   const logSet = useCallback(
     async (input: SetInput) => {
       checkValues(input.loadKg, input.reps)
-      // Une suppression en cours libère un numéro : on l'attend avant de numéroter.
-      if (deleting.current) await deleting.current
+      const set: SessionSet = { ...input, key: newKey(), setNumber: nextNumber(input.exerciseId), sync: 'pending' }
 
-      const setNumber =
-        setsRef.current.filter((set) => set.exerciseId === input.exerciseId).length + 1
-      const set: SessionSet = { ...input, key: newKey(), setNumber, sync: 'pending' }
-
-      // Optimiste : la série s'affiche avant toute réponse du réseau.
+      // Optimiste : la série s'affiche avant toute réponse du réseau, et reste sur l'appareil jusqu'à elle.
+      revision.current += 1
+      keepQueued(day, toQueued(set, programDayRef.current?.id))
       update([...setsRef.current, set])
       setLastSetAt(new Date().toISOString())
       // Une série de plus reprend une séance arrêtée.
@@ -351,7 +483,7 @@ export function useSessionLog(date: Date): SessionLog {
       setEnded(false)
       await send(set)
     },
-    [day, send, update],
+    [day, nextNumber, send, update],
   )
 
   const updateSet = useCallback(
@@ -363,50 +495,68 @@ export function useSessionLog(date: Date): SessionLog {
       const current = setsRef.current.find((set) => set.key === key)
       if (!current) return
       const next: SessionSet = { ...current, ...change, sync: 'pending' }
+      revision.current += 1
+      keepQueued(day, toQueued(next, programDayRef.current?.id))
       update(setsRef.current.map((set) => (set.key === key ? next : set)))
       await send(next)
     },
-    [send, update],
+    [day, send, update],
   )
 
   const deleteLastSet = useCallback(
     async (exerciseId: string) => {
       if (!programDay) return
-      const target = setsRef.current
+      const shown = setsRef.current
+      const target = shown
         .filter((set) => set.exerciseId === exerciseId)
         .reduce<SessionSet | null>((last, set) => (!last || set.setNumber > last.setNumber ? set : last), null)
       if (!target) return
       setDeleteError(null)
+      const slot: Slot = { exerciseId, setNumber: target.setNumber }
+      const id = slotId(slot)
+      const position = shown.indexOf(target)
+      const wasComplete = isComplete(programDay, shown)
+      // Pas encore sûre d'être en base : la suppression est notée sur l'appareil, pour être faite
+      // même si l'app est fermée d'ici là (M4).
+      const known = target.sync === 'synced' || target.inDatabase === true
+      if (!known) keepDeletion(day, { programDayId: programDay.id, ...slot })
+      // Optimiste : la série quitte l'écran et l'appareil tout de suite, et son numéro reste pris.
+      // Une série validée entre-temps, ou un second « Annuler », vise une autre série (P4).
+      revision.current += 1
+      removing.current.set(id, slot)
+      update(shown.filter((set) => set.key !== target.key))
+      dropQueued(day, slot)
 
-      const removal = (async () => {
-        // Une série encore en vol : on ne sait qu'à sa réponse si elle est en base. Une série lue
-        // en base dont la correction a échoué y est toujours, avec ses anciennes valeurs.
+      try {
+        // Une série encore en vol : on ne sait qu'à sa réponse si elle est en base.
         const pending = inflight.current.get(target.key)
         const landed = pending ? await pending : false
-        const latest = setsRef.current.find((set) => set.key === target.key) ?? target
-        const written = landed || latest.sync === 'synced' || latest.inDatabase === true
-        const wasComplete = isComplete(programDay, setsRef.current)
-        if (written) {
-          try {
-            await api.deleteSet({ day, programDayId: programDay.id, exerciseId, setNumber: target.setNumber })
-          } catch {
-            setDeleteError(DELETE_ERROR)
+        try {
+          await api.deleteSet({ day, programDayId: programDay.id, ...slot })
+          forgetDeletion(day, slot)
+        } catch {
+          if (known || landed) {
+            // En base, et pas supprimée (ou réponse perdue) : la série revient à l'écran, et le dit.
+            forgetDeletion(day, slot)
+            if (shownDay.current === day) {
+              const back: SessionSet = landed ? { ...target, sync: 'synced', inDatabase: true } : target
+              const restored = [...setsRef.current]
+              restored.splice(Math.min(position, restored.length), 0, back)
+              update(restored)
+              if (back.sync !== 'synced') keepQueued(day, toQueued(back, programDay.id))
+              setDeleteError(DELETE_ERROR)
+            }
             return
           }
+          // Jamais confirmée en base : elle reste retirée de l'iPhone, et sa suppression en base
+          // repart avec les séries en attente.
         }
-        // Sinon elle n'existait que sur l'appareil : la retirer de la file suffit.
-        update(setsRef.current.filter((set) => set.key !== target.key))
         if (wasComplete && !isComplete(programDay, setsRef.current)) {
           doneRef.current = null
           api.markSessionPartial({ day, programDayId: programDay.id }).catch(() => {})
         }
-      })()
-
-      deleting.current = removal
-      try {
-        await removal
       } finally {
-        if (deleting.current === removal) deleting.current = null
+        removing.current.delete(id)
       }
     },
     [day, programDay, update],
@@ -418,14 +568,33 @@ export function useSessionLog(date: Date): SessionLog {
   }, [day])
 
   const retryFailed = useCallback(async () => {
-    for (const set of setsRef.current.filter((candidate) => candidate.sync === 'failed')) {
-      mark(set.key, { sync: 'pending' })
+    // Chaque série est relue à son tour : corrigée ou supprimée pendant un renvoi lent, c'est son
+    // état du moment qui part, ou rien (P2, P3).
+    const failed = setsRef.current.filter((candidate) => candidate.sync === 'failed').map((set) => set.key)
+    for (const key of failed) {
+      if (!alive.current) return
+      const set = setsRef.current.find((candidate) => candidate.key === key)
+      if (!set || set.sync !== 'failed') continue
+      mark(key, { sync: 'pending' })
       await send(set)
+    }
+    // Les annulations restées sur l'appareil ; celle encore en cours s'en charge elle-même.
+    for (const deletion of readDeletions(day)) {
+      const id = slotId(deletion)
+      if (!alive.current) return
+      if (removing.current.has(id)) continue
+      removing.current.set(id, deletion)
+      try {
+        await sendDeletion(day, deletion)
+      } finally {
+        removing.current.delete(id)
+      }
     }
     // Les jours précédents aussi, s'il en reste.
     const flushed = await flushEarlierDays(day)
+    if (!alive.current) return
     setQueuedElsewhere(flushed.remaining)
-    if (flushed.sent > 0) {
+    if (flushed.changed > 0) {
       setEarlierSent((count) => count + 1)
       // Sans série aujourd'hui, la séance du jour se choisit à nouveau, sur l'historique complet.
       if (setsRef.current.length === 0) setAttempt((count) => count + 1)
@@ -445,6 +614,7 @@ export function useSessionLog(date: Date): SessionLog {
 
   // Retour du réseau, retour dans l'app : ce qui attend repart, sans geste (revue finale).
   useEffect(() => {
+    if (!enabled) return
     const retry = () => {
       if (document.visibilityState !== 'visible') return
       void retryLatest.current()
@@ -455,23 +625,42 @@ export function useSessionLog(date: Date): SessionLog {
       window.removeEventListener('online', retry)
       document.removeEventListener('visibilitychange', retry)
     }
-  }, [])
+  }, [enabled])
 
-  return {
-    loading,
-    error,
-    reload,
-    day: programDay,
-    sets,
-    logSet,
-    retryFailed,
-    updateSet,
-    deleteLastSet,
-    deleteError,
-    ended,
-    endSession,
-    lastSetAt,
-    queuedElsewhere,
-    earlierSent,
-  }
+  return useMemo(
+    () => ({
+      loading,
+      error,
+      reload,
+      day: programDay,
+      sets,
+      logSet,
+      retryFailed,
+      updateSet,
+      deleteLastSet,
+      deleteError,
+      ended,
+      endSession,
+      lastSetAt,
+      queuedElsewhere,
+      earlierSent,
+    }),
+    [
+      loading,
+      error,
+      reload,
+      programDay,
+      sets,
+      logSet,
+      retryFailed,
+      updateSet,
+      deleteLastSet,
+      deleteError,
+      ended,
+      endSession,
+      lastSetAt,
+      queuedElsewhere,
+      earlierSent,
+    ],
+  )
 }

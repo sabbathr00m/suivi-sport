@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
 import { ProfileSheet } from './features/auth/ProfileSheet'
 import { useSession } from './features/auth/useSession'
@@ -13,6 +13,7 @@ import { BodyDetail } from './features/measurements/BodyDetail'
 import { createNutritionDays, NutritionDaysContext } from './features/nutrition/nutritionDays'
 import { ProteinDetail } from './features/nutrition/ProteinDetail'
 import { ReviewPage } from './features/review/ReviewPage'
+import { SessionLogContext } from './features/session/sessionLogContext'
 import { SessionMode } from './features/session/SessionMode'
 import { useSessionLog } from './features/session/useSessionLog'
 import { TodayPage } from './features/today/TodayPage'
@@ -97,12 +98,26 @@ function LaunchCheck({ date, onDecide }: { date: Date; onDecide(open: boolean): 
   return null
 }
 
+/**
+ * Le journal de séance du jour, tenu une seule fois pour toute la coquille : Aujourd'hui, le
+ * contrôle de lancement et le mode séance en partagent la même copie, donc la même file de séries
+ * en attente (pertes P1 à P5 du contrôle du 03/12).
+ */
+function SessionLogProvider({ date, children }: { date: Date; children: ReactNode }) {
+  const log = useSessionLog(date)
+  const day = parisDay(date)
+  const value = useMemo(() => ({ day, log }), [day, log])
+  return <SessionLogContext.Provider value={value}>{children}</SessionLogContext.Provider>
+}
+
 function Shell({ email, today }: { email: string; today: Date }) {
   // Une seule copie de chaque journée de repas pour tous les écrans, mode séance compris.
   const [nutritionDays] = useState(createNutritionDays)
   return (
     <NutritionDaysContext.Provider value={nutritionDays}>
-      <ShellScreens email={email} today={today} />
+      <SessionLogProvider date={today}>
+        <ShellScreens email={email} today={today} />
+      </SessionLogProvider>
     </NutritionDaysContext.Provider>
   )
 }
@@ -113,6 +128,10 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
   const [assistant, setAssistant] = useState<ChatContext | null>(null)
   // Lancée directement en mode séance, l'app n'a rien à vérifier.
   const [launchChecked, setLaunchChecked] = useState(() => route.session)
+  // Une fois ouvert, le mode séance reste monté, caché sous les onglets : y revenir retrouve ses
+  // réglages et son exercice en cours, même hors réseau (M1).
+  const [sessionOpened, setSessionOpened] = useState(route.session)
+  if (route.session && !sessionOpened) setSessionOpened(true)
   const openProfile = () => setProfileOpen(true)
 
   // Une page de détail s'ouvre en haut, pas à la hauteur de la tuile touchée.
@@ -130,15 +149,8 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
     />
   )
 
-  // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
-  if (route.session) {
-    return (
-      <div className="coquille">
-        <SessionMode date={today} onBack={back} onOpenAssistant={setAssistant} />
-        {assistantPanel}
-      </div>
-    )
-  }
+  // Les onglets restent montés sous le mode séance, cachés : en revenir ne relit que ce qui a pu changer.
+  const tabs = !route.session
 
   return (
     <div className="coquille">
@@ -151,13 +163,20 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
           }}
         />
       )}
-      <div className="ecran" hidden={route.tab !== 'aujourdhui'}>
+      {sessionOpened && (
+        // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
+        // Remonté au changement de jour : rien de la veille ne s'affiche comme du jour.
+        <div hidden={!route.session}>
+          <SessionMode key={parisDay(today)} date={today} onBack={back} onOpenAssistant={setAssistant} />
+        </div>
+      )}
+      <div className="ecran" hidden={!tabs || route.tab !== 'aujourdhui'}>
         {/* Gardée montée sous un détail ; remontée au changement de jour, rien de la veille ne s'affiche comme du jour. */}
         <div hidden={route.detail !== null}>
           <TodayPage
             key={parisDay(today)}
             date={today}
-            visible={route.tab === 'aujourdhui' && route.detail === null}
+            visible={tabs && route.tab === 'aujourdhui' && route.detail === null}
             nav={{
               startSession: openSession,
               openDetail,
@@ -171,25 +190,25 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
           <DetailScreen detail={route.detail} date={today} backLabel="Aujourd’hui" onBack={back} />
         )}
       </div>
-      <div className="ecran" hidden={route.tab !== 'parcourir'}>
+      <div className="ecran" hidden={!tabs || route.tab !== 'parcourir'}>
         <div hidden={route.detail !== null}>
           <BrowsePage
             date={today}
             onOpenDetail={openDetail}
             onOpenProfile={openProfile}
-            visible={route.tab === 'parcourir' && route.detail === null}
+            visible={tabs && route.tab === 'parcourir' && route.detail === null}
           />
         </div>
         {route.tab === 'parcourir' && route.detail && (
           <DetailScreen detail={route.detail} date={today} backLabel="Parcourir" onBack={back} />
         )}
       </div>
-      <div className="ecran" hidden={route.tab !== 'bilan'}>
+      <div className="ecran" hidden={!tabs || route.tab !== 'bilan'}>
         {/* Gardé monté pour ses chiffres ; l'analyse ne part que l'onglet affiché (conception, §8.5). */}
-        <ReviewPage date={today} active={route.tab === 'bilan'} onOpenProfile={openProfile} onDiscuss={setAssistant} />
+        <ReviewPage date={today} active={tabs && route.tab === 'bilan'} onOpenProfile={openProfile} onDiscuss={setAssistant} />
       </div>
-      <TabBar tab={route.tab} onChange={openTab} />
-      {profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
+      {tabs && <TabBar tab={route.tab} onChange={openTab} />}
+      {tabs && profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
       {assistantPanel}
     </div>
   )
