@@ -39,9 +39,11 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
 
   const { target, total, met, week } = nutrition
 
-  function add(meal: Meal) {
-    nutrition.addMeal(meal)
-    setAnnouncement(`${meal.label} ajouté : ${grams(meal.grams)}`)
+  /** Seul un ajout accepté s'annonce : avant la lecture de la journée, rien n'est ajouté. */
+  function add(meal: Meal): boolean {
+    const added = nutrition.addMeal(meal)
+    if (added) setAnnouncement(`${meal.label} ajouté : ${grams(meal.grams)}`)
+    return added
   }
 
   function handleFreeSubmit(event: FormEvent) {
@@ -52,8 +54,7 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
       return
     }
     setInputError(null)
-    setFreeGrams('')
-    add({ label: 'Autre repas', grams: value })
+    if (add({ label: 'Autre repas', grams: value })) setFreeGrams('')
   }
 
   const bars: Bar[] = week.map((day) => ({
@@ -190,8 +191,7 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
                     <LinkButton
                       aria-label={`Retirer ${entry.label}, ${formatNumber(entry.grams)} g`}
                       onClick={() => {
-                        nutrition.removeEntry(index)
-                        setAnnouncement(`${entry.label} retiré : ${grams(entry.grams)}`)
+                        if (nutrition.removeEntry(index)) setAnnouncement(`${entry.label} retiré : ${grams(entry.grams)}`)
                       }}
                     >
                       Retirer

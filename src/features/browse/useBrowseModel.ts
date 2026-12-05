@@ -37,7 +37,8 @@ export type BrowseSources = {
   today: string
   program: { days: ProgramDaySummary[]; sessions: SessionRecord[] }
   health: HealthData | null
-  nutrition: { target: number; week: { day: string; grams: number | null; met: boolean }[] }
+  /** `loaded` faux : la journée de repas n'a pas encore été lue ; absent, elle l'a été. */
+  nutrition: { target: number; week: { day: string; grams: number | null; met: boolean }[]; loaded?: boolean }
   measurements: { lastWeighIn: DayPoint | null; trendKgPerWeek: number | null; weighIns: DayPoint[] }
 }
 
@@ -94,12 +95,17 @@ export function buildBrowseModel({ today, program, health, nutrition, measuremen
           points: measurements.weighIns.slice(-8).map((point) => point.value),
         }
       : { value: null, sub: 'Pas encore de pesée', points: [] },
-    protein: {
-      value: `${nutrition.week.filter((day) => day.met).length} sur ${nutrition.week.length}`,
-      sub: `jours à la cible de ${formatNumber(nutrition.target)}${NBSP}g`,
-      grams,
-      max: Math.max(nutrition.target, ...measured(nutrition.week.map((day) => ({ value: day.grams })))),
-    },
+    // Une journée pas encore lue (après minuit, hors réseau) n'a ni cible ni semaine : rien n'est
+    // compté, plutôt que « 1 sur 7 » à la cible de 0 g.
+    protein:
+      nutrition.loaded === false
+        ? { value: DASH, sub: 'jours à la cible', grams: [], max: 0 }
+        : {
+            value: `${nutrition.week.filter((day) => day.met).length} sur ${nutrition.week.length}`,
+            sub: `jours à la cible de ${formatNumber(nutrition.target)}${NBSP}g`,
+            grams,
+            max: Math.max(nutrition.target, ...measured(nutrition.week.map((day) => ({ value: day.grams })))),
+          },
     sleep: {
       value: sleepAverage === null ? DASH : formatHours(sleepAverage),
       sub: nightsLabel(nights.filter((entry) => entry.value !== null).length),
@@ -170,7 +176,7 @@ export function useBrowseModel(date: Date, visible = true): { model: BrowseModel
       today,
       program: { days: program.days, sessions: program.sessions },
       health: health.data,
-      nutrition: { target: nutrition.target, week: nutrition.week },
+      nutrition: { target: nutrition.target, week: nutrition.week, loaded: nutrition.loaded },
       measurements: {
         lastWeighIn: measurements.lastWeighIn,
         trendKgPerWeek: measurements.trendKgPerWeek,

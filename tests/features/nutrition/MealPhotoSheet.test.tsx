@@ -29,6 +29,8 @@ const picture = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'IMG_0042.JPG', {
 
 beforeEach(() => {
   onAdd.mockReset()
+  // Le repas est accepté : la journée est lue.
+  onAdd.mockReturnValue(true)
   onClose.mockReset()
   api.estimateMeal.mockReset()
   api.estimateMeal.mockResolvedValue(croziflette)
@@ -76,6 +78,26 @@ test('le nom et le chiffre modifiés partent à l ajout, une seule fois, puis la
 
   expect(onAdd).toHaveBeenCalledTimes(1)
   expect(onAdd).toHaveBeenCalledWith({ label: 'Croziflette maison', grams: 32 })
+  expect(onClose).toHaveBeenCalled()
+})
+
+test('un ajout refusé, la journée pas encore lue, garde la feuille ouverte et le dit ; le suivant passe', async () => {
+  onAdd.mockReturnValueOnce(false)
+  const user = await estimateWith()
+  const add = await screen.findByRole('button', { name: 'Ajouter 28 g' })
+
+  await user.click(add)
+
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Repas non ajouté : la journée n’est pas encore chargée. Vérifiez le réseau, puis réessayez.',
+  )
+  // La photo et l'estimation restent, pour réessayer sans tout refaire.
+  expect(screen.getByText('28 à 38 g de protéines')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Ajouter 28 g' }))
+
+  expect(onAdd).toHaveBeenCalledTimes(2)
   expect(onClose).toHaveBeenCalled()
 })
 

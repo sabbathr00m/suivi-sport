@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { formatNumber, parseDecimal } from '../../lib/format'
 import { PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Sheet } from '../../ui/Sheet'
@@ -6,7 +6,11 @@ import { TextField } from '../../ui/TextField'
 import type { Meal } from './nutritionApi'
 import { useMealPhoto } from './useMealPhoto'
 
-type Props = { onAdd(meal: Meal): void; onClose(): void }
+type Props = {
+  /** Faux si le repas est refusé (la journée n'est pas encore lue) : la feuille reste ouverte. */
+  onAdd(meal: Meal): boolean
+  onClose(): void
+}
 
 /**
  * Feuille « Photo d'un repas » (conception du 30/11/2026, §8) : une photo, quelques mots si elle
@@ -18,6 +22,7 @@ export function MealPhotoSheet({ onAdd, onClose }: Props) {
   const input = useRef<HTMLInputElement>(null)
   // Un seul ajout, même sur deux gestes rapides.
   const added = useRef(false)
+  const [refused, setRefused] = useState(false)
   const { estimate } = photo
   const grams = parseDecimal(photo.grams)
   const canAdd = estimate !== null && grams > 0 && !photo.estimating
@@ -25,8 +30,13 @@ export function MealPhotoSheet({ onAdd, onClose }: Props) {
   function add() {
     if (!canAdd || added.current) return
     added.current = true
-    onAdd({ label: photo.label.trim() || 'Repas', grams })
-    onClose()
+    if (onAdd({ label: photo.label.trim() || 'Repas', grams })) {
+      onClose()
+      return
+    }
+    // Refusé : rien n'est ajouté ; la photo et l'estimation restent pour réessayer.
+    added.current = false
+    setRefused(true)
   }
 
   const footer = estimate ? (
@@ -114,6 +124,11 @@ export function MealPhotoSheet({ onAdd, onClose }: Props) {
           </ul>
           {estimate.unseen && <p className="texte-secondaire">{estimate.unseen}</p>}
         </section>
+      )}
+      {refused && (
+        <p role="alert" className="message-erreur">
+          Repas non ajouté : la journée n’est pas encore chargée. Vérifiez le réseau, puis réessayez.
+        </p>
       )}
     </Sheet>
   )

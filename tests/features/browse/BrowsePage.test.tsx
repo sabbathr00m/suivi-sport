@@ -305,3 +305,21 @@ test('la tuile Entraînement compte les séances contre l’objectif, sur 7 jour
   expect(screen.getByLabelText('Dimanche, aujourd’hui')).toBeInTheDocument()
   expect(screen.queryByLabelText(/manquée/)).not.toBeInTheDocument()
 })
+
+test('tant que la journée de repas n’est pas lue, la tuile Protéines ne compte rien', () => {
+  // Après minuit, ou hors réseau : la journée n'est pas lue, sa cible est inconnue (0 g).
+  hooks.useNutritionDay.mockReturnValue({
+    loading: false,
+    loadFailed: true,
+    loaded: false,
+    target: 0,
+    week: PROTEIN_WEEK.map((day, index) => (index === 6 ? { day: day.day, grams: 0, met: true } : { ...day, grams: null, met: false })),
+  })
+
+  show()
+
+  const tile = screen.getByRole('button', { name: 'Voir le détail : Protéines' })
+  expect(tile).toHaveTextContent('—jours à la cible')
+  expect(tile).not.toHaveTextContent(/sur 7|0\u00a0g/)
+  expect(tile.querySelectorAll('rect')).toHaveLength(0)
+})

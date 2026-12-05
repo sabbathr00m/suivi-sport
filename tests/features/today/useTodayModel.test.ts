@@ -198,6 +198,7 @@ test('un lundi d’entraînement, d’après la maquette 4:2', () => {
     quickMeals: QUICK,
     remaining: 'Encore 56 g pour la cible.',
     saveFailed: false,
+    loaded: true,
   })
   expect(model.startSteps).toBeNull()
   expect(model.weighInDue).toBe(false)
@@ -436,6 +437,26 @@ test('le modèle suit l’ordre du programme et l’objectif de la semaine', asy
   expect(result.current.model?.status).toBe('a-faire')
   expect(result.current.model?.headline.title).toBe('Prochaine séance\u00a0: haut du corps A')
   expect(result.current.model?.session).toMatchObject({ doneCount: 1, plannedCount: 2 })
+})
+
+test('une journée de repas pas encore lue passe dans le modèle : la carte grise ses ajouts', async () => {
+  hooks.useNutritionDay.mockReturnValue({
+    loading: false,
+    loadFailed: true,
+    loaded: false,
+    retry: vi.fn(),
+    total: 0,
+    target: 0,
+    met: true,
+    quickMeals: QUICK,
+    addMeal: vi.fn(),
+  })
+
+  const { result } = renderHook(() => useTodayModel(tuesday))
+
+  await waitFor(() => expect(result.current.model).not.toBeNull())
+  expect(result.current.model?.protein.loaded).toBe(false)
+  expect(buildTodayModel(monday()).protein.loaded).toBe(true)
 })
 
 test('tant qu’une source se charge pour la première fois, pas de modèle', () => {

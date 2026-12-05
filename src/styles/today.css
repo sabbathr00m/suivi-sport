@@ -192,6 +192,12 @@
   opacity: 0.7;
 }
 
+/* La journée n'est pas encore lue : l'ajout attend. */
+.repas__bouton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .repas__nom {
   max-width: 100%;
   overflow-wrap: anywhere;

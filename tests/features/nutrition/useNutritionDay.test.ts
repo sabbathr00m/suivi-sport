@@ -245,6 +245,30 @@ test('une saisie non enregistrée survit à la relecture, puis repart', async ()
   await waitFor(() => expect(result.current.saveFailed).toBe(false))
 })
 
+test('une saisie refusée avant la première lecture réussie le dit, et la journée se relit pour réessayer', async () => {
+  api.fetchDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = renderHook(() => useNutritionDay(date))
+  await waitFor(() => expect(result.current.loadFailed).toBe(true))
+  const reads = api.fetchDay.mock.calls.length
+
+  let added: boolean | undefined
+  act(() => {
+    added = result.current.addMeal({ label: 'Skyr', grams: 20 })
+  })
+
+  expect(added).toBe(false)
+  expect(result.current.loaded).toBe(false)
+  expect(api.saveDay).not.toHaveBeenCalled()
+  expect(api.fetchDay).toHaveBeenCalledTimes(reads + 1)
+
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  act(() => {
+    added = result.current.addMeal({ label: 'Skyr', grams: 20 })
+  })
+  expect(added).toBe(true)
+  expect(api.saveDay).toHaveBeenCalledTimes(1)
+})
+
 test('un premier chargement raté bloque toujours la saisie', async () => {
   api.fetchDay.mockRejectedValueOnce(new Error('Failed to fetch'))
   const hook = renderHook(() => useNutritionDay(date))

@@ -55,10 +55,11 @@ const loaded = (extra: Record<string, unknown> = {}) => ({
   model: {},
   incomplete: false,
   retry: vi.fn(),
-  addMeal: vi.fn(),
+  // La journée est lue : repas et liste sont acceptés.
+  addMeal: vi.fn(() => true),
   programDay: null,
   quickMeals: [],
-  saveQuickMeals: vi.fn(),
+  saveQuickMeals: vi.fn(() => true),
   saveMeasurement: vi.fn().mockResolvedValue(true),
   ...extra,
 })
@@ -114,7 +115,7 @@ test('la carte pesée ouvre « Nouvelle mesure », enregistrée avec la journée
 
 test('« Créer mes repas récurrents » ouvre la feuille des repas, enregistrée avec la journée', async () => {
   const user = userEvent.setup()
-  const saveQuickMeals = vi.fn()
+  const saveQuickMeals = vi.fn(() => true)
   today.useTodayModel.mockReturnValue(loaded({ saveQuickMeals }))
 
   render(<TodayPage date={date} nav={nav} />)
@@ -129,7 +130,7 @@ test('« Créer mes repas récurrents » ouvre la feuille des repas, enregistré
 
 test('la photo d’un repas s’ouvre depuis la carte Protéines, et le repas confirmé s’ajoute à la journée', async () => {
   const user = userEvent.setup()
-  const addMeal = vi.fn()
+  const addMeal = vi.fn(() => true)
   today.useTodayModel.mockReturnValue(loaded({ addMeal }))
   photo.shrinkPhoto.mockResolvedValue({ image: 'PHOTO-REDUITE', mediaType: 'image/jpeg' })
   photo.estimateMeal.mockResolvedValue({

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -248,4 +248,70 @@ test('un repas ajouté dans la feuille devient un bouton, enregistré au profil'
     { label: 'Poulet', grams: 35 },
   ])
   expect(screen.getByRole('button', { name: 'Poulet, 35 g' })).toBeInTheDocument()
+})
+
+// — Relecture du 05/12 : minuit passe, l'écran reste ouvert et suit le nouveau jour —
+
+const nextMorning = new Date('2026-12-01T07:00:00Z') // mardi 1er décembre, 8 h à Paris
+
+/** La journée du lendemain se lit lentement : elle n'arrive qu'à l'appel de la fonction rendue. */
+function slowNextDay(): () => void {
+  let release: () => void = () => {}
+  api.fetchDay.mockImplementation(() => new Promise((resolve) => (release = () => resolve(null))))
+  return () => release()
+}
+
+test('une photo confirmée à minuit, avant la lecture du jour, n’est ni perdue ni annoncée : elle s’ajoute ensuite', async () => {
+  photo.shrinkPhoto.mockResolvedValue({ image: 'PHOTO-REDUITE', mediaType: 'image/jpeg' })
+  photo.estimateMeal.mockResolvedValue({
+    estimate: { dish: 'Poulet riz', items: [], lowG: 40, highG: 50, suggestedG: 40, unseen: '' },
+  })
+  const user = userEvent.setup()
+  const { rerender } = render(<ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />)
+  await user.click(await screen.findByRole('button', { name: 'Photo d’un repas' }))
+  const sheet = screen.getByRole('dialog', { name: 'Photo d’un repas' })
+  await user.upload(within(sheet).getByLabelText('Photo du repas'), new File(['x'], 'repas.jpg', { type: 'image/jpeg' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Estimer' }))
+  const add = await within(sheet).findByRole('button', { name: 'Ajouter 40 g' })
+
+  const release = slowNextDay()
+  rerender(<ProteinDetail date={nextMorning} backLabel="Aujourd’hui" onBack={onBack} />)
+  await user.click(add)
+
+  // Refusé : la feuille reste ouverte et le dit ; rien n'est enregistré.
+  expect(screen.getByRole('dialog', { name: 'Photo d’un repas' })).toBeInTheDocument()
+  expect(within(sheet).getByRole('alert')).toHaveTextContent('Repas non ajouté')
+  expect(api.saveDay).not.toHaveBeenCalled()
+
+  await act(async () => release())
+  await screen.findByRole('button', { name: 'Skyr, 15 g' })
+  expect(screen.queryByText(/Poulet riz ajouté/)).not.toBeInTheDocument()
+
+  await user.click(within(sheet).getByRole('button', { name: 'Ajouter 40 g' }))
+
+  expect(screen.queryByRole('dialog', { name: 'Photo d’un repas' })).not.toBeInTheDocument()
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({ day: '2026-12-01', entries: [{ label: 'Poulet riz', grams: 40 }] }),
+  )
+  expect(screen.getByText('Poulet riz ajouté : 40 g')).toHaveAttribute('role', 'status')
+})
+
+test('la feuille des repas récurrents restée ouverte à minuit enregistre encore la liste, commune à tous les jours', async () => {
+  const user = userEvent.setup()
+  const { rerender } = render(<ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />)
+  await user.click(await screen.findByRole('button', { name: 'Modifier les repas récurrents' }))
+  const sheet = screen.getByRole('dialog', { name: 'Repas récurrents' })
+
+  slowNextDay()
+  rerender(<ProteinDetail date={nextMorning} backLabel="Aujourd’hui" onBack={onBack} />)
+  await user.type(within(sheet).getByLabelText('Nom du repas'), 'Poulet')
+  await user.type(within(sheet).getByLabelText('Protéines (g)'), '35')
+  await user.click(within(sheet).getByRole('button', { name: 'Ajouter ce repas' }))
+
+  expect(api.saveQuickMeals).toHaveBeenCalledWith([
+    { label: 'Shaker', grams: 25 },
+    { label: 'Skyr', grams: 15 },
+    { label: 'Poulet', grams: 35 },
+  ])
+  expect(within(sheet).getByText('Poulet')).toBeInTheDocument()
 })

@@ -5,13 +5,21 @@ import { Sheet } from '../../ui/Sheet'
 import { TextField } from '../../ui/TextField'
 import type { Meal } from './nutritionApi'
 
-type Props = { meals: Meal[]; onChange(meals: Meal[]): void; onClose(): void }
+/** `onChange` répond faux si la liste est refusée : elle n'a encore jamais été lue. */
+type Props = { meals: Meal[]; onChange(meals: Meal[]): boolean; onClose(): void }
 
 /** Feuille « Repas récurrents » : l'éditeur de l'ancien écran Protéines, mêmes règles et messages. */
 export function QuickMealsSheet({ meals, onChange, onClose }: Props) {
   const [label, setLabel] = useState('')
   const [grams, setGrams] = useState('')
   const [error, setError] = useState<string | null>(null)
+
+  /** Un changement refusé ne passe jamais pour enregistré : il le dit, et ce qui est saisi reste. */
+  function save(next: Meal[]): boolean {
+    const saved = onChange(next)
+    setError(saved ? null : 'Liste non enregistrée : elle n’est pas encore chargée. Vérifiez le réseau, puis réessayez.')
+    return saved
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -20,10 +28,9 @@ export function QuickMealsSheet({ meals, onChange, onClose }: Props) {
       setError('Indiquez un nom et un nombre de grammes supérieur à 0.')
       return
     }
-    setError(null)
+    if (!save([...meals, { label: label.trim(), grams: value }])) return
     setLabel('')
     setGrams('')
-    onChange([...meals, { label: label.trim(), grams: value }])
   }
 
   return (
@@ -40,7 +47,7 @@ export function QuickMealsSheet({ meals, onChange, onClose }: Props) {
                 type="button"
                 className="btn-lien btn-lien--danger"
                 aria-label={`Supprimer le repas ${meal.label}`}
-                onClick={() => onChange(meals.filter((_, other) => other !== index))}
+                onClick={() => save(meals.filter((_, other) => other !== index))}
               >
                 Supprimer
               </button>

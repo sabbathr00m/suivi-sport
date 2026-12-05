@@ -11,6 +11,8 @@ export type DaySnapshot = {
   loading: boolean
   /** Lecture ratée avant toute lecture réussie : toute saisie est refusée, elle écraserait la journée en base. */
   loadFailed: boolean
+  /** Une première lecture a réussi : la saisie est permise, même pendant une relecture. */
+  loaded: boolean
   target: number
   quickMeals: Meal[]
   current: Day
@@ -27,12 +29,19 @@ export type DayStore = {
   getSnapshot(): DaySnapshot
   /** Relit la journée ; seule la relecture la plus récente fait foi. */
   read(): void
-  /** Optimiste : l'état change tout de suite, l'échec d'écriture se signale après. */
-  persist(update: (previous: Day) => Day): void
-  saveQuickMeals(meals: Meal[]): void
+  /**
+   * Optimiste : l'état change tout de suite, l'échec d'écriture se signale après. Faux avant la
+   * première lecture réussie : rien ne change, et la lecture repart pour qu'on puisse réessayer.
+   */
+  persist(update: (previous: Day) => Day): boolean
+  /** Faux tant que la liste n'a jamais été lue : elle écraserait celle du profil. */
+  saveQuickMeals(meals: Meal[]): boolean
   /** L'écart vient d'être enregistré ailleurs (l'assistant) : les écritures suivantes le gardent. */
   noteDeviationDeclared(): void
-  /** Renvoie ce qui n'a pas encore été enregistré : la journée vers ce jour-là, et la liste des repas récurrents. */
+  /**
+   * Renvoie ce qui n'a pas encore été enregistré : la journée vers ce jour-là, et la liste des repas
+   * récurrents. Une écriture encore en route dira elle-même si elle est passée.
+   */
   resendUnsaved(): void
 }
 
@@ -40,6 +49,11 @@ export type DayStore = {
 export type NutritionDays = {
   day(day: string): DayStore
   noteDeviationDeclared(day: string): void
+  /**
+   * Au retour du réseau et au retour dans l'app, renvoie ce qu'aucune journée n'a pu enregistrer,
+   * celles des jours précédents comprises. Chaque écran s'y abonne ; l'écoute n'est posée qu'une fois.
+   */
+  watch(): () => void
 }
 
 /**
@@ -48,19 +62,25 @@ export type NutritionDays = {
  */
 type QuickMeals = {
   meals: Meal[]
+  /** Une lecture a réussi, quel que soit le jour : enregistrer la liste ne peut plus écraser celle du profil. */
+  read: boolean
   /** Chaque changement local avance le compteur : une relecture partie avant ne l'écrase pas. */
   revision: number
   /** Écritures parties, encore sans réponse. */
   writes: number
+  /** La dernière liste partie, encore sans réponse : elle ne repart pas en double. */
+  sending: Meal[] | null
   /** La liste affichée n'est pas en base : la relecture la garde et la renvoie. */
   unsaved: boolean
 }
 
-function createDayStore(day: string, quick: QuickMeals): DayStore {
+/** `resendOtherDays` : ce que les autres jours n'ont pas enregistré repart à chaque lecture de celui-ci. */
+function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => void): DayStore {
   const listeners = new Set<() => void>()
   let snapshot: DaySnapshot = {
     loading: true,
     loadFailed: false,
+    loaded: false,
     target: 0,
     quickMeals: quick.meals,
     current: { entries: [], deviation: false },
@@ -76,6 +96,8 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
   let revision = 0
   // Écritures de la journée parties, encore sans réponse.
   let writes = 0
+  // La dernière journée partie, encore sans réponse : elle ne repart pas en double.
+  let sending: Day | null = null
   // Seule la relecture la plus récente s'applique, comme si les précédentes n'avaient pas eu lieu.
   let lastRead = 0
   // Journée pas encore en base : la relecture la garde et la renvoie.
@@ -100,9 +122,11 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
       deviationDeclared: next.deviation,
     })
     writes += 1
+    sending = next
     request.then(
       () => {
         writes -= 1
+        if (sending === next) sending = null
         // Une saisie plus récente a pu partir entre-temps : c'est la sienne qui dira l'état.
         if (latest !== next) return
         dayUnsaved = false
@@ -110,6 +134,7 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
       },
       () => {
         writes -= 1
+        if (sending === next) sending = null
         if (latest !== next) return
         dayUnsaved = true
         update({ saveFailed: true })
@@ -120,14 +145,17 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
   function sendQuickMeals(meals: Meal[]) {
     const request = api.saveQuickMeals(meals)
     quick.writes += 1
+    quick.sending = meals
     request.then(
       () => {
         quick.writes -= 1
+        if (quick.sending === meals) quick.sending = null
         if (quick.meals !== meals) return
         quick.unsaved = false
       },
       () => {
         quick.writes -= 1
+        if (quick.sending === meals) quick.sending = null
         // Comme pour la journée : seul l'échec de la liste la plus récente compte.
         if (quick.meals !== meals) return
         quick.unsaved = true
@@ -136,16 +164,29 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
     )
   }
 
-  function persist(change: (previous: Day) => Day) {
-    if (!loaded) return
+  /** Renvoie la journée et la liste qui ne sont pas en base, sauf si elles sont déjà en route. */
+  function resend() {
+    if (dayUnsaved && sending !== latest) sendDay(latest)
+    if (quick.unsaved && quick.sending !== quick.meals) sendQuickMeals(quick.meals)
+  }
+
+  /** Saisie refusée avant la première lecture réussie : la lecture repart, pour qu'on puisse réessayer. */
+  function refuse(): false {
+    if (!snapshot.loading) store.read()
+    return false
+  }
+
+  function persist(change: (previous: Day) => Day): boolean {
+    if (!loaded) return refuse()
     const next = change(latest)
     latest = next
     revision += 1
     update({ current: next, saveFailed: false })
     sendDay(next)
+    return true
   }
 
-  return {
+  const store: DayStore = {
     day,
     subscribe(listener) {
       listeners.add(listener)
@@ -163,6 +204,9 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
       const dayInBase = writes === 0 && !dayUnsaved
       const mealsInBase = quick.writes === 0 && !quick.unsaved
       update({ loading: true })
+      // Le réseau est peut-être revenu : ce qu'un autre jour, la veille surtout, n'a pas pu
+      // enregistrer repart vers son propre jour.
+      resendOtherDays()
       Promise.all([api.fetchProfile(), api.fetchDay(day), api.fetchNutritionRange(addDays(day, -6), day)]).then(
         ([profile, stored, records]) => {
           if (seq !== lastRead) return
@@ -170,17 +214,16 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
           // Ce qui est lu ne remplace que ce qui était déjà en base au départ et n'a pas changé
           // depuis ; ce qui n'est pas en base reste affiché et repart.
           if (mealsInBase && quick.revision === startMeals) quick.meals = profile.quickMeals
-          else if (quick.unsaved) sendQuickMeals(quick.meals)
+          quick.read = true
           if (dayInBase && revision === startRevision) {
             latest = {
               entries: stored?.entries ?? [],
               deviation: (stored?.deviationDeclared ?? false) || deviationNoted,
             }
-          } else if (dayUnsaved) {
-            sendDay(latest)
           }
+          resend()
           loaded = true
-          update({ target, quickMeals: quick.meals, range: records, current: latest, loadFailed: false, loading: false })
+          update({ target, quickMeals: quick.meals, range: records, current: latest, loadFailed: false, loaded, loading: false })
         },
         () => {
           if (seq !== lastRead) return
@@ -191,11 +234,14 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
     },
     persist,
     saveQuickMeals(meals) {
-      if (!loaded) return
+      // La liste est la même pour tous les jours : il suffit qu'elle ait été lue une fois, même la
+      // veille ; la journée en cours de lecture n'y change rien.
+      if (!quick.read) return refuse()
       quick.meals = meals
       quick.revision += 1
       update({ quickMeals: meals, saveFailed: false })
       sendQuickMeals(meals)
+      return true
     },
     noteDeviationDeclared() {
       deviationNoted = true
@@ -204,20 +250,27 @@ function createDayStore(day: string, quick: QuickMeals): DayStore {
       if (loaded && !latest.deviation) persist((previous) => ({ ...previous, deviation: true }))
     },
     resendUnsaved() {
-      if (!loaded) return
-      if (dayUnsaved) sendDay(latest)
-      if (quick.unsaved) sendQuickMeals(quick.meals)
+      if (loaded) resend()
     },
   }
+  return store
 }
 
 export function createNutritionDays(): NutritionDays {
   const stores = new Map<string, DayStore>()
-  const quick: QuickMeals = { meals: [], revision: 0, writes: 0, unsaved: false }
+  const quick: QuickMeals = { meals: [], read: false, revision: 0, writes: 0, sending: null, unsaved: false }
+  // Une journée pas enregistrée, celle de la veille surtout, repart vers son propre jour jusqu'à ce
+  // que ça passe, tant que l'app tourne. Seules des écritures partent : une relecture d'une journée
+  // affichée remplacerait le détail Protéines par son squelette, clavier compris.
+  const resendAll = () => stores.forEach((store) => store.resendUnsaved())
+  const resendOnReturn = () => {
+    if (document.visibilityState === 'visible') resendAll()
+  }
+  let watchers = 0
   function dayStore(day: string): DayStore {
     let store = stores.get(day)
     if (!store) {
-      store = createDayStore(day, quick)
+      store = createDayStore(day, quick, () => stores.forEach((other, key) => key !== day && other.resendUnsaved()))
       stores.set(day, store)
     }
     return store
@@ -225,6 +278,19 @@ export function createNutritionDays(): NutritionDays {
   return {
     day: dayStore,
     noteDeviationDeclared: (day) => dayStore(day).noteDeviationDeclared(),
+    watch() {
+      watchers += 1
+      if (watchers === 1) {
+        window.addEventListener('online', resendAll)
+        document.addEventListener('visibilitychange', resendOnReturn)
+      }
+      return () => {
+        watchers -= 1
+        if (watchers > 0) return
+        window.removeEventListener('online', resendAll)
+        document.removeEventListener('visibilitychange', resendOnReturn)
+      }
+    },
   }
 }
 

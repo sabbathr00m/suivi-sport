@@ -69,6 +69,8 @@ export type TodayModel = {
     remaining: string
     /** Le dernier changement n'a pas été enregistré : la carte le dit (revue finale). */
     saveFailed: boolean
+    /** La journée a été lue : avant, la carte grise ses ajouts, qui seraient refusés. */
+    loaded: boolean
   }
   sleep: {
     /** « Cette nuit », ou la dernière nuit reçue, datée : « Nuit du 27 au 28 novembre ». */
@@ -109,7 +111,8 @@ export type TodaySources = {
     queuedElsewhere?: number
   }
   health: HealthData | null
-  nutrition: { total: number; target: number; met: boolean; quickMeals: Meal[]; saveFailed?: boolean }
+  /** `loaded` absent : la journée est lue. */
+  nutrition: { total: number; target: number; met: boolean; quickMeals: Meal[]; saveFailed?: boolean; loaded?: boolean }
   measurements: { count: number; lastWeighIn: DayPoint | null; firstDay?: string | null }
   review: { established: boolean; pendingProposals: number; error: boolean }
   firstNutritionDay: string | null
@@ -304,6 +307,7 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
       quickMeals: nutrition.quickMeals,
       remaining: proteinRemaining(nutrition.total, nutrition.target),
       saveFailed: nutrition.saveFailed ?? false,
+      loaded: nutrition.loaded ?? true,
     },
     sleep: {
       title: sleepTitle,
@@ -343,12 +347,13 @@ export type TodayState = {
   incomplete: boolean
   /** Relit toutes les sources, sans effacer ce qui est affiché. */
   retry(): void
-  addMeal(meal: Meal): void
+  /** Faux si le repas est refusé : la journée n'est pas encore lue. */
+  addMeal(meal: Meal): boolean
   /** Jour du programme d'aujourd'hui, pour le contexte de l'assistant. */
   programDay: { id: string; name: string } | null
   /** Ce qu'il faut aux feuilles « Repas récurrents » et « Nouvelle mesure » ouvertes depuis Aujourd'hui. */
   quickMeals: Meal[]
-  saveQuickMeals(meals: Meal[]): void
+  saveQuickMeals(meals: Meal[]): boolean
   saveMeasurement(entry: Omit<Measurement, 'measuredOn'>): Promise<boolean>
   /** « Renvoyer » : les séries pas encore en base, celles d'un jour précédent comprises. */
   retryPending(): Promise<void>
@@ -437,6 +442,7 @@ export function useTodayModel(date: Date, visible = true): TodayState {
             met: nutrition.met,
             quickMeals: nutrition.quickMeals,
             saveFailed: nutrition.saveFailed,
+            loaded: nutrition.loaded,
           },
           measurements: {
             count: measurements.measurements.length,

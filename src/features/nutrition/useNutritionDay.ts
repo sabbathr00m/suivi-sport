@@ -8,6 +8,8 @@ export type NutritionDayState = {
   loading: boolean
   /** Lecture ratée avant toute lecture réussie : toute saisie est refusée, elle écraserait la journée en base. */
   loadFailed: boolean
+  /** Une première lecture a réussi : la saisie est permise, même pendant une relecture. */
+  loaded: boolean
   retry(): void
   target: number
   quickMeals: Meal[]
@@ -19,12 +21,14 @@ export type NutritionDayState = {
   saveFailed: boolean
   /** Les 7 jours qui finissent aujourd'hui ; le jour en cours suit les saisies locales. */
   week: ProteinDay[]
-  addMeal(meal: Meal): void
-  /** Saisie libre, enregistrée comme « Autre repas » ; ignorée si elle n'est pas positive. */
-  addGrams(grams: number): void
-  removeEntry(index: number): void
-  declareDeviation(): void
-  saveQuickMeals(meals: Meal[]): void
+  /** Faux si la saisie est refusée : la journée n'est pas encore lue, la lecture repart. */
+  addMeal(meal: Meal): boolean
+  /** Saisie libre, enregistrée comme « Autre repas » ; ignorée (faux) si elle n'est pas positive. */
+  addGrams(grams: number): boolean
+  removeEntry(index: number): boolean
+  declareDeviation(): boolean
+  /** Faux tant que la liste n'a jamais été lue. */
+  saveQuickMeals(meals: Meal[]): boolean
 }
 
 /**
@@ -36,7 +40,8 @@ export function useNutritionDay(date: Date): NutritionDayState {
   const day = parisDay(date)
   const shared = useContext(NutritionDaysContext)
   const [own] = useState(createNutritionDays)
-  const store = (shared ?? own).day(day)
+  const days = shared ?? own
+  const store = days.day(day)
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const [attempt, setAttempt] = useState(0)
 
@@ -49,6 +54,9 @@ export function useNutritionDay(date: Date): NutritionDayState {
   // repart vers cette journée-là, jamais vers celle du lendemain.
   useEffect(() => () => store.resendUnsaved(), [store])
 
+  // Au retour du réseau et dans l'app, ce qui n'a pas été enregistré repart, la veille comprise.
+  useEffect(() => days.watch(), [days])
+
   const { current, target, range } = snapshot
   const total = dailyProtein(current.entries)
   const met = isTargetMet(total, target)
@@ -56,6 +64,7 @@ export function useNutritionDay(date: Date): NutritionDayState {
   return {
     loading: snapshot.loading,
     loadFailed: snapshot.loadFailed,
+    loaded: snapshot.loaded,
     retry: useCallback(() => setAttempt((count) => count + 1), []),
     target,
     quickMeals: snapshot.quickMeals,
@@ -70,8 +79,8 @@ export function useNutritionDay(date: Date): NutritionDayState {
     ),
     addMeal: (meal) => store.persist((previous) => ({ ...previous, entries: [...previous.entries, meal] })),
     addGrams: (grams) => {
-      if (!(grams > 0)) return
-      store.persist((previous) => ({ ...previous, entries: [...previous.entries, { label: 'Autre repas', grams }] }))
+      if (!(grams > 0)) return false
+      return store.persist((previous) => ({ ...previous, entries: [...previous.entries, { label: 'Autre repas', grams }] }))
     },
     removeEntry: (index) =>
       store.persist((previous) => ({ ...previous, entries: previous.entries.filter((_, other) => other !== index) })),

@@ -47,6 +47,7 @@ const monday: TodayModel = {
     ],
     remaining: 'Encore 56 g pour la cible.',
     saveFailed: false,
+    loaded: true,
   },
   sleep: {
     title: 'Cette nuit',
@@ -249,6 +250,23 @@ test('sans repas récurrent, la carte invite à en créer', async () => {
   expect(screen.getByText('Créez vos repas récurrents pour ajouter vos protéines d’un geste')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Créer mes repas récurrents' }))
   expect(actions.openQuickMeals).toHaveBeenCalled()
+})
+
+test('tant que la journée n’est pas lue, la carte Protéines grise ses repas récurrents et sa photo', async () => {
+  const user = userEvent.setup()
+  const unread = { ...monday.protein, loaded: false }
+  const { rerender } = render(<TodayView model={{ ...monday, protein: unread }} actions={actions} />)
+
+  expect(screen.getByRole('button', { name: 'Shaker, 25 g' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Photo d’un repas' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Shaker, 25 g' }))
+  expect(actions.addMeal).not.toHaveBeenCalled()
+  // Le détail reste ouvert à tous : il montre la lecture en cours, ou de quoi réessayer.
+  expect(screen.getByRole('button', { name: 'Autre repas' })).toBeEnabled()
+
+  rerender(<TodayView model={{ ...monday, protein: { ...unread, quickMeals: [] } }} actions={actions} />)
+  expect(screen.getByRole('button', { name: 'Créer mes repas récurrents' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Photo d’un repas' })).toBeDisabled()
 })
 
 test('pour bien démarrer : 0 sur 3, absent une fois tout fait', async () => {

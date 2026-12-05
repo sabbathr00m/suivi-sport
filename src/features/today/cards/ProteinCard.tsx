@@ -16,9 +16,12 @@ type Props = {
   onOpenDetail(): void
 }
 
-/** Carte Protéines : l'anneau vers la cible, les repas récurrents à ajouter d'un geste. */
+/**
+ * Carte Protéines : l'anneau vers la cible, les repas récurrents à ajouter d'un geste. Tant que la
+ * journée n'est pas lue, ses ajouts sont grisés : ils seraient refusés sans rien dire.
+ */
 export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuickMeals, onOpenDetail }: Props) {
-  const { total, target, floor, quickMeals } = protein
+  const { total, target, floor, quickMeals, loaded } = protein
   return (
     <Card label="Protéines" id="carte-proteines">
       <CardHeader icon="proteines" tone="proteines" title="Protéines" detail="Aujourd’hui" onOpen={onOpenDetail} />
@@ -42,6 +45,7 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
                   type="button"
                   className="repas__bouton"
                   aria-label={`${meal.label}, ${formatNumber(meal.grams)} g`}
+                  disabled={!loaded}
                   onClick={() => onAddMeal(meal)}
                 >
                   <span className="repas__nom">{meal.label}</span>
@@ -56,7 +60,7 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
               </button>
             </li>
             <li>
-              <button type="button" className="repas__bouton" aria-label="Photo d’un repas" onClick={onPhoto}>
+              <button type="button" className="repas__bouton" aria-label="Photo d’un repas" disabled={!loaded} onClick={onPhoto}>
                 <span className="repas__nom">Photo</span>
                 <Icon name="etincelle" size={18} />
               </button>
@@ -68,8 +72,12 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
       </div>
       {quickMeals.length === 0 && (
         <>
-          <SecondaryButton onClick={onCreateQuickMeals}>Créer mes repas récurrents</SecondaryButton>
-          <SecondaryButton onClick={onPhoto}>Photo d’un repas</SecondaryButton>
+          <SecondaryButton disabled={!loaded} onClick={onCreateQuickMeals}>
+            Créer mes repas récurrents
+          </SecondaryButton>
+          <SecondaryButton disabled={!loaded} onClick={onPhoto}>
+            Photo d’un repas
+          </SecondaryButton>
         </>
       )}
       {protein.saveFailed && (
