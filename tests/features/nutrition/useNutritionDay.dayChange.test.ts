@@ -228,3 +228,23 @@ test('P7 : une liste de repas récurrents non enregistrée la veille repart au c
   await waitFor(() => expect(api.saveQuickMeals).toHaveBeenLastCalledWith([SHAKER]))
   expect(api.saveQuickMeals.mock.calls.length).toBeGreaterThan(1)
 })
+
+test('P7 : la liste de la veille, renvoyée le matin, qui échoue encore, le dit sur l’écran du jour', async () => {
+  api.fetchDay.mockResolvedValue(null)
+  const view = openEvening()
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  api.saveQuickMeals.mockRejectedValueOnce(new Error('Load failed'))
+  act(() => view.result.current.saveQuickMeals([SHAKER]))
+  await waitFor(() => expect(view.result.current.saveFailed).toBe(true))
+
+  // Le matin, le renvoi de la liste tarde, puis échoue encore.
+  let fail: (error: Error) => void = () => {}
+  api.saveQuickMeals.mockImplementation(() => new Promise<void>((_, reject) => (fail = reject)))
+  view.rerender({ at: morning })
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  await waitFor(() => expect(api.saveQuickMeals).toHaveBeenCalledTimes(2))
+  await act(async () => fail(new Error('Load failed')))
+
+  expect(view.result.current.quickMeals).toEqual([SHAKER])
+  expect(view.result.current.saveFailed).toBe(true)
+})

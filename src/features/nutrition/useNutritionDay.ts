@@ -51,8 +51,9 @@ export function useNutritionDay(date: Date): NutritionDayState {
   }, [store, attempt])
 
   // En quittant une journée (écran fermé, changement de jour), ce qui n'a pas été enregistré
-  // repart vers cette journée-là, jamais vers celle du lendemain.
-  useEffect(() => () => store.resendUnsaved(), [store])
+  // repart vers cette journée-là, jamais vers celle du lendemain. La liste commune repart avec
+  // la lecture suivante, pour que son échec se voie sur l'écran qui relit.
+  useEffect(() => () => store.resendUnsavedDay(), [store])
 
   // Au retour du réseau et dans l'app, ce qui n'a pas été enregistré repart, la veille comprise.
   useEffect(() => days.watch(), [days])

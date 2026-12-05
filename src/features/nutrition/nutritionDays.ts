@@ -43,6 +43,8 @@ export type DayStore = {
    * récurrents. Une écriture encore en route dira elle-même si elle est passée.
    */
   resendUnsaved(): void
+  /** Renvoie seulement la journée : la liste commune repart de l'écran qui relit, son échec s'y voit. */
+  resendUnsavedDay(): void
 }
 
 /** Les journées ouvertes dans l'app : une seule copie par jour, quel que soit l'écran. */
@@ -74,7 +76,7 @@ type QuickMeals = {
   unsaved: boolean
 }
 
-/** `resendOtherDays` : ce que les autres jours n'ont pas enregistré repart à chaque lecture de celui-ci. */
+/** `resendOtherDays` : la journée pas enregistrée des autres jours repart à chaque lecture de celui-ci. */
 function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => void): DayStore {
   const listeners = new Set<() => void>()
   let snapshot: DaySnapshot = {
@@ -164,9 +166,14 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
     )
   }
 
+  /** Renvoie la journée qui n'est pas en base, sauf si elle est déjà en route. */
+  function resendDay() {
+    if (dayUnsaved && sending !== latest) sendDay(latest)
+  }
+
   /** Renvoie la journée et la liste qui ne sont pas en base, sauf si elles sont déjà en route. */
   function resend() {
-    if (dayUnsaved && sending !== latest) sendDay(latest)
+    resendDay()
     if (quick.unsaved && quick.sending !== quick.meals) sendQuickMeals(quick.meals)
   }
 
@@ -205,7 +212,7 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
       const mealsInBase = quick.writes === 0 && !quick.unsaved
       update({ loading: true })
       // Le réseau est peut-être revenu : ce qu'un autre jour, la veille surtout, n'a pas pu
-      // enregistrer repart vers son propre jour.
+      // enregistrer repart vers son propre jour. La liste commune repart d'ici, une fois lue.
       resendOtherDays()
       Promise.all([api.fetchProfile(), api.fetchDay(day), api.fetchNutritionRange(addDays(day, -6), day)]).then(
         ([profile, stored, records]) => {
@@ -252,6 +259,9 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
     resendUnsaved() {
       if (loaded) resend()
     },
+    resendUnsavedDay() {
+      if (loaded) resendDay()
+    },
   }
   return store
 }
@@ -270,7 +280,7 @@ export function createNutritionDays(): NutritionDays {
   function dayStore(day: string): DayStore {
     let store = stores.get(day)
     if (!store) {
-      store = createDayStore(day, quick, () => stores.forEach((other, key) => key !== day && other.resendUnsaved()))
+      store = createDayStore(day, quick, () => stores.forEach((other, key) => key !== day && other.resendUnsavedDay()))
       stores.set(day, store)
     }
     return store
