@@ -142,7 +142,9 @@ export type SetSlot = { day: string; programDayId: string; exerciseId: string; s
 
 /**
  * Supprime une série en base. L'écran ne propose que la dernière série d'un exercice ; son numéro
- * n'est jamais repris par une nouvelle série (contrôle du 03/12, P4 et P5).
+ * n'est repris par une nouvelle série qu'une fois cette suppression confirmée (contrôle du 03/12,
+ * P4 et P5). Pendant qu'elle est en route, aucune série de ce jour ne doit partir : la séance restée
+ * vide qu'elle supprime emporterait avec elle toute série arrivée entre-temps (J1).
  */
 export async function deleteSet(input: SetSlot): Promise<void> {
   const session = await supabase
