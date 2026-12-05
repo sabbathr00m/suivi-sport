@@ -446,6 +446,13 @@ test('tant qu’une source se charge pour la première fois, pas de modèle', ()
   expect(result.current.model).toBeNull()
 })
 
+test('cachée (sous le mode séance, un détail ou un autre onglet), Aujourd’hui ne relit pas la montre au retour dans l’app', async () => {
+  const { result } = renderHook(() => useTodayModel(tuesday, false))
+
+  await waitFor(() => expect(result.current.model).not.toBeNull())
+  expect(hooks.useHealth).toHaveBeenLastCalledWith(tuesday, false)
+})
+
 test('une source illisible est signalée, le reste s’affiche', async () => {
   hooks.useHealth.mockReturnValue({ loading: false, error: true, data: null, reload: vi.fn() })
 

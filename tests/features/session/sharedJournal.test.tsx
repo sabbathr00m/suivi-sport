@@ -185,3 +185,31 @@ test('M1 : même en mode strict (effets lancés deux fois), le mode séance gard
   expect(screen.getByRole('button', { name: 'Charge : 42,5 kg' })).toBeVisible()
   expect(queued()).toEqual([])
 })
+
+test('relancée par iOS pendant le repos, l’app reprend sur l’exercice choisi dans « À suivre »', async () => {
+  // La base date chaque série : au lancement, une séance en cours rouvre le mode séance.
+  api.fetchSetsOfDay.mockImplementation(async () =>
+    [...db.entries()].map(([key, values]) => {
+      const [exerciseId, setNumber] = key.split('#')
+      return { exerciseId, setNumber: Number(setNumber), ...values, performedAt: new Date().toISOString() }
+    }),
+  )
+  const user = userEvent.setup()
+  const first = render(<App />)
+  await user.click(await screen.findByRole('button', { name: 'Commencer la séance' }))
+  // Machine prise : Leg curl choisi dans « À suivre », deux séries sur trois, à trois minutes d'écart.
+  await user.click(await screen.findByRole('button', { name: /^Leg curl allongé/ }))
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+  vi.setSystemTime(new Date('2026-11-16T18:03:00Z'))
+  await user.click(screen.getByRole('button', { name: 'Valider la série 2' }))
+  await waitFor(() => expect(db.has('curl#2')).toBe(true))
+
+  // iOS ferme l'app pendant le repos ; elle repart de son adresse de départ.
+  first.unmount()
+  window.history.replaceState(null, '', '#')
+  vi.setSystemTime(new Date('2026-11-16T18:06:00Z'))
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { level: 2, name: 'Leg curl allongé' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Valider la série 3' })).toBeVisible()
+})

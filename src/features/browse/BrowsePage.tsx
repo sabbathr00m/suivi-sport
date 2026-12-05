@@ -127,7 +127,7 @@ function OtherMeasures({ model, onOpenDetail }: { model: BrowseModel; onOpenDeta
 
 /** Onglet Parcourir (conception, §8.4 ; maquette 8:187). */
 export function BrowsePage({ date, onOpenDetail, onOpenProfile, visible = true }: Props) {
-  const { model, retry } = useBrowseModel(date)
+  const { model, retry } = useBrowseModel(date, visible)
   useRefreshOnReturn(visible, retry)
 
   return (

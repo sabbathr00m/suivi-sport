@@ -19,6 +19,8 @@ import { useSessionLog } from './useSessionLog'
 
 type Props = {
   date: Date
+  /** Faux quand le mode séance est caché sous les onglets, où il reste monté. */
+  visible?: boolean
   /** Retour vers Aujourd'hui : la séance continue. */
   onBack(): void
   /** L'assistant, avec l'exercice en cours pour contexte. */
@@ -27,15 +29,46 @@ type Props = {
 
 type Draft = { load: number | null; reps: number | null }
 
-/** Deux touchers sur « Valider » plus rapprochés que ça sont un double toucher, pas deux séries. */
-const DOUBLE_TAP_MS = 1000
+/**
+ * Deux touchers sur « Valider » plus rapprochés que ça sont un double toucher, pas deux séries. Un
+ * double toucher involontaire tient sous 300 à 400 ms ; valider de nouveau après avoir vu le bouton
+ * passer à la série suivante (des séries oubliées, rattrapées) prend plus longtemps, et compte.
+ */
+const DOUBLE_TAP_MS = 400
+
+// L'exercice choisi hors de l'ordre est gardé sur l'appareil pour la journée : relancée par iOS
+// pendant le repos, l'app reprend sur lui, pas sur le premier exercice pas encore fait.
+const CHOSEN_PREFIX = 'suivi-sport:exercice-choisi:'
+const chosenKey = (day: string) => `${CHOSEN_PREFIX}${day}`
+
+function readChosen(day: string): string | null {
+  try {
+    return localStorage.getItem(chosenKey(day))
+  } catch {
+    return null
+  }
+}
+
+function storeChosen(day: string, exerciseId: string | null) {
+  try {
+    // Le choix d'un jour précédent ne sert plus : il ne s'accumule pas sur l'appareil.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(CHOSEN_PREFIX) && key !== chosenKey(day)) localStorage.removeItem(key)
+    }
+    if (exerciseId === null) localStorage.removeItem(chosenKey(day))
+    else localStorage.setItem(chosenKey(day), exerciseId)
+  } catch {
+    // Stockage indisponible (navigation privée, quota) : le choix tient tant que l'app reste ouverte.
+  }
+}
 
 /** Mode séance plein écran (conception, §8.3 ; maquette 7:143). */
-export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
+export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: Props) {
   const { loading, error, reload, day, sets, logSet, retryFailed, updateSet, deleteLastSet, deleteError, endSession } =
     useSessionLog(date)
-  // Exercice choisi dans la liste (machine prise) ; sinon le premier exercice pas encore fait.
-  const [chosen, setChosen] = useState<string | null>(null)
+  // Exercice choisi dans la liste (machine prise) ; sinon le premier exercice pas encore fait. Un
+  // exercice gardé qui n'est pas au programme du jour est ignoré (`currentId`).
+  const [chosen, setChosen] = useState<string | null>(() => readChosen(parisDay(date)))
   // Réglages gardés d'une série à l'autre, par exercice.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [invalid, setInvalid] = useState<string | null>(null)
@@ -43,6 +76,13 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
   const [editing, setEditing] = useState<SessionSet | null>(null)
   const [toast, setToast] = useState<{ id: number; exerciseId: string; text: string } | null>(null)
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  // Caché (retour aux onglets, par un bouton ou par le geste du système), le mode séance reste
+  // monté : sa feuille et sa confirmation se ferment, sinon la feuille laisserait figée la page
+  // affichée à sa place, et toutes deux reviendraient à la réouverture. Exercice et réglages restent.
+  if (!visible && (editing !== null || confirmingEnd)) {
+    setEditing(null)
+    setConfirmingEnd(false)
+  }
   const dismissToast = useCallback(() => setToast(null), [])
   // Chaque validation a son bandeau : un nouveau numéro relance le délai d'annulation.
   const toastCount = useRef(0)
@@ -138,6 +178,11 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
     setDrafts((previous) => ({ ...previous, [current.exerciseId]: { ...draft, [field]: value } }))
   }
 
+  function choose(exerciseId: string | null) {
+    setChosen(exerciseId)
+    storeChosen(parisDay(date), exerciseId)
+  }
+
   /** `at` : l'instant du toucher, celui de l'évènement. */
   function validate(at: number) {
     if (!current || !draft) return
@@ -166,7 +211,7 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
     toastCount.current += 1
     setToast({ id: toastCount.current, exerciseId: current.exerciseId, text: `Série ${number} enregistrée · ${detail}` })
     // Dernière série prévue : l'exercice suivant de la liste devient l'exercice en cours.
-    if (number >= current.targetSets) setChosen(null)
+    if (number >= current.targetSets) choose(null)
     // Optimiste : on n'attend pas le réseau, l'échec se lit sur la pastille de la série.
     void logSet({ exerciseId: current.exerciseId, loadKg, reps: draft.reps }).catch(() => {})
   }
@@ -285,7 +330,7 @@ export function SessionMode({ date, onBack, onOpenAssistant }: Props) {
           currentId={currentId}
           onSelect={(exerciseId) => {
             setInvalid(null)
-            setChosen(exerciseId)
+            choose(exerciseId)
           }}
           footer={endFooter}
         />

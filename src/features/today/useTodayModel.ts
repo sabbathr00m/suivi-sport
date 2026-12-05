@@ -354,10 +354,10 @@ export type TodayState = {
   retryPending(): Promise<void>
 }
 
-export function useTodayModel(date: Date): TodayState {
+export function useTodayModel(date: Date, visible = true): TodayState {
   const today = parisDay(date)
   const log = useSessionLog(date)
-  const health = useHealth(date)
+  const health = useHealth(date, visible)
   const nutrition = useNutritionDay(date)
   const measurements = useMeasurements(date)
   const program = useProgram()

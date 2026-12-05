@@ -167,7 +167,7 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
         // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
         // Remonté au changement de jour : rien de la veille ne s'affiche comme du jour.
         <div hidden={!route.session}>
-          <SessionMode key={parisDay(today)} date={today} onBack={back} onOpenAssistant={setAssistant} />
+          <SessionMode key={parisDay(today)} date={today} visible={route.session} onBack={back} onOpenAssistant={setAssistant} />
         </div>
       )}
       <div className="ecran" hidden={!tabs || route.tab !== 'aujourdhui'}>

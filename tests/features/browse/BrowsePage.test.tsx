@@ -250,6 +250,12 @@ test('de retour d’un détail, Parcourir relit ses sources', () => {
   for (const reload of Object.values(reloads)) expect(reload).toHaveBeenCalledTimes(1)
 })
 
+test('caché (sous le mode séance, un détail ou un autre onglet), Parcourir ne relit pas la montre au retour dans l’app', () => {
+  render(<BrowsePage date={DATE} onOpenDetail={onOpenDetail} onOpenProfile={onOpenProfile} visible={false} />)
+
+  expect(hooks.useHealth).toHaveBeenLastCalledWith(DATE, false)
+})
+
 test('chaque mesure de la montre se lit en entier : son nom, puis sa valeur', () => {
   hooks.useHealth.mockReturnValue({ loading: false, error: false, data: lateWatch(), reload: vi.fn() })
 

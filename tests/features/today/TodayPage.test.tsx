@@ -158,6 +158,14 @@ test('de retour d’un détail, la journée se relit', () => {
   expect(retry).toHaveBeenCalledTimes(1)
 })
 
+test('cachée (sous le mode séance, un détail ou un autre onglet), la journée ne relit pas la montre au retour dans l’app', () => {
+  today.useTodayModel.mockReturnValue(loaded())
+
+  render(<TodayPage date={date} nav={nav} visible={false} />)
+
+  expect(today.useTodayModel).toHaveBeenLastCalledWith(date, false)
+})
+
 test('un jour de repos, l’assistant reste accessible, sans séance en contexte', async () => {
   const user = userEvent.setup()
   today.useTodayModel.mockReturnValue(loaded({ programDay: null }))

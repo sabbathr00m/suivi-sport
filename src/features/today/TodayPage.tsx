@@ -31,8 +31,11 @@ type Props = {
 /** Onglet Aujourd'hui : le premier chargement montre la forme du contenu, jamais une page blanche. */
 export function TodayPage({ date, nav, visible = true }: Props) {
   const { model, retry, addMeal, programDay, quickMeals, saveQuickMeals, saveMeasurement, retryPending } =
-    useTodayModel(date)
+    useTodayModel(date, visible)
   const [sheet, setSheet] = useState<'mesure' | 'repas' | 'photo' | null>(null)
+  // Cachée (un détail, un autre onglet, le mode séance), la page reste montée : sa feuille se ferme,
+  // sinon elle laisserait figée la page affichée à sa place.
+  if (!visible && sheet !== null) setSheet(null)
   const day = parisDay(date)
   useRefreshOnReturn(visible, retry)
 

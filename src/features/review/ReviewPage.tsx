@@ -76,6 +76,9 @@ export function ReviewPage({ date, active, onOpenProfile, onDiscuss }: Props) {
   }, [generating, reload])
   useRefreshOnReturn(active, refreshOnReturn)
   const [weighing, setWeighing] = useState(false)
+  // Caché (le mode séance rouvert d'un geste avant), le Bilan reste monté : la feuille de la première
+  // pesée se ferme, sinon elle laisserait figée la page affichée à sa place.
+  if (!active && weighing) setWeighing(false)
   const readingId = useId()
   const decideId = useId()
   const figuresId = useId()

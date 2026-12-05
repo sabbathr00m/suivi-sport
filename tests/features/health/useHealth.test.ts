@@ -106,3 +106,24 @@ test('useHealth relit au changement de jour, pas avant', async () => {
   rerender({ at: new Date('2026-11-30T23:30:00Z') })
   await waitFor(() => expect(api.fetchHealth).toHaveBeenLastCalledWith('2026-12-01'))
 })
+
+test('caché (sous le mode séance, un détail ou un autre onglet), l’écran ne relit pas la montre au retour dans l’app', async () => {
+  api.fetchHealth.mockResolvedValue(data)
+  const { rerender } = renderHook(({ visible }) => useHealth(date, visible), { initialProps: { visible: false } })
+  await waitFor(() => expect(api.fetchHealth).toHaveBeenCalledTimes(1))
+
+  // L'iPhone déverrouillé entre deux séries : six mois de mesures à relire pour un écran caché.
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  expect(api.fetchHealth).toHaveBeenCalledTimes(1)
+
+  // Affiché de nouveau : c'est l'écran qui relit à son retour ; ensuite, chaque retour dans l'app relit.
+  rerender({ visible: true })
+  expect(api.fetchHealth).toHaveBeenCalledTimes(1)
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitFor(() => expect(api.fetchHealth).toHaveBeenCalledTimes(2))
+  expect(api.fetchHealth).toHaveBeenLastCalledWith('2026-11-30', { fresh: true })
+})

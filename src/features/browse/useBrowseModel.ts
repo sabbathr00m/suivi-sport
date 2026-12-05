@@ -138,9 +138,9 @@ export function buildBrowseModel({ today, program, health, nutrition, measuremen
  * Les sources de Parcourir ; `model` est `null` jusqu'à la fin de leur première lecture.
  * `retry` les relit toutes, sans effacer l'écran.
  */
-export function useBrowseModel(date: Date): { model: BrowseModel | null; retry(): void } {
+export function useBrowseModel(date: Date, visible = true): { model: BrowseModel | null; retry(): void } {
   const today = parisDay(date)
-  const health = useHealth(date)
+  const health = useHealth(date, visible)
   const program = useProgram()
   const nutrition = useNutritionDay(date)
   const measurements = useMeasurements(date)

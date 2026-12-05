@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ProgramDay, ProgramExercise, SessionLog, SessionSet } from '../../../src/features/session/types'
 
 const hook = vi.hoisted(() => ({ value: null as unknown as SessionLog, spy: vi.fn() }))
@@ -103,6 +103,12 @@ beforeEach(() => {
   updateSet.mockResolvedValue(undefined)
   deleteLastSet.mockResolvedValue(undefined)
   setHook({})
+  // L'exercice choisi est gardé sur l'appareil : chaque test part d'un appareil vierge.
+  localStorage.clear()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 test('affiche l’exercice en cours et sa cible', () => {
@@ -461,4 +467,94 @@ test('supprimer une série depuis sa feuille retire le bandeau d’annulation', 
   // « Annuler » visait la série tout juste validée : après une autre suppression, il viserait la mauvaise.
   expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
   expect(deleteLastSet).toHaveBeenCalledTimes(1)
+})
+
+// — Écran caché, app relancée (relecture du 05/12) —
+
+test('caché par le geste retour, le mode séance ferme sa feuille et sa confirmation, et garde l’exercice choisi', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: [...sets('presse', 1), ...sets('curl', 1)] })
+  const page = (visible: boolean) => (
+    <SessionMode date={mondayDate} visible={visible} onBack={onBack} onOpenAssistant={onOpenAssistant} />
+  )
+  const view = render(page(true))
+  await user.click(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name: /Leg curl allongé/ }))
+  await user.click(screen.getByRole('button', { name: 'Terminer la séance' }))
+  await user.click(screen.getByRole('button', { name: 'Série 1, faite' }))
+  expect(document.body.style.overflow).toBe('hidden')
+
+  // Caché, pas démonté : sa feuille ne fige plus la page affichée à sa place.
+  view.rerender(page(false))
+  expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument()
+  expect(document.body.style.overflow).toBe('')
+
+  view.rerender(page(true))
+  expect(screen.getByRole('heading', { level: 2, name: 'Leg curl allongé' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Terminer la séance' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+const CHOSEN = 'suivi-sport:exercice-choisi:2026-11-16'
+const chooseInList = (user: ReturnType<typeof userEvent.setup>, name: RegExp) =>
+  user.click(within(screen.getByRole('list', { name: 'À suivre' })).getByRole('button', { name }))
+
+test('relancée par iOS, l’app reprend sur l’exercice choisi dans « À suivre », pas sur le premier à faire', async () => {
+  const user = userEvent.setup()
+  // Machine prise : Leg curl choisi, deux séries sur trois ; la presse n'en a qu'une sur quatre.
+  setHook({ sets: [...sets('presse', 1), ...sets('curl', 2)] })
+  const first = show()
+  await chooseInList(user, /Leg curl allongé/)
+  first.unmount()
+
+  show()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Leg curl allongé' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Valider la série 3' })).toBeInTheDocument()
+})
+
+test('l’exercice choisi s’oublie avec sa dernière série prévue', async () => {
+  const user = userEvent.setup()
+  setHook({ sets: sets('curl', 2) })
+  show()
+  await chooseInList(user, /Leg curl allongé/)
+  expect(localStorage.getItem(CHOSEN)).toBe('curl')
+
+  await user.click(screen.getByRole('button', { name: 'Valider la série 3' }))
+
+  expect(localStorage.getItem(CHOSEN)).toBeNull()
+})
+
+test('un exercice gardé qui n’est pas au programme du jour est ignoré', () => {
+  localStorage.setItem(CHOSEN, 'tirage-poulie')
+
+  show()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Presse à cuisses' })).toBeInTheDocument()
+})
+
+test('le choix d’un jour précédent ne compte pas et ne s’accumule pas sur l’appareil', async () => {
+  const user = userEvent.setup()
+  localStorage.setItem('suivi-sport:exercice-choisi:2026-11-13', 'curl')
+  show()
+  expect(screen.getByRole('heading', { level: 2, name: 'Presse à cuisses' })).toBeInTheDocument()
+
+  await chooseInList(user, /Gainage planche/)
+
+  expect(Object.keys(localStorage).filter((key) => key.startsWith('suivi-sport:exercice-choisi:'))).toEqual([CHOSEN])
+  expect(localStorage.getItem(CHOSEN)).toBe('planche')
+})
+
+test('sans stockage sur l’appareil (navigation privée), choisir un exercice marche quand même', async () => {
+  const user = userEvent.setup()
+  const unavailable = () => {
+    throw new DOMException('Stockage indisponible', 'SecurityError')
+  }
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(unavailable)
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(unavailable)
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(unavailable)
+  show()
+
+  await chooseInList(user, /Gainage planche/)
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Gainage planche' })).toBeInTheDocument()
 })
