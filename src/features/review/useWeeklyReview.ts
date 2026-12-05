@@ -94,21 +94,19 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   const skipWait = useRef(false)
   // Semaine à laquelle appartient la lecture affichée.
   const shownWeek = useRef(weekOf)
-  const now = useRef(date)
-  useEffect(() => {
-    now.current = date
-  })
 
   useEffect(() => {
     let active = true
 
-    // Nouvelle semaine sans rechargement : la lecture de la précédente ne reste pas affichée
-    // sous la nouvelle période, et l'attente de la montre se demande de nouveau.
+    // Nouvelle semaine sans rechargement : ni la lecture de la précédente ni l'échec de son
+    // analyse ne restent affichés sous la nouvelle période, et l'attente de la montre se
+    // demande de nouveau.
     if (shownWeek.current !== weekOf) {
       shownWeek.current = weekOf
       skipWait.current = false
       setCommentary([])
       setEstablished(false)
+      setGenerationError(null)
     }
 
     async function load() {
@@ -134,10 +132,15 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       setSignals(detected)
       setNames(exerciseNames)
       setProposals(visible(pending, history, today))
-      const synced = syncState(data.health?.lastSyncAt ?? null, now.current)
+      // L'âge du dernier envoi se mesure à l'heure qu'il est : `date` ne change qu'avec le jour
+      // (la coquille la garde toute la journée), la limite des 48 h passerait sinon inaperçue.
+      const synced = syncState(data.health?.lastSyncAt ?? null, new Date())
       setSync(synced)
       if (reviewed) setCommentary(reviewed.commentary)
       setEstablished(Boolean(reviewed))
+      // L'échec d'une analyse précédente ne reste pas affiché à côté du bilan trouvé, de l'attente
+      // de la montre ou d'une analyse remise à plus tard ; une nouvelle demande dira le sien.
+      setGenerationError(null)
       setError(false)
       setLoading(false)
 
@@ -169,13 +172,14 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
 
       setWaitingForSync(false)
       setGenerating(true)
-      setGenerationError(null)
       try {
-        const { proposals: fresh, commentary: lines } = await api.requestReview({
+        const { proposals: fresh, commentary: lines, from } = await api.requestReview({
           signals: detected,
           summary: figures,
         })
-        if (!active) return
+        // La réponse d'une autre période (l'analyse de la semaine d'avant encore en route au
+        // changement de semaine) n'est pas la lecture de celle-ci.
+        if (!active || from !== figures.from) return
         setCommentary(lines)
         setEstablished(true)
         setProposals((current) => [

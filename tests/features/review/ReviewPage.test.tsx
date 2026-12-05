@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ReviewState } from '../../../src/features/review/useWeeklyReview'
 import type { HealthStats } from '../../../src/lib/domain/health'
 import type { Signal } from '../../../src/lib/domain/signals'
@@ -98,6 +98,10 @@ beforeEach(() => {
   for (const fn of [accept, refuse, retryGeneration, establishNow, reload, onDiscuss, onOpenProfile, measurements.save]) fn.mockReset()
   hook.enabled.length = 0
   setHook()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 const show = (active = true) =>
@@ -366,9 +370,25 @@ test('pendant l’attente, propose d’établir le bilan sans attendre', async (
 })
 
 test('avertit quand la montre n’a rien envoyé depuis 2 jours', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date)
   withHealth({ lastSyncAt: '2026-12-19T08:00:00Z' }, { sync: 'stale' })
 
   show()
+
+  expect(screen.getByRole('alert')).toHaveTextContent('La montre n’a rien envoyé depuis 2 jours.')
+})
+
+test('les jours sans envoi se comptent jusqu’à l’heure qu’il est, pas jusqu’à la date gardée pour la journée', () => {
+  // L'app reprise lundi à 0 h 30 garde cette date toute la journée ; à 20 h, la montre se tait
+  // depuis samedi 8 h, soit 60 h : 2 jours, pas 1.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-21T19:00:00Z'))
+  withHealth({ lastSyncAt: '2026-12-19T07:00:00Z' }, { sync: 'stale' })
+
+  render(
+    <ReviewPage date={new Date('2026-12-20T23:30:00Z')} active onOpenProfile={onOpenProfile} onDiscuss={onDiscuss} />,
+  )
 
   expect(screen.getByRole('alert')).toHaveTextContent('La montre n’a rien envoyé depuis 2 jours.')
 })

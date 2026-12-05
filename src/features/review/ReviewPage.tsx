@@ -54,7 +54,8 @@ function SyncLine({ stats, sync, date }: { stats: WeekStats; sync: SyncState; da
     <>
       {sync === 'stale' && (
         <p role="alert" className="message-erreur">
-          {`La montre n’a rien envoyé depuis ${daysSinceSync(lastSyncAt, date)} jours.`}
+          {/* eslint-disable-next-line react/purity -- jours comptés jusqu'à l'heure qu'il est : `date` est gardée toute la journée */}
+          {`La montre n’a rien envoyé depuis ${daysSinceSync(lastSyncAt, new Date())} jours.`}
         </p>
       )}
       <p className="ligne-synchro">

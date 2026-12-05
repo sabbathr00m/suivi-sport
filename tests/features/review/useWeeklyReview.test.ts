@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ReviewData } from '../../../src/lib/domain/weeklyReview'
 
 const api = vi.hoisted(() => ({
@@ -61,9 +61,20 @@ beforeEach(() => {
   api.fetchReviewData.mockResolvedValue({ data: stagnating, names })
   api.fetchProposals.mockResolvedValue({ pending: [], history: [] })
   api.fetchReview.mockResolvedValue(null)
-  api.requestReview.mockResolvedValue({ proposals: [deload], commentary: ['Séances tenues, protéines à surveiller.'] })
+  api.requestReview.mockResolvedValue({
+    from: '2026-12-14',
+    proposals: [deload],
+    commentary: ['Séances tenues, protéines à surveiller.'],
+  })
   api.acceptProposal.mockResolvedValue(undefined)
   api.refuseProposal.mockResolvedValue(undefined)
+  // L'âge du dernier envoi de la montre se mesure à l'horloge : elle marque l'heure du test.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 async function ready() {
@@ -188,6 +199,22 @@ test('après 48 h sans envoi, le bilan n attend plus', async () => {
   expect(api.requestReview).toHaveBeenCalledTimes(1)
 })
 
+test('les 48 h se comptent jusqu’à l’heure qu’il est, pas jusqu’à la date gardée pour la journée', async () => {
+  // L'app reprise lundi à 0 h 30 garde cette date toute la journée ; le Bilan s'ouvre à 20 h,
+  // 60 h après le dernier envoi de la montre (samedi, 8 h à Paris).
+  const resumedAt = new Date('2026-12-20T23:30:00Z')
+  vi.setSystemTime(new Date('2026-12-21T19:00:00Z'))
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-19T07:00:00Z'), names })
+
+  const { result } = renderHook(() => useWeeklyReview(resumedAt))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  await waitFor(() => expect(result.current.generating).toBe(false))
+
+  expect(result.current.sync).toBe('stale')
+  expect(result.current.waitingForSync).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+})
+
 test('le commentaire reçu est exposé', async () => {
   const { result } = await ready()
 
@@ -266,6 +293,22 @@ test('après un échec, l analyse se relance sans recharger la page, et l attent
   await waitFor(() => expect(result.current.proposals).toEqual([deload]))
   expect(result.current.generating).toBe(false)
   expect(api.requestReview).toHaveBeenCalledTimes(2)
+})
+
+test('une analyse dont la réponse s’est perdue mais que le serveur a établie : la relecture montre le bilan sans l’échec', async () => {
+  // L'app suspendue pendant l'analyse : la réponse se perd, le serveur a pourtant enregistré le bilan.
+  api.requestReview.mockRejectedValue(new TypeError('Load failed'))
+  const { result } = await ready()
+  expect(result.current.generationError).not.toBeNull()
+
+  api.fetchReview.mockResolvedValue({ commentary: ['Une séance sur quatre, la presse reste à 40 kg.'] })
+  // De retour sur l'onglet Bilan, la page relit (useRefreshOnReturn).
+  act(() => result.current.reload())
+
+  await waitFor(() => expect(result.current.established).toBe(true))
+  expect(result.current.commentary).toEqual(['Une séance sur quatre, la presse reste à 40 kg.'])
+  expect(result.current.generationError).toBeNull()
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
 })
 
 test('si le chargement repart en pleine analyse, l indicateur d analyse ne reste pas allumé', async () => {

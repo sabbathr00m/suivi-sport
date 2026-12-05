@@ -229,15 +229,26 @@ export async function fetchReview(weekOf: string): Promise<{ commentary: string[
   }
 }
 
-// Une seule demande à la fois : un écran remonté deux fois ne paie pas deux bilans.
-let inFlight: Promise<{ proposals: ReviewProposal[]; commentary: string[] }> | null = null
+type ReviewReply = {
+  proposals: ReviewProposal[]
+  commentary: string[]
+  /** Premier jour de la période lue : la réponse ne vaut que pour elle. */
+  from: string
+}
+
+// Une seule demande à la fois par période : un écran remonté deux fois ne paie pas deux bilans,
+// et la nouvelle semaine ne reprend pas l'analyse de la précédente encore en route.
+const inFlight = new Map<string, Promise<ReviewReply>>()
 
 /** Demande le bilan de la semaine au serveur, qui interroge le modèle au plus une fois. */
 export function requestReview(body: {
   signals: Signal[]
   summary: WeekStats
-}): Promise<{ proposals: ReviewProposal[]; commentary: string[] }> {
-  inFlight ??= (async () => {
+}): Promise<ReviewReply> {
+  const { from } = body.summary
+  const pending = inFlight.get(from)
+  if (pending) return pending
+  const reply = (async () => {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('Session expirée.')
@@ -250,6 +261,7 @@ export function requestReview(body: {
     if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
     const result = (await response.json()) as { proposals: ReviewProposal[]; commentary?: string[] }
     return {
+      from,
       commentary: result.commentary ?? [],
       proposals: result.proposals.map(({ id, kind, target, change, rationale, status, proposedOn }) => ({
         id,
@@ -262,9 +274,10 @@ export function requestReview(body: {
       })) as ReviewProposal[],
     }
   })().finally(() => {
-    inFlight = null
+    inFlight.delete(from)
   })
-  return inFlight
+  inFlight.set(from, reply)
+  return reply
 }
 
 /**
