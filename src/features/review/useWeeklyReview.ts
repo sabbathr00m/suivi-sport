@@ -212,14 +212,15 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   }, [enabled, deferred])
 
   // La montre envoie son chiffre une fois par jour : de retour dans l'app, on regarde s'il est arrivé.
+  // Onglet caché, rien n'est relu à chaque retour : son affichage relit déjà le bilan (ReviewPage).
   useEffect(() => {
-    if (!waitingForSync) return
+    if (!waitingForSync || !enabled) return
     const onVisible = () => {
       if (document.visibilityState === 'visible') setAttempt((count) => count + 1)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [waitingForSync])
+  }, [waitingForSync, enabled])
 
   const reload = useCallback(() => {
     setLoading(true)

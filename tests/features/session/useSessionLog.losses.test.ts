@@ -24,6 +24,10 @@ vi.mock('../../../src/features/session/sessionApi', () => api)
 
 import { useSessionLog } from '../../../src/features/session/useSessionLog'
 
+// L'iPhone verrouillé : la page est cachée.
+let visibility: DocumentVisibilityState = 'visible'
+Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+
 // Lundi 16 novembre 2026, 19 h à Paris.
 const monday = new Date('2026-11-16T18:00:00Z')
 const QUEUE = 'suivi-sport:series-non-synchronisees:2026-11-16'
@@ -107,6 +111,7 @@ function deleteLikeTheBase(wire: { promise: Promise<void> }) {
 }
 
 beforeEach(() => {
+  visibility = 'visible'
   localStorage.clear()
   db.clear()
   Object.values(api).forEach((fn) => fn.mockReset())
@@ -536,6 +541,89 @@ test('J3 : une annulation encore en route à minuit, qui échoue ensuite, attend
   expect(localStorage.getItem(DELETIONS)).toBeNull()
 })
 
+test('J3 : une annulation qui échoue iPhone verrouillé, juste avant le changement de jour de la reprise, n’est pas perdue', async () => {
+  put('presse', 1, 40, 10)
+  put('presse', 2, 40, 10)
+  // Mardi, la base n'a encore rien.
+  api.fetchSetsOfDay.mockImplementation(async (day: string) => (day === '2026-11-16' ? rows() : []))
+  let fail: () => void = () => {}
+  api.deleteSet.mockImplementationOnce(
+    () => new Promise<void>((_, reject) => (fail = () => reject(new TypeError('Load failed')))),
+  )
+  const view = renderHook(({ date }) => useSessionLog(date), { initialProps: { date: monday } })
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+
+  // Lundi à 23 h 59, « Annuler » sur la série 2, en base ; l'iPhone se verrouille avant la réponse.
+  let cancelling: Promise<void> = Promise.resolve()
+  act(() => {
+    cancelling = view.result.current.deleteLastSet('presse')
+  })
+  await act(async () => {
+    visibility = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+  // Mardi matin, à la reprise, la requête perdue échoue d'abord, la page encore cachée : personne ne
+  // verrait la série revenir. Elle reste retirée, et sa suppression attend dans la file de lundi.
+  await act(async () => {
+    fail()
+    await cancelling
+  })
+  expect(view.result.current.sets).toMatchObject([{ setNumber: 1 }])
+  expect(view.result.current.deleteError).toBeNull()
+  expect(JSON.parse(localStorage.getItem(DELETIONS) ?? '[]')).toEqual([
+    { programDayId: 'd1', exerciseId: 'presse', setNumber: 2 },
+  ])
+
+  // Puis la page redevient visible et la coquille passe à mardi : la suppression part vers lundi.
+  await act(async () => {
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  view.rerender({ date: new Date('2026-11-17T06:00:00Z') })
+  await waitFor(() => expect(api.fetchSetsOfDay).toHaveBeenLastCalledWith('2026-11-17'))
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  await waitFor(() => expect(stored('presse', 2)).toBeUndefined())
+  expect(api.deleteSet).toHaveBeenLastCalledWith({ day: '2026-11-16', programDayId: 'd1', exerciseId: 'presse', setNumber: 2 })
+  expect(stored('presse', 1)).toEqual({ loadKg: 40, reps: 10 })
+  expect(localStorage.getItem(DELETIONS)).toBeNull()
+  expect(view.result.current.sets).toEqual([])
+  expect(view.result.current.deleteError).toBeNull()
+})
+
+test('une annulation qui échoue iPhone verrouillé repart au retour dans l’app, sans revenir à l’écran', async () => {
+  put('presse', 1, 40, 10)
+  put('presse', 2, 40, 10)
+  api.deleteSet.mockRejectedValueOnce(new TypeError('Load failed'))
+  const { result } = await ready()
+
+  // « Annuler » sur la série 2, en base ; l'iPhone se verrouille, la requête échoue page cachée.
+  visibility = 'hidden'
+  await act(() => result.current.deleteLastSet('presse'))
+  expect(result.current.sets).toMatchObject([{ setNumber: 1 }])
+  expect(result.current.deleteError).toBeNull()
+  expect(stored('presse', 2)).toEqual({ loadKg: 40, reps: 10 })
+
+  // De retour dans l'app, la suppression repart ; une série validée aussitôt prend le numéro
+  // suivant, sans écraser celle qui attend d'être supprimée, ni partir avec elle.
+  visibility = 'visible'
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 8 })
+  })
+  await waitFor(() => expect(stored('presse', 2)).toBeUndefined())
+  await waitFor(() => expect(settled(result.current.sets)).toBe(true))
+  expect(localStorage.getItem(DELETIONS)).toBeNull()
+  expect(storedValues('presse')).toEqual([
+    { loadKg: 40, reps: 10 },
+    { loadKg: 40, reps: 8 },
+  ])
+  expect(result.current.sets).toMatchObject([
+    { setNumber: 1, sync: 'synced' },
+    { setNumber: 3, loadKg: 40, reps: 8, sync: 'synced' },
+  ])
+})
+
 test('une relecture partie pendant une écriture ne fait pas passer la série en échec', async () => {
   const { result } = await ready()
   const slow = gate()
@@ -669,6 +757,205 @@ test('J2 : même devant une liste périmée, une série validée ne reprend jama
     { loadKg: 40, reps: 10 },
     { loadKg: 42.5, reps: 8 },
   ])
+})
+
+/** La série 1 arrive en base mais sa réponse se perd ; son annulation échoue aussi : elle attend sur l'appareil (M4). Puis iOS ferme l'app. */
+async function pendingDeletionThenAppClosed() {
+  api.saveSet.mockImplementationOnce(async (input: Slot & Values) => {
+    writeToDb(input)
+    throw new Error('Failed to fetch')
+  })
+  api.deleteSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const before = await ready()
+  await act(() => before.result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 }))
+  await act(() => before.result.current.deleteLastSet('presse'))
+  expect(before.result.current.sets).toEqual([])
+  expect(localStorage.getItem(DELETIONS)).not.toBeNull()
+  before.unmount()
+}
+
+test('J2 : au lancement, une suppression en attente envoyée pendant la première lecture ne fait pas revenir la série annulée', async () => {
+  await pendingDeletionThenAppClosed()
+
+  // Relancée, l'app lit le jour (la série 1 est encore en base) ; la suite de la lecture tarde.
+  const history = gate()
+  api.fetchLoadHistory.mockImplementationOnce(async () => {
+    await history.promise
+    return {}
+  })
+  const view = renderHook(() => useSessionLog(monday))
+  await waitFor(() => expect(api.fetchLoadHistory).toHaveBeenCalledTimes(2))
+  // Entre-temps le réseau revient (ou l'on quitte l'app et y revient) : la suppression part.
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+  await waitFor(() => expect(localStorage.getItem(DELETIONS)).toBeNull())
+  expect(stored('presse', 1)).toBeUndefined()
+
+  await act(async () => history.open())
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+  // Ni en base ni sur l'appareil : la série annulée ne s'affiche pas comme enregistrée.
+  expect(view.result.current.sets).toEqual([])
+})
+
+test('J2 : après une première lecture ratée, la suppression envoyée au retour du réseau ne revient pas avec « Réessayer »', async () => {
+  await pendingDeletionThenAppClosed()
+
+  // Relancée en salle sans réseau : la première lecture échoue.
+  api.fetchNextProgramDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.fetchSetsOfDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const view = renderHook(() => useSessionLog(monday))
+  await waitFor(() => expect(view.result.current.error).toBe(true))
+
+  // Le réseau revient : la suppression en attente part (lentement), et l'on touche « Réessayer ».
+  const wire = gate()
+  api.deleteSet.mockImplementationOnce(async (input: Slot) => {
+    await wire.promise
+    deleteFromDb(input)
+  })
+  const history = gate()
+  api.fetchLoadHistory.mockImplementationOnce(async () => {
+    await history.promise
+    return {}
+  })
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+  act(() => view.result.current.reload())
+  await waitFor(() => expect(api.fetchLoadHistory).toHaveBeenCalledTimes(2))
+  await act(async () => wire.open())
+  await waitFor(() => expect(localStorage.getItem(DELETIONS)).toBeNull())
+  await act(async () => history.open())
+  await waitFor(() => expect(view.result.current.loading).toBe(false))
+
+  expect(stored('presse', 1)).toBeUndefined()
+  expect(view.result.current.sets).toEqual([])
+})
+
+const deleted = () => api.deleteSet.mock.calls.map(([input]) => `${(input as Slot).exerciseId}#${(input as Slot).setNumber}`)
+
+test('deux renvois à la fois, deux suppressions en attente : la seconde ne repart pas sur la série suivante, qui a repris son numéro', async () => {
+  const { result } = await ready()
+  // Hors réseau en salle : curl 1 et presse 2 arrivent en base, leurs réponses se perdent, et on les
+  // annule ; les deux annulations échouent, les deux suppressions attendent sur l'appareil (M4).
+  const landedAnswerLost = async (input: Slot & Values) => {
+    writeToDb(input)
+    throw new Error('Failed to fetch')
+  }
+  api.saveSet.mockImplementationOnce(landedAnswerLost)
+  api.deleteSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await act(() => result.current.logSet({ exerciseId: 'curl', loadKg: 20, reps: 12 }))
+  await act(() => result.current.deleteLastSet('curl'))
+  await act(() => result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 }))
+  api.saveSet.mockImplementationOnce(landedAnswerLost)
+  api.deleteSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await act(() => result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 9 }))
+  await act(() => result.current.deleteLastSet('presse'))
+  expect(JSON.parse(localStorage.getItem(DELETIONS) ?? '[]')).toEqual([
+    { programDayId: 'd1', exerciseId: 'curl', setNumber: 1 },
+    { programDayId: 'd1', exerciseId: 'presse', setNumber: 2 },
+  ])
+  expect(result.current.sets).toMatchObject([{ exerciseId: 'presse', setNumber: 1, sync: 'synced' }])
+
+  // De retour dans l'app avec du réseau, les deux évènements arrivent ensemble ; la suppression de
+  // curl 1 tarde.
+  const slow = gate()
+  api.deleteSet.mockImplementation(async (input: Slot) => {
+    if (input.exerciseId === 'curl') await slow.promise
+    deleteFromDb(input)
+  })
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  // Un renvoi a déjà supprimé presse 2 ; curl 1 est encore en route.
+  await waitFor(() => expect(stored('presse', 2)).toBeUndefined())
+  expect(stored('curl', 1)).toEqual({ loadKg: 20, reps: 12 })
+
+  // La série de presse suivante est validée (40 × 8).
+  let logging: Promise<void> = Promise.resolve()
+  act(() => {
+    logging = result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 8 })
+  })
+  await act(async () => {
+    slow.open()
+    await logging
+  })
+  await waitFor(() => expect(localStorage.getItem(DELETIONS)).toBeNull())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+
+  // Affichée enregistrée, la nouvelle série est en base ; presse 2 n'a été supprimée qu'une fois.
+  expect(result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, sync: 'synced' },
+    { exerciseId: 'presse', loadKg: 40, reps: 8, sync: 'synced' },
+  ])
+  expect(storedValues('presse')).toEqual([
+    { loadKg: 40, reps: 10 },
+    { loadKg: 40, reps: 8 },
+  ])
+  expect(storedValues('curl')).toEqual([])
+  expect(deleted().filter((slot) => slot === 'presse#2')).toHaveLength(2)
+})
+
+test('une suppression faite entre-temps par « Annuler » ne repart pas d’un renvoi sur la série suivante', async () => {
+  const { result } = await ready()
+  // Une suppression attend déjà sur l'appareil (M4) : curl 1, écrite sans réponse, puis annulée hors réseau.
+  api.saveSet.mockImplementationOnce(async (input: Slot & Values) => {
+    writeToDb(input)
+    throw new Error('Failed to fetch')
+  })
+  api.deleteSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await act(() => result.current.logSet({ exerciseId: 'curl', loadKg: 20, reps: 12 }))
+  await act(() => result.current.deleteLastSet('curl'))
+  // presse 1 est enregistrée ; presse 2 échoue.
+  await act(() => result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 10 }))
+  api.saveSet.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await act(() => result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 9 }))
+
+  // « Annuler » sur presse 2 (jamais confirmée : sa suppression est notée sur l'appareil), lente.
+  const presseDelete = gate()
+  const curlDelete = gate()
+  api.deleteSet.mockImplementation(async (input: Slot) => {
+    await (input.exerciseId === 'curl' ? curlDelete : presseDelete).promise
+    deleteFromDb(input)
+  })
+  let cancelling: Promise<void> = Promise.resolve()
+  act(() => {
+    cancelling = result.current.deleteLastSet('presse')
+  })
+  // Le réseau revient : le renvoi lit les deux suppressions, et commence par curl 1 (lente).
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+  // L'annulation de presse 2 se termine ; la série de presse suivante est validée (40 × 8).
+  await act(async () => {
+    presseDelete.open()
+    await cancelling
+  })
+  let logging: Promise<void> = Promise.resolve()
+  act(() => {
+    logging = result.current.logSet({ exerciseId: 'presse', loadKg: 40, reps: 8 })
+  })
+  await act(async () => {
+    curlDelete.open()
+    await logging
+  })
+  await waitFor(() => expect(localStorage.getItem(DELETIONS)).toBeNull())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+
+  expect(result.current.sets).toMatchObject([
+    { exerciseId: 'presse', setNumber: 1, sync: 'synced' },
+    { exerciseId: 'presse', loadKg: 40, reps: 8, sync: 'synced' },
+  ])
+  expect(storedValues('presse')).toEqual([
+    { loadKg: 40, reps: 10 },
+    { loadKg: 40, reps: 8 },
+  ])
+  expect(deleted().filter((slot) => slot === 'presse#2')).toHaveLength(1)
 })
 
 test('témoin : sans course ni échec, valider, corriger et supprimer laissent l’écran et la base d’accord', async () => {

@@ -76,7 +76,10 @@ type QuickMeals = {
   unsaved: boolean
 }
 
-/** `resendOtherDays` : la journée pas enregistrée des autres jours repart à chaque lecture de celui-ci. */
+/**
+ * `resendOtherDays` : la journée pas enregistrée des autres jours repart à chaque lecture de celui-ci,
+ * et à chacune de ses écritures réussies.
+ */
 function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => void): DayStore {
   const listeners = new Set<() => void>()
   let snapshot: DaySnapshot = {
@@ -129,6 +132,11 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
       () => {
         writes -= 1
         if (sending === next) sending = null
+        // Le réseau passe : ce qu'un autre jour (la veille, dont le renvoi de la reprise s'est perdu)
+        // ou la liste commune n'a pas pu enregistrer repart maintenant, sans attendre une relecture ;
+        // un échec de la liste se voit alors sur cet écran.
+        resendOtherDays()
+        if (quick.unsaved && quick.sending !== quick.meals) sendQuickMeals(quick.meals)
         // Une saisie plus récente a pu partir entre-temps : c'est la sienne qui dira l'état.
         if (latest !== next) return
         dayUnsaved = false
@@ -229,6 +237,9 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
             }
           }
           resend()
+          // La lecture est passée : les autres jours dont le renvoi a échoué pendant qu'elle lisait
+          // repartent aussi.
+          resendOtherDays()
           loaded = true
           update({ target, quickMeals: quick.meals, range: records, current: latest, loadFailed: false, loaded, loading: false })
         },

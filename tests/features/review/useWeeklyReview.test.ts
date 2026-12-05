@@ -370,6 +370,28 @@ test('au retour dans l app, l attente de la synchronisation relance le chargemen
   await waitFor(() => expect(api.requestReview).toHaveBeenCalledTimes(1))
 })
 
+test('onglet caché, l attente de la synchronisation ne relit rien à chaque retour dans l app', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withSync('2026-12-20T19:00:00Z'), names })
+  const view = renderHook(({ enabled }) => useWeeklyReview(date, enabled), { initialProps: { enabled: true } })
+  await waitFor(() => expect(view.result.current.waitingForSync).toBe(true))
+  const calls = api.fetchReviewData.mock.calls.length
+
+  // Un autre onglet est affiché (ou le mode séance par-dessus) : le Bilan reste monté, caché.
+  view.rerender({ enabled: false })
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await act(async () => {})
+  expect(api.fetchReviewData).toHaveBeenCalledTimes(calls)
+
+  // Affiché de nouveau, il regarde à chaque retour dans l'app si le chiffre du jour est arrivé.
+  view.rerender({ enabled: true })
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitFor(() => expect(api.fetchReviewData).toHaveBeenCalledTimes(calls + 1))
+})
+
 test('sans attente, le retour dans l app ne recharge rien', async () => {
   await ready()
   const calls = api.fetchReviewData.mock.calls.length

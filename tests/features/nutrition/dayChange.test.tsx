@@ -16,12 +16,20 @@ const db = vi.hoisted(() => ({
   // La prochaine écriture part, puis l'app est suspendue avant la réponse : `lose` la dit perdue.
   holdNext: false,
   lose: null as null | ((error: Error) => void),
+  // La prochaine écriture se perd un peu plus tard (connexion périmée juste après la reprise sur iOS).
+  loseNextSlowly: false,
 }))
 
 const api = vi.hoisted(() => {
   const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
   const fail = () => {
     if (db.offline) throw new TypeError('Load failed')
+  }
+  const loseIfAsked = async () => {
+    if (!db.loseNextSlowly) return
+    db.loseNextSlowly = false
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    throw new TypeError('The network connection was lost.')
   }
   return {
     fetchProfile: vi.fn(async () => {
@@ -45,6 +53,7 @@ const api = vi.hoisted(() => {
         db.holdNext = false
         await new Promise<void>((_, reject) => (db.lose = reject))
       }
+      await loseIfAsked()
       fail()
       db.rows.set(input.day, {
         entries: clone(input.entries),
@@ -55,6 +64,7 @@ const api = vi.hoisted(() => {
     }),
     declareDeviation: vi.fn(async () => fail()),
     saveQuickMeals: vi.fn(async (meals: Meal[]) => {
+      await loseIfAsked()
       fail()
       db.quickMeals = clone(meals)
     }),
@@ -129,6 +139,7 @@ const FRI = '2026-12-04'
 const OMELETTE = { label: 'Omelette', grams: 25 }
 const SKYR = { label: 'Skyr', grams: 20 }
 const POULET = { label: 'Poulet riz', grams: 40 }
+const SHAKER = { label: 'Shaker', grams: 25 }
 const UNSAVED = /Le dernier changement n’a pas été enregistré/
 const BANNER = 'Une partie des données n’a pas pu être lue.'
 
@@ -139,6 +150,7 @@ beforeEach(() => {
   db.offline = false
   db.holdNext = false
   db.lose = null
+  db.loseNextSlowly = false
   Object.values(api).forEach((fn) => fn.mockClear())
   photo.shrinkPhoto.mockReset()
   photo.shrinkPhoto.mockResolvedValue({ image: 'PHOTO-REDUITE', mediaType: 'image/jpeg' })
@@ -254,4 +266,86 @@ test('après minuit, si le vendredi n’a pas pu être lu, les repas récurrents
 
   await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([SKYR]))
   expect(db.rows.get(THU)?.entries).toEqual([OMELETTE])
+})
+
+/** Les réponses en route arrivent. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 80))
+  })
+
+/** Le petit-déjeuner du vendredi, depuis la seule carte d'Aujourd'hui : l'usage le plus courant le matin. */
+async function breakfastOnToday(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
+  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([SKYR]))
+  await settle()
+}
+
+test('P7 : une écriture du jeudi coupée par la mise en veille, dite perdue après la reprise, arrive dans le jeudi avec le premier repas du vendredi', async () => {
+  const user = openAt('2026-12-03T22:58:00Z') // jeudi 23 h 58
+  await screen.findByRole('button', { name: 'Skyr, 20 g' })
+
+  // Réseau lent : le Skyr part, l'iPhone se verrouille avant la réponse.
+  db.holdNext = true
+  await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
+  await waitFor(() => expect(db.lose).not.toBeNull())
+
+  // Vendredi 8 h, le réseau va bien : le vendredi se lit, puis iOS dit la requête perdue.
+  resumeAt('2026-12-04T07:00:00Z')
+  await screen.findByRole('img', { name: '0 g sur 120 g, plancher 100 g' })
+  await act(async () => db.lose?.(new TypeError('The network connection was lost.')))
+
+  // Le petit-déjeuner, sans autre relecture ni retour du réseau : le jeudi repart avec lui.
+  await breakfastOnToday(user)
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+})
+
+test('P7 : à la reprise, seul le premier envoi du jeudi se perd ; le jeudi repart avec le premier repas du vendredi', async () => {
+  const user = openAt('2026-12-03T22:50:00Z') // jeudi 23 h 50
+  await screen.findByRole('button', { name: 'Skyr, 20 g' })
+  db.offline = true
+  await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
+  await screen.findByText(UNSAVED)
+
+  // Le réseau revient dans la nuit ; à la reprise, la première requête part sur une connexion
+  // périmée et se perd. Le vendredi se lit sans erreur.
+  db.offline = false
+  db.loseNextSlowly = true
+  resumeAt('2026-12-04T07:00:00Z')
+  await screen.findByRole('img', { name: '0 g sur 120 g, plancher 100 g' })
+  await settle()
+  expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
+
+  await breakfastOnToday(user)
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+})
+
+test('la liste des repas récurrents changée hors réseau le jeudi soir, dont l’envoi de la reprise se perd, arrive dans le profil avec le premier repas du vendredi', async () => {
+  const user = openAt('2026-12-03T22:50:00Z') // jeudi 23 h 50
+  await screen.findByRole('button', { name: 'Skyr, 20 g' })
+  await user.click(screen.getByRole('button', { name: 'Autre repas' }))
+  await screen.findByLabelText('Protéines du repas (g)')
+  await user.click(screen.getByRole('button', { name: 'Modifier les repas récurrents' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Repas récurrents' })
+
+  // Sans réseau : le nouveau repas récurrent est dans la liste, pas en base, et le détail le dit.
+  db.offline = true
+  await user.type(within(sheet).getByRole('textbox', { name: 'Nom du repas' }), 'Shaker')
+  await user.type(within(sheet).getByRole('textbox', { name: 'Protéines (g)' }), '25')
+  await user.click(within(sheet).getByRole('button', { name: 'Ajouter ce repas' }))
+  expect((await screen.findAllByText(UNSAVED)).length).toBeGreaterThan(0)
+  await user.click(within(sheet).getByRole('button', { name: 'Fermer' }))
+  await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
+  await screen.findByRole('button', { name: 'Shaker, 25 g' })
+
+  // Le réseau revient dans la nuit ; à la reprise, la première requête se perd.
+  db.offline = false
+  db.loseNextSlowly = true
+  resumeAt('2026-12-04T07:00:00Z')
+  await screen.findByRole('img', { name: '0 g sur 120 g, plancher 100 g' })
+  await settle()
+
+  // Le petit-déjeuner passe : la liste repart avec lui, depuis l'écran affiché.
+  await breakfastOnToday(user)
+  await waitFor(() => expect(db.quickMeals).toEqual([SKYR, SHAKER]))
 })

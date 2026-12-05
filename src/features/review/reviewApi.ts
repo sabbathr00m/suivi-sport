@@ -248,7 +248,12 @@ export function requestReview(body: {
   const { from } = body.summary
   const pending = inFlight.get(from)
   if (pending) return pending
+  // L'analyse d'une autre période encore en route (celle de la semaine passée, au changement de
+  // semaine) : celle-ci part après elle, pour que le serveur voie ses propositions et n'enregistre
+  // pas deux fois la même. Son échec ne compte pas ici.
+  const earlier = Promise.allSettled([...inFlight.values()])
   const reply = (async () => {
+    await earlier
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('Session expirée.')

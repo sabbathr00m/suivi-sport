@@ -347,6 +347,10 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
     // renvoi compris), rendrait ce qu'elle trouve plus ancien que l'écran : l'écran reste tel quel.
     const startRevision = revision.current
     const quiet = inflight.current.size === 0 && removing.current.size === 0
+    // Une première lecture s'applique même si une suppression en attente part pendant qu'elle lit (un
+    // retour du réseau au lancement) : la série supprimée, oubliée de la file entre-temps, ne doit pas
+    // revenir de ce qu'elle a lu avant (J2).
+    const deletionsAtStart = readDeletions(day)
 
     async function load() {
       // La séance commencée aujourd'hui, sinon la suivante du programme, n'importe quel jour.
@@ -390,7 +394,7 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
         // Séries restées sur l'appareil : inconnues de la base, ou corrigées sans être réécrites.
         // Une série dont la suppression attend sur l'appareil ne revient pas.
         const local = readUnsynced(day)
-        const deletions = readDeletions(day)
+        const deletions = [...readDeletions(day), ...deletionsAtStart]
         const present = stored.filter((remote) => !deletions.some((deletion) => sameSlot(deletion, remote)))
         // Relue, une série affichée garde sa clé : une correction ouverte sur elle la retrouve.
         const keyOf = (slot: Slot) =>
@@ -605,15 +609,22 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
               keepDeletion(day, { programDayId: programDay.id, ...slot })
               return
             }
-            // En base, et pas supprimée (ou réponse perdue) : la série revient à l'écran, et le dit.
-            forgetDeletion(day, slot)
-            const back: SessionSet = landed ? { ...target, sync: 'synced', inDatabase: true } : target
-            const restored = [...setsRef.current]
-            restored.splice(Math.min(position, restored.length), 0, back)
-            update(restored)
-            if (back.sync !== 'synced') keepQueued(day, toQueued(back, programDay.id))
-            setDeleteError(DELETE_ERROR)
-            return
+            if (document.visibilityState === 'visible') {
+              // En base, et pas supprimée (ou réponse perdue) : la série revient à l'écran, et le dit.
+              forgetDeletion(day, slot)
+              const back: SessionSet = landed ? { ...target, sync: 'synced', inDatabase: true } : target
+              const restored = [...setsRef.current]
+              restored.splice(Math.min(position, restored.length), 0, back)
+              update(restored)
+              if (back.sync !== 'synced') keepQueued(day, toQueued(back, programDay.id))
+              setDeleteError(DELETE_ERROR)
+              return
+            }
+            // L'app est en arrière-plan (téléphone verrouillé) : personne ne verrait la série revenir,
+            // et le changement de jour de la reprise, s'il passe minuit, l'effacerait avec son message.
+            // La suppression attend dans la file de son jour : le retour dans l'app la renvoie, ou
+            // flushEarlierDays après minuit (J3).
+            keepDeletion(day, { programDayId: programDay.id, ...slot })
           }
           // Jamais confirmée en base : elle reste retirée de l'iPhone, et sa suppression en base
           // repart avec les séries en attente.
@@ -650,6 +661,10 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
       const id = slotId(deletion)
       if (!alive.current) return
       if (removing.current.has(id)) continue
+      // Un autre renvoi (retour du réseau et retour dans l'app en même temps), ou « Annuler », a pu
+      // la faire depuis la lecture de la file : la renvoyer supprimerait la série qui a repris son
+      // numéro, libéré par cette suppression confirmée.
+      if (!readDeletions(day).some((item) => sameSlot(item, deletion))) continue
       removing.current.set(id, deletion)
       revision.current += 1
       try {
