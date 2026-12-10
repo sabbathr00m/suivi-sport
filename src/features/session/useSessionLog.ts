@@ -17,9 +17,10 @@ type Slot = Pick<SessionSet, 'exerciseId' | 'setNumber'>
 /**
  * Série annulée sans savoir si elle est en base : son écriture a échoué ou n'a pas répondu, mais
  * elle a pu y arriver, avec sa séance. Sa suppression attend sur l'appareil que le réseau
- * revienne, et son numéro reste pris d'ici là.
+ * revienne, et son numéro reste pris d'ici là. `partial` : la séance était terminée et ne l'est plus
+ * sans cette série ; une fois la suppression faite, elle repasse « partielle ».
  */
-type PendingDeletion = Slot & { programDayId: string }
+type PendingDeletion = Slot & { programDayId: string; partial?: boolean }
 
 // Les séries pas encore écrites en base sont gardées sur l'appareil : elles survivent
 // à un changement d'onglet ou à un rechargement, tant qu'elles ne sont pas synchronisées.
@@ -139,6 +140,18 @@ async function sendDeletion(day: string, deletion: PendingDeletion): Promise<boo
   }
 }
 
+/**
+ * Vrai si la séance de ce jour a en base toutes ses séries prévues : un jour que l'écran ne montre
+ * plus (l'app reprise après minuit, ou relancée) se juge en base, pas sur la liste affichée.
+ */
+async function completeInBase(day: string, programDayId: string): Promise<boolean> {
+  const [programDay, stored] = await Promise.all([api.fetchNextProgramDay(day), api.fetchSetsOfDay(day)])
+  if (!programDay || programDay.id !== programDayId) return false
+  return programDay.exercises.every(
+    (exercise) => stored.filter((set) => set.exerciseId === exercise.exerciseId).length >= exercise.targetSets,
+  )
+}
+
 /** Jours antérieurs à `today` dont l'appareil garde des séries ou des suppressions. */
 function earlierQueuedDays(today: string): string[] {
   try {
@@ -189,7 +202,13 @@ function flushEarlierDays(today: string): Promise<{ changed: number; remaining: 
       }
       // Une séance restée vide en base compterait comme faite, et déciderait de la suivante.
       for (const deletion of readDeletions(day)) {
-        if (await sendDeletion(day, deletion)) changed++
+        if (!(await sendDeletion(day, deletion))) continue
+        changed++
+        // Terminée, la séance de ce jour ne l'est plus sans cette série : elle repasse « partielle »,
+        // sauf si elle est de nouveau complète en base (la série refaite avant minuit).
+        if (deletion.partial && !(await completeInBase(day, deletion.programDayId).catch(() => false))) {
+          await api.markSessionPartial({ day, programDayId: deletion.programDayId }).catch(() => {})
+        }
       }
     }
     return { changed, remaining }
@@ -226,6 +245,14 @@ const isComplete = (day: ProgramDay, sets: SessionSet[]) =>
     (exercise) =>
       sets.filter((set) => set.exerciseId === exercise.exerciseId && set.sync === 'synced').length >=
       exercise.targetSets,
+  )
+
+/** Comme isComplete, vu de la base : une série en base compte, même avec une correction en attente. */
+const isCompleteInBase = (day: ProgramDay, sets: SessionSet[]) =>
+  day.exercises.every(
+    (exercise) =>
+      sets.filter((set) => set.exerciseId === exercise.exerciseId && (set.sync === 'synced' || set.inDatabase === true))
+        .length >= exercise.targetSets,
   )
 
 function checkValues(loadKg: number | null, reps: number) {
@@ -518,6 +545,24 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
   )
 
   /**
+   * Une suppression faite en base a rendu la séance terminée incomplète : elle repasse « partielle »,
+   * sauf si elle est de nouveau complète (une série refaite entre-temps). Le jour affiché se juge à
+   * l'écran ; un autre (l'app reprise après minuit, ou pendant sa première lecture) se juge en base.
+   */
+  const markPartialUnlessComplete = useCallback((forDay: string, programDayId: string) => {
+    const shownProgramDay = programDayRef.current
+    void (async () => {
+      const complete =
+        shownDay.current === forDay && shownProgramDay?.id === programDayId
+          ? isCompleteInBase(shownProgramDay, setsRef.current)
+          : await completeInBase(forDay, programDayId).catch(() => false)
+      if (complete) return
+      if (doneRef.current === forDay) doneRef.current = null
+      await api.markSessionPartial({ day: forDay, programDayId }).catch(() => {})
+    })()
+  }, [])
+
+  /**
    * Envoie une suppression après les écritures déjà en route, et la fait attendre aux écritures
    * suivantes : la séance qu'elle viderait n'emporte aucune série arrivée entre-temps (J1).
    */
@@ -551,6 +596,13 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
   const updateSet = useCallback(
     async (key: string, change: { loadKg: number | null; reps: number }) => {
       checkValues(change.loadKg, change.reps)
+      const shown = setsRef.current.find((set) => set.key === key)
+      if (!shown) return
+      // Gardée sur l'appareil dès « Enregistrer », avant toute attente : si l'écriture précédente ne
+      // répond qu'une fois l'écran passé à un autre jour (l'app reprise après minuit), la correction
+      // attend dans la file de son jour, que flushEarlierDays envoie. La réponse de l'écriture
+      // précédente ne retire de la file que ses propres valeurs ; une suppression l'en retire.
+      keepQueued(day, toQueued({ ...shown, ...change }, programDayRef.current?.id))
       // L'écriture précédente de cette série d'abord : la dernière valeur doit l'emporter.
       const previous = inflight.current.get(key)
       if (previous) await previous
@@ -577,11 +629,16 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
       const slot: Slot = { exerciseId, setNumber: target.setNumber }
       const id = slotId(slot)
       const position = shown.indexOf(target)
-      const wasComplete = isComplete(programDay, shown)
+      // Terminée en base, la séance ne l'est plus sans cette série : elle repassera « partielle » une
+      // fois la suppression faite, et une suppression remise à plus tard (iPhone verrouillé, minuit)
+      // emporte ce changement de statut avec elle.
+      const partial =
+        isCompleteInBase(programDay, shown) && !isCompleteInBase(programDay, shown.filter((set) => set.key !== target.key))
+      const pendingDeletion: PendingDeletion = { programDayId: programDay.id, ...slot, ...(partial ? { partial } : {}) }
       // Pas encore sûre d'être en base : la suppression est notée sur l'appareil, pour être faite
       // même si l'app est fermée d'ici là (M4).
       const known = target.sync === 'synced' || target.inDatabase === true
-      if (!known) keepDeletion(day, { programDayId: programDay.id, ...slot })
+      if (!known) keepDeletion(day, pendingDeletion)
       // Optimiste : la série quitte l'écran et l'appareil tout de suite, et son numéro reste pris.
       // Une série validée entre-temps, ou un second « Annuler », vise une autre série (P4).
       revision.current += 1
@@ -606,13 +663,20 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
             if (shownDay.current !== day) {
               // Un autre jour est affiché (l'app reprise après minuit) : rien ne revient à l'écran, et
               // la suppression attend dans la file de son jour, que flushEarlierDays envoie (J3).
-              keepDeletion(day, { programDayId: programDay.id, ...slot })
+              keepDeletion(day, pendingDeletion)
               return
             }
             if (document.visibilityState === 'visible') {
               // En base, et pas supprimée (ou réponse perdue) : la série revient à l'écran, et le dit.
               forgetDeletion(day, slot)
-              const back: SessionSet = landed ? { ...target, sync: 'synced', inDatabase: true } : target
+              // Une écriture partie avant la suppression (correction, renvoi) a échoué pendant ce temps,
+              // sans pouvoir marquer la série, déjà retirée : elle revient « non synchronisée »,
+              // comptée, proposée à « Renvoyer » et renvoyée au retour du réseau, jamais « en cours ».
+              const back: SessionSet = landed
+                ? { ...target, sync: 'synced', inDatabase: true }
+                : target.sync === 'synced'
+                  ? target
+                  : { ...target, sync: 'failed' }
               const restored = [...setsRef.current]
               restored.splice(Math.min(position, restored.length), 0, back)
               update(restored)
@@ -624,20 +688,19 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
             // et le changement de jour de la reprise, s'il passe minuit, l'effacerait avec son message.
             // La suppression attend dans la file de son jour : le retour dans l'app la renvoie, ou
             // flushEarlierDays après minuit (J3).
-            keepDeletion(day, { programDayId: programDay.id, ...slot })
+            keepDeletion(day, pendingDeletion)
           }
           // Jamais confirmée en base : elle reste retirée de l'iPhone, et sa suppression en base
-          // repart avec les séries en attente.
+          // repart avec les séries en attente. Remise à plus tard, la suppression emporte le
+          // changement de statut de la séance : rien ne change en base d'ici là.
+          return
         }
-        if (wasComplete && !isComplete(programDay, setsRef.current)) {
-          doneRef.current = null
-          api.markSessionPartial({ day, programDayId: programDay.id }).catch(() => {})
-        }
+        if (partial) markPartialUnlessComplete(day, programDay.id)
       } finally {
         removing.current.delete(id)
       }
     },
-    [day, programDay, update, startDeletion],
+    [day, programDay, update, startDeletion, markPartialUnlessComplete],
   )
 
   const endSession = useCallback(() => {
@@ -668,7 +731,12 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
       removing.current.set(id, deletion)
       revision.current += 1
       try {
-        if (await startDeletion(() => sendDeletion(day, deletion))) freeNumber(highest.current, day, deletion)
+        if (await startDeletion(() => sendDeletion(day, deletion))) {
+          freeNumber(highest.current, day, deletion)
+          // Remise à plus tard, la suppression rend la séance incomplète : elle repasse « partielle »,
+          // comme après une suppression faite aussitôt.
+          if (deletion.partial) markPartialUnlessComplete(day, deletion.programDayId)
+        }
       } finally {
         removing.current.delete(id)
       }
@@ -682,7 +750,7 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
       // Sans série aujourd'hui, la séance du jour se choisit à nouveau, sur l'historique complet.
       if (setsRef.current.length === 0) setAttempt((count) => count + 1)
     }
-  }, [day, mark, send, startDeletion])
+  }, [day, mark, send, startDeletion, markPartialUnlessComplete])
 
   // Le renvoi le plus récent : les écouteurs et le chargement l'appellent sans le capturer.
   const retryLatest = useRef(retryFailed)
