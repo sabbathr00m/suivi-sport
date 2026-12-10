@@ -57,6 +57,7 @@ vi.mock('../../../src/features/review/useWeeklyReview', () => ({
     proposals: [],
     generating: false,
     generationError: null,
+    weekPassed: false,
     retryGeneration: () => {},
     commentary: [],
     established: false,

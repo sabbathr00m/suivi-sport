@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { GuardContext } from '../../../api/_lib/guards'
 import type { ReviewRecord, ReviewStore, StoredProposal } from '../../../api/_lib/reviewStore'
@@ -8,13 +9,15 @@ import type { ReviewData } from '../../../src/lib/domain/weeklyReview'
 import { fakeSupabaseAuth } from '../../api/fakeSupabaseAuth'
 
 // La réponse de l'analyse se perd ; le téléphone relit le bilan enregistré par le serveur, puis les
-// propositions (relecture finale du 05/12, BILAN-2 et BILAN-3, suite). Si cette seconde lecture
-// échoue (réseau coupé juste après la première, plus longtemps que les trois nouvelles tentatives du
-// client Supabase, 1, 2 puis 4 s : ici une seule réponse en échec les résume), la relecture continue
-// au lieu de rendre une liste vide : le Bilan ne dit pas « Aucun ajustement proposé cette semaine. »
-// alors que la proposition attend une décision. Le vrai onglet Bilan, le vrai requestReview et le
-// vrai POST /api/review, sur une base en mémoire ; seuls le modèle, les données de la semaine, le
-// réseau et le temps sont simulés.
+// propositions (relecture finale du 05/12, suite). Si cette seconde lecture échoue (réseau coupé
+// juste après la première, plus longtemps que les trois nouvelles tentatives du client Supabase,
+// 1, 2 puis 4 s : ici une seule réponse en échec les résume), la relecture continue au lieu de
+// rendre une liste vide : le Bilan ne dit pas « Aucun ajustement proposé cette semaine. » alors que
+// la proposition attend une décision. Témoin (relecture du 05/12) : si les propositions restent
+// illisibles jusqu'au bout des 300 s où le téléphone relit, le Bilan reste « en cours » jusque-là,
+// puis dit l'échec ; « Relancer l’analyse » montre ensuite le bilan établi, sans second appel au
+// modèle. Le vrai onglet Bilan, le vrai requestReview et le vrai POST /api/review, sur une base en
+// mémoire ; seuls le modèle, les données de la semaine, le réseau et le temps sont simulés.
 
 const anthropic = vi.hoisted(() => ({ callModel: vi.fn() }))
 vi.mock('../../../api/_lib/anthropic', () => anthropic)
@@ -22,9 +25,9 @@ vi.mock('../../../api/_lib/anthropic', () => anthropic)
 // La base, commune à la fonction du serveur et aux lectures du téléphone.
 const db = vi.hoisted(() => ({ reviews: [] as ReviewRecord[], proposals: [] as StoredProposal[] }))
 const session = vi.hoisted(() => ({ token: '' }))
-// Le réseau du téléphone : coupé jusqu'à cette heure-là, et la coupure qui suivra la prochaine
-// lecture du bilan trouvé.
-const network = vi.hoisted(() => ({ downUntil: 0, dropAfterReviewFound: false }))
+// Le réseau du téléphone : coupé jusqu'à cette heure-là, la coupure qui suivra la prochaine lecture
+// du bilan trouvé, et la lecture des propositions seule, coupée jusqu'à cette heure-là.
+const network = vi.hoisted(() => ({ downUntil: 0, dropAfterReviewFound: false, proposalsDownUntil: 0 }))
 const unreachable = { data: null, error: { message: 'TypeError: Load failed', details: '', hint: '', code: '' } }
 
 vi.mock('../../../src/lib/supabase', () => ({
@@ -47,7 +50,7 @@ vi.mock('../../../src/lib/supabase', () => ({
         }),
         // fetchProposals : toutes les propositions, dans l'ordre de leur création.
         order: async () => {
-          if (Date.now() < network.downUntil) return unreachable
+          if (Date.now() < network.downUntil || Date.now() < network.proposalsDownUntil) return unreachable
           return {
             data: (table === 'proposals' ? db.proposals : []).map((proposal) => ({
               id: proposal.id,
@@ -176,6 +179,7 @@ beforeEach(() => {
   db.proposals = []
   network.downUntil = 0
   network.dropAfterReviewFound = false
+  network.proposalsDownUntil = 0
   calls.length = 0
   gates.length = 0
   anthropic.callModel.mockReset()
@@ -207,7 +211,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  for (let round = 0; round < 3; round++) {
+  for (let turn = 0; turn < 3; turn++) {
     await modelAnswers()
     await elapse(305_000)
   }
@@ -253,4 +257,41 @@ test('réponse perdue, puis le réseau tombe juste après la relecture du bilan 
   expect(db.proposals.filter((proposal) => proposal.status === 'pending')).toHaveLength(1)
   expect(screen.queryByText('Aucun ajustement proposé cette semaine.')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Passer à 36 kg' })).toBeInTheDocument()
+})
+
+test('témoin : réponse perdue, bilan enregistré, propositions illisibles jusqu’au bout des 300 s, l’échec se dit, puis « Relancer l’analyse » montre le bilan sans second appel au modèle', async () => {
+  const user = userEvent.setup({ delay: null })
+  vi.setSystemTime(monday)
+  render(<ReviewPage date={monday} active onOpenProfile={() => {}} onDiscuss={() => {}} />)
+  await screen.findByText('Analyse de la semaine en cours…')
+  await elapse(0)
+  await vi.waitFor(() => expect(anthropic.callModel).toHaveBeenCalledTimes(1), { timeout: 3_000 })
+
+  // iPhone verrouillé vingt secondes : la réponse se perd ; les propositions ne se lisent plus
+  // pendant six minutes, le bilan, lui, se lit.
+  vi.setSystemTime(new Date('2026-12-21T09:00:20Z'))
+  network.proposalsDownUntil = Date.parse('2026-12-21T09:06:20Z')
+  calls[0].dropOnPhone()
+  await elapse(0)
+  await modelAnswers()
+  expect(db.reviews).toHaveLength(1)
+
+  // Pendant les 300 s, le Bilan reste « en cours », sans lecture ni « Aucun ajustement ».
+  await elapse(100_000)
+  expect(screen.getByText('Analyse de la semaine en cours…')).toBeInTheDocument()
+  expect(screen.queryByText(READING)).not.toBeInTheDocument()
+  expect(screen.queryByText('Aucun ajustement proposé cette semaine.')).not.toBeInTheDocument()
+
+  // Au-delà : l'échec se dit, alors que le bilan est établi en base.
+  await elapse(210_000)
+  expect(screen.getByRole('alert')).toHaveTextContent('L’analyse de la semaine n’a pas abouti.')
+  expect(screen.queryByText(READING)).not.toBeInTheDocument()
+
+  // La lecture revient ; « Relancer l’analyse » relit le bilan établi, sans nouvel appel.
+  await elapse(60_000)
+  await user.click(screen.getByRole('button', { name: 'Relancer l’analyse' }))
+  expect(await screen.findByText(READING)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Passer à 36 kg' })).toBeInTheDocument()
+  expect(anthropic.callModel).toHaveBeenCalledTimes(1)
+  expect(calls).toHaveLength(1)
 })

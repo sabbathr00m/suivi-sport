@@ -82,6 +82,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     proposals: [deload],
     generating: false,
     generationError: null,
+    weekPassed: false,
     retryGeneration,
     commentary: [],
     established: false,

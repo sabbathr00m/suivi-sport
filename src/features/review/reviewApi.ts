@@ -2,8 +2,8 @@ import type { Json } from '../../lib/database.types'
 import type { ProposalContent, ProposalRecord, ProposalStatus } from '../../lib/domain/proposals'
 import type { Signal } from '../../lib/domain/signals'
 import { HEALTH_METRICS, type HealthMetric } from '../../lib/domain/healthMetrics'
-import { addDays } from '../../lib/domain/week'
-import type { ReviewData, WeekStats } from '../../lib/domain/weeklyReview'
+import { addDays, parisDay } from '../../lib/domain/week'
+import { reviewPeriod, type ReviewData, type WeekStats } from '../../lib/domain/weeklyReview'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory } from '../session/history'
 
@@ -297,6 +297,15 @@ function noteSent(from: string, at: number | null) {
   }
 }
 
+/** Minuit dimanche est passé depuis le calcul de l'écran : sa période n'est plus celle du bilan. */
+const isPast = (from: string) => from < reviewPeriod(parisDay(new Date())).from
+
+/** Échec d'une demande de bilan ; `weekPassed` : sa période est passée, la relancer ne servirait à rien. */
+export type ReviewFailure = Error & { weekPassed?: boolean }
+
+const weekPassed = (): ReviewFailure =>
+  Object.assign(new Error('La semaine de ce bilan est passée.'), { weekPassed: true })
+
 /** Demande le bilan de la semaine au serveur, qui interroge le modèle au plus une fois. */
 export function requestReview(body: {
   signals: Signal[]
@@ -309,22 +318,33 @@ export function requestReview(body: {
   // semaine) : celle-ci part après elle, pour que le serveur voie ses propositions et n'enregistre
   // pas deux fois la même. Son échec ne compte pas ici.
   const earlier = Promise.allSettled([...inFlight.values()])
+  const currentAtCall = !isPast(from)
   const reply = (async () => {
     await earlier
     // Envois d'avant une relance de l'app : la fonction du serveur peut encore enregistrer leur
     // bilan. Celui de cette période est relu au lieu d'être redemandé ; celui d'une autre passe
     // d'abord, comme `earlier`.
+    let waited = false
     for (const [sentFrom, at] of Object.entries(readSent())) {
+      waited = true
       const saved = await savedReview(addDays(sentFrom, 7), at + SERVER_MAX_MS)
       noteSent(sentFrom, null)
       if (sentFrom === from && saved) return { from, ...saved }
     }
+    // Attendue jusqu'après minuit dimanche, la demande d'une semaine passée ne part plus : le serveur,
+    // qui range le bilan sous le lundi de sa propre date, l'enregistrerait comme celui de la nouvelle
+    // semaine. L'écran de la nouvelle semaine fait sa propre demande.
+    if (waited && isPast(from)) throw weekPassed()
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('Session expirée.')
 
     const sentAt = Date.now()
-    noteSent(from, sentAt)
+    // Partie après minuit dimanche, la période passée est refusée par le serveur : rien ne sera
+    // enregistré pour elle. Ni notée sur l'appareil ni attendue après une réponse perdue, elle ne
+    // retient pas la demande de la nouvelle semaine, pas même dans l'app relancée par iOS.
+    const pastAtSend = isPast(from)
+    if (!pastAtSend) noteSent(from, sentAt)
     let response: Response
     try {
       response = await fetch('/api/review', {
@@ -333,13 +353,23 @@ export function requestReview(body: {
         body: JSON.stringify(body),
       })
     } catch (lost) {
+      if (pastAtSend) throw weekPassed()
       // La demande reste en cours pendant l'attente : ni un retour sur l'onglet, ni la semaine
       // suivante ne la relancent.
       const saved = await savedReview(addDays(from, 7), sentAt + SERVER_MAX_MS)
       if (!saved) throw lost
       return { from, ...saved }
     }
-    if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
+    if (!response.ok) {
+      // 409 : la période n'est pas celle de la date du serveur, qui rend la sienne. S'il en est à une
+      // semaine suivante, la relancer d'ici n'aboutira pas, même si l'horloge du téléphone retarde ;
+      // s'il en est encore à la précédente (son horloge retarde), une relance passera.
+      if (response.status === 409) {
+        const refusal = (await response.json().catch(() => null)) as { from?: unknown } | null
+        if (typeof refusal?.from === 'string' ? refusal.from > from : isPast(from)) throw weekPassed()
+      }
+      throw new Error(`Bilan indisponible (${response.status}).`)
+    }
     const result = (await response.json()) as { proposals: ReviewProposal[]; commentary?: string[] }
     return {
       from,
@@ -354,10 +384,16 @@ export function requestReview(body: {
         proposedOn,
       })) as ReviewProposal[],
     }
-  })().finally(() => {
-    inFlight.delete(from)
-    noteSent(from, null)
-  })
+  })()
+    // Minuit dimanche passé pendant la demande (modèle trop long, par exemple) : une relance d'ici
+    // serait refusée.
+    .catch((failure: unknown) => {
+      throw currentAtCall && isPast(from) ? weekPassed() : failure
+    })
+    .finally(() => {
+      inFlight.delete(from)
+      noteSent(from, null)
+    })
   inFlight.set(from, reply)
   return reply
 }
@@ -367,11 +403,25 @@ export type DecidedStatus = Exclude<ProposalStatus, 'pending'>
 
 const NOT_SAVED = 'La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.'
 
-/** Ce que la base tient pour une proposition ; `null` si elle ne répond pas. */
-async function storedStatus(id: string): Promise<ProposalStatus | null> {
-  // Sans les nouvelles tentatives d'une lecture : hors réseau, l'échec se dit aussitôt sur la carte.
-  const { data, error } = await supabase.from('proposals').select('status').eq('id', id).maybeSingle().retry(false)
+/** Échec d'une décision ; `settled` : la base relue de nouveau, quand l'issue est restée inconnue. */
+export type DecisionFailure = Error & { settled?: Promise<ProposalStatus | null> }
+
+/**
+ * Ce que la base tient pour une proposition ; `null` si elle ne répond pas. Sans `retry`, pas de
+ * nouvelles tentatives : hors réseau, l'échec se dit aussitôt sur la carte.
+ */
+async function storedStatus(id: string, retry = false): Promise<ProposalStatus | null> {
+  const { data, error } = await supabase.from('proposals').select('status').eq('id', id).maybeSingle().retry(retry)
   return error || !data ? null : data.status
+}
+
+/**
+ * Ni la décision ni sa relecture n'ont eu de réponse (réseau coupé) : la base a peut-être gardé la
+ * décision. L'échec se dit aussitôt, et la base est relue en arrière-plan avec les nouvelles
+ * tentatives d'une lecture (1, 2 puis 4 s) : après une coupure brève, la carte montre ce qu'elle a gardé.
+ */
+function unconfirmed(id: string): DecisionFailure {
+  return Object.assign(new Error(NOT_SAVED), { settled: storedStatus(id, true) })
 }
 
 /**
@@ -387,7 +437,8 @@ export async function acceptProposal(id: string): Promise<DecidedStatus> {
   const status = await storedStatus(id)
   if (status === 'accepted' || status === 'rejected') return status
   // Les refus de la base (garde-fous) ont un message en français ; le reste est un incident.
-  throw new Error(error.code === 'P0001' ? error.message : NOT_SAVED)
+  if (error.code === 'P0001') throw new Error(error.message)
+  throw status === null ? unconfirmed(id) : new Error(NOT_SAVED)
 }
 
 /**
@@ -406,5 +457,5 @@ export async function refuseProposal(id: string): Promise<DecidedStatus> {
   // passer avant. « Refusée » ne s'affiche que si la base le dit.
   const status = await storedStatus(id)
   if (status === 'accepted' || status === 'rejected') return status
-  throw new Error(NOT_SAVED)
+  throw status === null ? unconfirmed(id) : new Error(NOT_SAVED)
 }

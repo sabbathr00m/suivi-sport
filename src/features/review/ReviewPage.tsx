@@ -204,7 +204,10 @@ export function ReviewPage({ date, active, onOpenProfile, onDiscuss }: Props) {
               <p role="alert" className="message-erreur">
                 {review.generationError}
               </p>
-              <SecondaryButton onClick={review.retryGeneration}>Relancer l’analyse</SecondaryButton>
+              {/* La semaine passée ne s'analyse plus : la relance serait refusée. */}
+              {!review.weekPassed && (
+                <SecondaryButton onClick={review.retryGeneration}>Relancer l’analyse</SecondaryButton>
+              )}
             </>
           )}
         </section>

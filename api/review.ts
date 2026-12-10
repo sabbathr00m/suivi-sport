@@ -292,7 +292,15 @@ export async function POST(request: Request): Promise<Response> {
   const { signals, summary } = parsed.data
 
   const today = parisDay(new Date())
-  const { weekOf } = reviewPeriod(today)
+  const { from, weekOf } = reviewPeriod(today)
+  // Le bilan se range sous le lundi de la date du serveur : la période d'une autre semaine (une
+  // demande partie de l'écran de dimanche après minuit, ou attendue jusque-là) deviendrait le bilan
+  // de la nouvelle semaine. Rien n'est lu, payé ni enregistré ; l'écran de la semaine fera sa demande.
+  // La période du serveur est rendue : le téléphone sait ainsi, quelle que soit son horloge, si la
+  // semaine de son écran est passée.
+  if (summary.from !== from) {
+    return Response.json({ error: 'La semaine de ce bilan est passée.', from }, { status: 409 })
+  }
 
   try {
     const store = supabaseReviewStore(token)

@@ -6,7 +6,7 @@ import { parisDay } from '../../lib/domain/week'
 import { firstReviewDay, hasData, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
 import { latestPerDay } from '../../lib/domain/weight'
 import * as api from './reviewApi'
-import type { DecidedStatus, ReviewProposal } from './reviewApi'
+import type { DecidedStatus, DecisionFailure, ReviewFailure, ReviewProposal } from './reviewApi'
 
 export type ReviewState = {
   loading: boolean
@@ -30,6 +30,11 @@ export type ReviewState = {
   /** Vrai pendant que le serveur établit le bilan de la semaine. */
   generating: boolean
   generationError: string | null
+  /**
+   * Vrai quand minuit dimanche est passé sur l'écran de la semaine : le serveur n'analyse plus sa
+   * période, `generationError` dit de revenir dans l'app au lieu d'offrir une relance vaine.
+   */
+  weekPassed: boolean
   /** Relance l'analyse après un échec, sans masquer les chiffres déjà affichés. */
   retryGeneration(): void
   /** La lecture de la semaine, une phrase par entrée ; vide tant que le bilan n'est pas établi. */
@@ -51,6 +56,10 @@ const ALREADY_DECIDED: Record<DecidedStatus, string> = {
   accepted: 'Cette proposition avait déjà été acceptée.',
   rejected: 'Cette proposition avait déjà été refusée.',
 }
+
+/** La coquille ne passe à la nouvelle date qu'au retour dans l'app (App.tsx). */
+const WEEK_PASSED =
+  'Le bilan de cette semaine ne peut plus être établi. Quittez l’app, puis revenez-y pour voir celui de la semaine suivante.'
 
 /**
  * Propositions à montrer : ni réduites au silence par trois refus (spec §7.2), ni expirées
@@ -199,8 +208,11 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
             (proposal) => !current.some((known) => known.id === proposal.id),
           ),
         ])
-      } catch {
-        if (active) setGenerationError('L’analyse de la semaine n’a pas abouti.')
+      } catch (failure) {
+        if (!active) return
+        // Minuit dimanche passé : la période affichée ne s'analyse plus, une relance d'ici serait refusée.
+        const passed = (failure as ReviewFailure | undefined)?.weekPassed
+        setGenerationError(passed ? WEEK_PASSED : 'L’analyse de la semaine n’a pas abouti.')
       } finally {
         if (active) setGenerating(false)
       }
@@ -262,8 +274,13 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
     [],
   )
 
+  // Dernier geste fait sur chaque carte : la relecture d'un geste plus ancien ne le remplace pas.
+  const lastGesture = useRef(new Map<string, number>())
+
   const decide = useCallback(
     async (id: string, decision: (id: string) => Promise<DecidedStatus>, status: DecidedStatus) => {
+      const gesture = (lastGesture.current.get(id) ?? 0) + 1
+      lastGesture.current.set(id, gesture)
       patch(id, { saving: true, error: null })
       try {
         // La base peut tenir l'autre décision : celle d'un geste précédent, dont la réponse s'était
@@ -274,6 +291,12 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
         patch(id, {
           saving: false,
           error: failure instanceof Error ? failure.message : 'La décision n’a pas été enregistrée.',
+        })
+        // Issue inconnue (réseau coupé) : dès que la base répond, la carte montre la décision qu'elle a
+        // gardée, sauf si un autre geste a été fait sur la carte entre-temps.
+        void (failure as DecisionFailure | undefined)?.settled?.then((kept) => {
+          if (lastGesture.current.get(id) !== gesture || (kept !== 'accepted' && kept !== 'rejected')) return
+          patch(id, { status: kept, error: kept === status ? null : ALREADY_DECIDED[kept] })
         })
       }
     },
@@ -296,6 +319,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
     proposals,
     generating,
     generationError,
+    weekPassed: generationError === WEEK_PASSED,
     retryGeneration,
     commentary,
     established,

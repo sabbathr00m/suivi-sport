@@ -205,8 +205,8 @@ const elapse = (ms: number) =>
   })
 
 /**
- * iOS a fermé la web app ; rouverte, elle repart de zéro : les modules de l'app sont chargés de
- * nouveau, et la demande en cours, qui ne vivait qu'en mémoire, est oubliée.
+ * iOS a fermé la web app ; rouverte, elle recharge ses modules : la demande en cours n'est plus en
+ * mémoire, seule sa trace sur l'appareil (« suivi-sport:bilans-en-cours ») reste.
  */
 async function relaunchedReviewPage() {
   vi.resetModules()
