@@ -74,11 +74,16 @@ type QuickMeals = {
   sending: Meal[] | null
   /** La liste affichée n'est pas en base : la relecture la garde et la renvoie. */
   unsaved: boolean
+  /**
+   * Chaque journée ouverte y montre ce que devient la liste commune : son échec, comme sa réussite,
+   * se voit sur l'écran affiché, même quand c'est la veille qui l'a renvoyée (reprise après minuit).
+   */
+  shown: Set<(failed: boolean) => void>
 }
 
 /**
  * `resendOtherDays` : la journée pas enregistrée des autres jours repart à chaque lecture de celui-ci,
- * et à chacune de ses écritures réussies.
+ * et à chacune de ses écritures réussies, journée ou liste des repas récurrents.
  */
 function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => void): DayStore {
   const listeners = new Set<() => void>()
@@ -90,7 +95,9 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
     quickMeals: quick.meals,
     current: { entries: [], deviation: false },
     range: [],
-    saveFailed: false,
+    // Ouverte après l'échec de la liste commune (la veille l'a renvoyée à la reprise), la journée
+    // le montre aussi, tant que rien ne la renvoie.
+    saveFailed: quick.unsaved && quick.sending !== quick.meals,
   }
   // Dernier état connu, pour que deux saisies dans le même instant ne s'écrasent pas.
   let latest: Day = snapshot.current
@@ -115,6 +122,9 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
     snapshot = { ...snapshot, ...patch }
     listeners.forEach((listener) => listener())
   }
+
+  // Le message ne retombe que si la journée elle-même est en base, ou en route.
+  quick.shown.add((failed) => update({ saveFailed: failed || (dayUnsaved && sending !== latest) }))
 
   /** Écrit la journée entière ; un échec la garde affichée, à renvoyer. */
   function sendDay(next: Day) {
@@ -160,8 +170,13 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
       () => {
         quick.writes -= 1
         if (quick.sending === meals) quick.sending = null
+        // Le réseau passe : une journée pas en base, celle-ci ou une autre, repart maintenant, comme
+        // après une écriture réussie de la journée, sans attendre le retour dans l'app.
+        resendDay()
+        resendOtherDays()
         if (quick.meals !== meals) return
         quick.unsaved = false
+        quick.shown.forEach((show) => show(false))
       },
       () => {
         quick.writes -= 1
@@ -169,7 +184,7 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
         // Comme pour la journée : seul l'échec de la liste la plus récente compte.
         if (quick.meals !== meals) return
         quick.unsaved = true
-        update({ saveFailed: true })
+        quick.shown.forEach((show) => show(true))
       },
     )
   }
@@ -257,7 +272,8 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
       if (!quick.read) return refuse()
       quick.meals = meals
       quick.revision += 1
-      update({ quickMeals: meals, saveFailed: false })
+      // La liste ne réécrit pas la journée : une journée pas en base, que rien ne renvoie, reste signalée.
+      update({ quickMeals: meals, saveFailed: dayUnsaved && sending !== latest })
       sendQuickMeals(meals)
       return true
     },
@@ -279,7 +295,7 @@ function createDayStore(day: string, quick: QuickMeals, resendOtherDays: () => v
 
 export function createNutritionDays(): NutritionDays {
   const stores = new Map<string, DayStore>()
-  const quick: QuickMeals = { meals: [], read: false, revision: 0, writes: 0, sending: null, unsaved: false }
+  const quick: QuickMeals = { meals: [], read: false, revision: 0, writes: 0, sending: null, unsaved: false, shown: new Set() }
   // Une journée pas enregistrée, celle de la veille surtout, repart vers son propre jour jusqu'à ce
   // que ça passe, tant que l'app tourne. Seules des écritures partent : une relecture d'une journée
   // affichée remplacerait le détail Protéines par son squelette, clavier compris.

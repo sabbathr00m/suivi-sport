@@ -296,7 +296,8 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
 
   return {
     dateLabel: formatDayLong(today),
-    chips: chipValues(input),
+    // Une journée de repas pas encore lue n'a pas de total : la pastille dit « — », comme la carte.
+    chips: { ...chipValues(input), ...(nutrition.loaded === false ? { proteines: '—' } : {}) },
     headline: headline(input),
     status,
     session,
@@ -305,7 +306,9 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
       target: nutrition.target,
       floor: PROTEIN_FLOOR_G,
       quickMeals: nutrition.quickMeals,
-      remaining: proteinRemaining(nutrition.total, nutrition.target),
+      // Une journée pas encore lue (après minuit, hors réseau) n'a pas de cible : rien n'est dit
+      // atteint, comme la tuile de Parcourir.
+      remaining: nutrition.loaded === false ? 'Protéines du jour pas encore lues.' : proteinRemaining(nutrition.total, nutrition.target),
       saveFailed: nutrition.saveFailed ?? false,
       loaded: nutrition.loaded ?? true,
     },

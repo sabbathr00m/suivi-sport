@@ -6,6 +6,8 @@ import { Icon } from '../../../ui/Icon'
 import type { Meal } from '../../nutrition/nutritionApi'
 import type { TodayModel } from '../useTodayModel'
 
+const DASH = '—'
+
 type Props = {
   protein: TodayModel['protein']
   onAddMeal(meal: Meal): void
@@ -26,16 +28,18 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
     <Card label="Protéines" id="carte-proteines">
       <CardHeader icon="proteines" tone="proteines" title="Protéines" detail="Aujourd’hui" onOpen={onOpenDetail} />
       <div className="proteines">
+        {/* Journée pas encore lue (après minuit, hors réseau) : ni total ni cible connus, l'anneau
+            reste vide et ne dit rien d'atteint. */}
         <Ring
           value={total}
           target={target}
           floor={floor}
           tone="proteines"
           size={104}
-          label={`${formatNumber(total)} g sur ${formatNumber(target)} g, plancher ${floor} g`}
+          label={loaded ? `${formatNumber(total)} g sur ${formatNumber(target)} g, plancher ${floor} g` : 'Protéines du jour pas encore lues'}
         >
-          <strong className="proteines__total">{formatNumber(total)} g</strong>
-          <span className="proteines__cible">sur {formatNumber(target)}</span>
+          <strong className="proteines__total">{loaded ? `${formatNumber(total)} g` : DASH}</strong>
+          {loaded && <span className="proteines__cible">sur {formatNumber(target)}</span>}
         </Ring>
         {quickMeals.length > 0 ? (
           <ul className="repas">
@@ -87,7 +91,7 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
         </p>
       )}
       <p className="carte__phrase">
-        {protein.remaining} Le point marque le plancher de {floor} g.
+        {loaded ? `${protein.remaining} Le point marque le plancher de ${floor} g.` : protein.remaining}
       </p>
     </Card>
   )
