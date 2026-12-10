@@ -240,6 +240,63 @@ type ReviewReply = {
 // et la nouvelle semaine ne reprend pas l'analyse de la précédente encore en route.
 const inFlight = new Map<string, Promise<ReviewReply>>()
 
+/** Au-delà, la fonction du bilan ne tourne plus : Vercel l'arrête à 300 s (api/_lib/anthropic.ts). */
+const SERVER_MAX_MS = 300_000
+
+/**
+ * Réponse perdue en route (iPhone verrouillé, réseau coupé) : la fonction du serveur va au bout et
+ * paie son appel au modèle. Plutôt qu'en payer un second, on relit le bilan qu'elle enregistre tant
+ * qu'elle peut encore tourner ; `null` si rien n'est venu.
+ */
+async function savedReview(weekOf: string, deadline: number): Promise<Omit<ReviewReply, 'from'> | null> {
+  for (let wait = 1_000; ; wait = Math.min(wait * 2, 5_000)) {
+    const review = await fetchReview(weekOf).catch(() => null)
+    if (review) {
+      // Sans les propositions, la relecture n'est pas finie : elle reprend au tour suivant, plutôt
+      // que de montrer « aucun ajustement » à côté d'une proposition qui attend.
+      const read = await fetchProposals().catch(() => null)
+      if (read) return { commentary: review.commentary, proposals: read.pending }
+    }
+    if (Date.now() >= deadline) return null
+    await new Promise((resolve) => setTimeout(resolve, wait))
+  }
+}
+
+/**
+ * Envois dont la fonction du serveur peut encore tourner, gardés sur l'appareil (période → heure
+ * d'envoi) : relancée par iOS pendant l'analyse, l'app relit ce que le serveur enregistre au lieu
+ * de payer un second appel au modèle.
+ */
+const SENT_KEY = 'suivi-sport:bilans-en-cours'
+
+function readSent(): Record<string, number> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}')
+    if (typeof stored !== 'object' || stored === null) return {}
+    const now = Date.now()
+    // Une heure d'envoi à venir (horloge changée) ne vaut rien : elle ferait attendre sans fin.
+    return Object.fromEntries(
+      Object.entries(stored).filter(
+        (entry): entry is [string, number] =>
+          typeof entry[1] === 'number' && now - entry[1] >= 0 && now - entry[1] < SERVER_MAX_MS,
+      ),
+    )
+  } catch {
+    return {}
+  }
+}
+
+function noteSent(from: string, at: number | null) {
+  try {
+    const sent = readSent()
+    if (at === null) delete sent[from]
+    else sent[from] = at
+    localStorage.setItem(SENT_KEY, JSON.stringify(sent))
+  } catch {
+    // Stockage refusé : une relance de l'app renverrait la demande, comme avant.
+  }
+}
+
 /** Demande le bilan de la semaine au serveur, qui interroge le modèle au plus une fois. */
 export function requestReview(body: {
   signals: Signal[]
@@ -254,15 +311,34 @@ export function requestReview(body: {
   const earlier = Promise.allSettled([...inFlight.values()])
   const reply = (async () => {
     await earlier
+    // Envois d'avant une relance de l'app : la fonction du serveur peut encore enregistrer leur
+    // bilan. Celui de cette période est relu au lieu d'être redemandé ; celui d'une autre passe
+    // d'abord, comme `earlier`.
+    for (const [sentFrom, at] of Object.entries(readSent())) {
+      const saved = await savedReview(addDays(sentFrom, 7), at + SERVER_MAX_MS)
+      noteSent(sentFrom, null)
+      if (sentFrom === from && saved) return { from, ...saved }
+    }
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('Session expirée.')
 
-    const response = await fetch('/api/review', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
-    })
+    const sentAt = Date.now()
+    noteSent(from, sentAt)
+    let response: Response
+    try {
+      response = await fetch('/api/review', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      })
+    } catch (lost) {
+      // La demande reste en cours pendant l'attente : ni un retour sur l'onglet, ni la semaine
+      // suivante ne la relancent.
+      const saved = await savedReview(addDays(from, 7), sentAt + SERVER_MAX_MS)
+      if (!saved) throw lost
+      return { from, ...saved }
+    }
     if (!response.ok) throw new Error(`Bilan indisponible (${response.status}).`)
     const result = (await response.json()) as { proposals: ReviewProposal[]; commentary?: string[] }
     return {
@@ -280,33 +356,55 @@ export function requestReview(body: {
     }
   })().finally(() => {
     inFlight.delete(from)
+    noteSent(from, null)
   })
   inFlight.set(from, reply)
   return reply
 }
 
-/**
- * Accepte une proposition. Le versionnement se fait en base, d'un bloc : nouvelle version
- * du programme et ancienne version gardée intacte, ou rien du tout.
- */
-export async function acceptProposal(id: string): Promise<void> {
-  const { error } = await supabase.rpc('accept_proposal', { p_proposal_id: id })
-  if (error) {
-    // Les refus de la base (garde-fous) ont un message en français ; le reste est un incident.
-    throw new Error(
-      error.code === 'P0001'
-        ? error.message
-        : 'La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.',
-    )
-  }
+/** Une proposition décidée : acceptée ou refusée. */
+export type DecidedStatus = Exclude<ProposalStatus, 'pending'>
+
+const NOT_SAVED = 'La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.'
+
+/** Ce que la base tient pour une proposition ; `null` si elle ne répond pas. */
+async function storedStatus(id: string): Promise<ProposalStatus | null> {
+  // Sans les nouvelles tentatives d'une lecture : hors réseau, l'échec se dit aussitôt sur la carte.
+  const { data, error } = await supabase.from('proposals').select('status').eq('id', id).maybeSingle().retry(false)
+  return error || !data ? null : data.status
 }
 
-/** Refuse une proposition : le programme ne bouge pas, le refus est compté. */
-export async function refuseProposal(id: string): Promise<void> {
-  const { error } = await supabase
+/**
+ * Accepte une proposition. Le versionnement se fait en base, d'un bloc : nouvelle version
+ * du programme et ancienne version gardée intacte, ou rien du tout. Rend la décision que la base
+ * tient : celle d'un geste précédent dont la réponse s'est perdue (iPhone verrouillé, réseau
+ * coupé) reste la sienne.
+ */
+export async function acceptProposal(id: string): Promise<DecidedStatus> {
+  const { error } = await supabase.rpc('accept_proposal', { p_proposal_id: id })
+  if (!error) return 'accepted'
+  // Réponse perdue, ou proposition déjà décidée : la base dit ce qui est passé.
+  const status = await storedStatus(id)
+  if (status === 'accepted' || status === 'rejected') return status
+  // Les refus de la base (garde-fous) ont un message en français ; le reste est un incident.
+  throw new Error(error.code === 'P0001' ? error.message : NOT_SAVED)
+}
+
+/**
+ * Refuse une proposition : le programme ne bouge pas, le refus est compté. Rend la décision que
+ * la base tient, comme `acceptProposal`.
+ */
+export async function refuseProposal(id: string): Promise<DecidedStatus> {
+  const { data, error } = await supabase
     .from('proposals')
     .update({ status: 'rejected', decided_at: new Date().toISOString() })
     .eq('id', id)
     .eq('status', 'pending')
-  if (error) throw new Error('La décision n’a pas été enregistrée. Vérifiez le réseau, puis réessayez.')
+    .select('id')
+  if (!error && data.length > 0) return 'rejected'
+  // Aucune ligne touchée, ou réponse perdue : une acceptation dont la réponse s'est perdue a pu
+  // passer avant. « Refusée » ne s'affiche que si la base le dit.
+  const status = await storedStatus(id)
+  if (status === 'accepted' || status === 'rejected') return status
+  throw new Error(NOT_SAVED)
 }

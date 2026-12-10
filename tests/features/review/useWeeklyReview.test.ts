@@ -66,8 +66,8 @@ beforeEach(() => {
     proposals: [deload],
     commentary: ['Séances tenues, protéines à surveiller.'],
   })
-  api.acceptProposal.mockResolvedValue(undefined)
-  api.refuseProposal.mockResolvedValue(undefined)
+  api.acceptProposal.mockResolvedValue('accepted')
+  api.refuseProposal.mockResolvedValue('rejected')
   // L'âge du dernier envoi de la montre se mesure à l'horloge : elle marque l'heure du test.
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(date)

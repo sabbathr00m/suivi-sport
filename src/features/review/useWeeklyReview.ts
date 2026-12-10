@@ -6,7 +6,7 @@ import { parisDay } from '../../lib/domain/week'
 import { firstReviewDay, hasData, reviewPeriod, weekStats, type WeekStats } from '../../lib/domain/weeklyReview'
 import { latestPerDay } from '../../lib/domain/weight'
 import * as api from './reviewApi'
-import type { ReviewProposal } from './reviewApi'
+import type { DecidedStatus, ReviewProposal } from './reviewApi'
 
 export type ReviewState = {
   loading: boolean
@@ -44,6 +44,12 @@ export type ReviewState = {
   establishNow(): void
   accept(id: string): Promise<void>
   refuse(id: string): Promise<void>
+}
+
+/** La base tenait déjà l'autre décision. */
+const ALREADY_DECIDED: Record<DecidedStatus, string> = {
+  accepted: 'Cette proposition avait déjà été acceptée.',
+  rejected: 'Cette proposition avait déjà été refusée.',
 }
 
 /**
@@ -177,14 +183,21 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
           signals: detected,
           summary: figures,
         })
+        // L'analyse d'une autre période, attendue avant celle-ci (au changement de semaine), a pu
+        // enregistrer ses propositions après la lecture du début ; la réponse de celle-ci ne les
+        // redonne pas, le serveur les ayant trouvées déjà en attente.
+        const latest = await api.fetchProposals().catch(() => null)
         // La réponse d'une autre période (l'analyse de la semaine d'avant encore en route au
         // changement de semaine) n'est pas la lecture de celle-ci.
         if (!active || from !== figures.from) return
         setCommentary(lines)
         setEstablished(true)
+        const incoming = [...fresh, ...(latest?.pending ?? []).filter((proposal) => !fresh.some((known) => known.id === proposal.id))]
         setProposals((current) => [
           ...current,
-          ...visible(fresh, history, today).filter((proposal) => !current.some((known) => known.id === proposal.id)),
+          ...visible(incoming, latest?.history ?? history, today).filter(
+            (proposal) => !current.some((known) => known.id === proposal.id),
+          ),
         ])
       } catch {
         if (active) setGenerationError('L’analyse de la semaine n’a pas abouti.')
@@ -250,11 +263,13 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   )
 
   const decide = useCallback(
-    async (id: string, decision: (id: string) => Promise<void>, status: ReviewProposal['status']) => {
+    async (id: string, decision: (id: string) => Promise<DecidedStatus>, status: DecidedStatus) => {
       patch(id, { saving: true, error: null })
       try {
-        await decision(id)
-        patch(id, { saving: false, status })
+        // La base peut tenir l'autre décision : celle d'un geste précédent, dont la réponse s'était
+        // perdue. La carte montre la sienne, et le dit.
+        const reached = await decision(id)
+        patch(id, { saving: false, status: reached, error: reached === status ? null : ALREADY_DECIDED[reached] })
       } catch (failure) {
         patch(id, {
           saving: false,

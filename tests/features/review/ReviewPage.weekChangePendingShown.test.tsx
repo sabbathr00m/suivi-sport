@@ -1,0 +1,266 @@
+import { act, render, screen } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import type { GuardContext } from '../../../api/_lib/guards'
+import type { ReviewRecord, ReviewStore, StoredProposal } from '../../../api/_lib/reviewStore'
+import type { Proposal } from '../../../api/_lib/schemas'
+import { parisDay } from '../../../src/lib/domain/week'
+import type { ReviewData } from '../../../src/lib/domain/weeklyReview'
+import { fakeSupabaseAuth } from '../../api/fakeSupabaseAuth'
+
+// Dimanche à 23 h 59, l'analyse de la période du 7 au 13 part ; l'app est reprise lundi à 0 h pendant
+// qu'elle tourne encore (relecture finale du 05/12, BILAN-2, suite). La demande de la nouvelle semaine
+// attend la fin de celle de dimanche, réponse perdue ou non : le serveur voit la proposition de
+// dimanche et n'en enregistre pas une seconde. L'écran de lundi a pu lire les propositions avant que
+// dimanche n'enregistre la sienne, et la réponse de lundi ne la contient pas : le Bilan relit donc les
+// propositions une fois l'analyse finie, et montre celle qui attend une décision au lieu de « Aucun
+// ajustement proposé cette semaine. », sans qu'il faille quitter l'onglet. Le vrai onglet Bilan, le
+// vrai requestReview et le vrai POST /api/review, sur une base en mémoire ; seuls le modèle, les
+// données de la semaine et le temps sont simulés.
+
+const anthropic = vi.hoisted(() => ({ callModel: vi.fn() }))
+vi.mock('../../../api/_lib/anthropic', () => anthropic)
+
+// La base, commune à la fonction du serveur et aux lectures du téléphone.
+const db = vi.hoisted(() => ({ reviews: [] as ReviewRecord[], proposals: [] as StoredProposal[] }))
+const session = vi.hoisted(() => ({ token: '' }))
+
+vi.mock('../../../src/lib/supabase', () => ({
+  supabase: {
+    auth: { getSession: async () => ({ data: { session: { access_token: session.token } } }) },
+    from: (table: string) => ({
+      select: () => ({
+        // fetchReview : le bilan d'une semaine.
+        eq: (_column: string, weekOf: string) => ({
+          maybeSingle: async () => {
+            const found = table === 'weekly_reviews' ? db.reviews.find((review) => review.weekOf === weekOf) : undefined
+            return { data: found ? { commentary: found.commentary } : null, error: null }
+          },
+        }),
+        // fetchProposals : toutes les propositions, dans l'ordre de leur création.
+        order: async () => ({
+          data: (table === 'proposals' ? db.proposals : []).map((proposal) => ({
+            id: proposal.id,
+            type: proposal.kind,
+            content: { target: proposal.target, change: proposal.change },
+            reasoning: proposal.rationale,
+            status: proposal.status,
+            proposed_on: proposal.proposedOn,
+          })),
+          error: null,
+        }),
+      }),
+    }),
+  },
+}))
+
+const presseAt40 = ['2026-11-30', '2026-12-07', '2026-12-14'].map((day) => ({ day, load: 40, allRepsCompleted: false }))
+// Trois séances à 40 kg sans valider : une stagnation, de quoi demander un bilan chaque semaine.
+const stagnating = (today: string): ReviewData => ({
+  today,
+  programWeekdays: [1, 2, 3, 4],
+  proteinTargetG: 120,
+  sessions: presseAt40.map(({ day }) => ({ day, programDayId: 'd1', status: 'partial' as const })),
+  exercises: [{ slug: 'presse-cuisses', name: 'Presse à cuisses', entries: presseAt40 }],
+  nutrition: [],
+  weighIns: [],
+  waists: [],
+})
+
+vi.mock('../../../src/features/review/reviewApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/features/review/reviewApi')>()),
+  fetchReviewData: async (today: string) => ({ data: stagnating(today), names: { 'presse-cuisses': 'Presse à cuisses' } }),
+}))
+
+const guard = (today: string): GuardContext => ({
+  today,
+  programSince: '2026-11-29',
+  firstSessionDay: '2026-08-31',
+  proteinTargetG: 120,
+  program: [
+    {
+      slug: 'presse-cuisses',
+      name: 'Presse à cuisses',
+      muscleGroup: 'Quadriceps',
+      tracksLoad: true,
+      unit: 'reps',
+      targetSets: 4,
+      targetReps: 10,
+      lastLoadKg: 40,
+    },
+  ],
+  catalogue: [
+    { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
+  ],
+})
+
+const store: ReviewStore = {
+  findReview: async (weekOf) => db.reviews.find((review) => review.weekOf === weekOf) ?? null,
+  proposalsOf: async (reviewId) => db.proposals.filter((proposal) => proposal.reviewId === reviewId),
+  // Comme la vraie base : les propositions en attente sont lues au chargement du contexte, avant le modèle.
+  loadContext: async (today) => ({
+    guard: guard(today),
+    history: db.proposals.map(({ kind, target, status, proposedOn }) => ({ kind, target, status, proposedOn })),
+  }),
+  saveReview: async (review) => {
+    if (db.reviews.some((known) => known.weekOf === review.weekOf)) return null
+    const record = { id: `bilan-${db.reviews.length + 1}`, weekOf: review.weekOf, createdAt: new Date().toISOString(), commentary: review.commentary }
+    db.reviews.push(record)
+    return record
+  },
+  deleteReview: async (reviewId) => {
+    db.reviews = db.reviews.filter((review) => review.id !== reviewId)
+  },
+  insertProposals: async (reviewId, accepted) => {
+    const proposedOn = parisDay(new Date())
+    const rows = accepted.map((proposal, index) => ({
+      ...proposal,
+      id: `proposition-${db.proposals.length + index + 1}`,
+      status: 'pending' as const,
+      reviewId,
+      proposedOn,
+    }))
+    db.proposals.push(...rows)
+    return rows
+  },
+}
+vi.mock('../../../api/_lib/reviewStore', () => ({ supabaseReviewStore: () => store }))
+
+import { POST } from '../../../api/review'
+import { ReviewPage } from '../../../src/features/review/ReviewPage'
+
+const READING = 'Une séance sur quatre, la presse reste à 40 kg.'
+const deload: Proposal = {
+  kind: 'load',
+  target: 'presse-cuisses',
+  change: { loadKg: 36 },
+  rationale: 'Trois séances à 40 kg sans valider : redescendre à 36 kg pour reconstruire.',
+}
+
+// Chaque envoi à /api/review : la fonction du serveur, qui va au bout quoi qu'il arrive au téléphone,
+// et la promesse côté iPhone, qu'iOS peut faire échouer.
+const calls: Array<{ server: Promise<Response>; dropOnPhone(): void }> = []
+// Le modèle met des dizaines de secondes : chaque réponse attend qu'on la libère.
+const gates: Array<() => void> = []
+let jwks: typeof fetch
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  vi.setSystemTime(new Date('2026-12-20T22:00:00Z'))
+  const auth = await fakeSupabaseAuth()
+  session.token = await auth.sign({ expiresAt: Math.floor(Date.parse('2026-12-23T00:00:00Z') / 1000) })
+  jwks = globalThis.fetch
+})
+
+afterAll(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+beforeEach(() => {
+  vi.spyOn(console, 'info').mockImplementation(() => {})
+  db.reviews = []
+  db.proposals = []
+  calls.length = 0
+  gates.length = 0
+  anthropic.callModel.mockReset()
+  anthropic.callModel.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        gates.push(() =>
+          resolve({
+            text: '',
+            json: { commentary: [READING], proposals: [deload] },
+            stopReason: 'end_turn',
+            usage: { inputTokens: 1, outputTokens: 1 },
+            model: 'deep',
+          }),
+        )
+      }),
+  )
+  vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+    if (input !== '/api/review') return jwks(input, init)
+    const server = POST(new Request('http://localhost/api/review', init))
+    let dropOnPhone = () => {}
+    const phone = new Promise<Response>((resolve, reject) => {
+      dropOnPhone = () => reject(new TypeError('Load failed'))
+      server.then(resolve, reject)
+    })
+    calls.push({ server, dropOnPhone })
+    return phone
+  })
+})
+
+afterEach(async () => {
+  // Rien ne reste en route d'un test à l'autre : les demandes en cours sont gardées par le module.
+  for (let round = 0; round < 3; round++) {
+    await modelAnswers()
+    await elapse(305_000)
+  }
+  vi.stubGlobal('fetch', jwks)
+  vi.restoreAllMocks()
+})
+
+const page = (date: Date) => <ReviewPage date={date} active onOpenProfile={() => {}} onDiscuss={() => {}} />
+
+const elapse = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+
+async function everyRequestAtTheModel() {
+  await elapse(0)
+  await vi.waitFor(() => expect(anthropic.callModel).toHaveBeenCalledTimes(calls.length), { timeout: 3_000 })
+}
+
+async function modelAnswers() {
+  await act(async () => {
+    for (const answer of gates.splice(0)) answer()
+    await Promise.allSettled(calls.map((call) => call.server))
+  })
+}
+
+/** Le modèle répond au fil de l'eau, et le temps passe pour les relectures, jusqu'à ce que plus rien ne parte. */
+async function answerEveryAnalysis() {
+  for (let round = 0; round < 3; round++) {
+    await everyRequestAtTheModel()
+    await modelAnswers()
+    await elapse(5_000)
+  }
+}
+
+const pendingDeloads = () =>
+  db.proposals.filter((proposal) => proposal.status === 'pending' && proposal.kind === 'load' && proposal.target === 'presse-cuisses')
+
+// Dimanche 20 décembre, 23 h 59 min 50 s à Paris, puis lundi 21 décembre, 0 h 0 min 35 s.
+const sunday = new Date('2026-12-20T22:59:50Z')
+const mondayAtMidnight = new Date('2026-12-20T23:00:35Z')
+
+test.each([
+  ['la réponse de dimanche perdue au déverrouillage', true],
+  ['la réponse de dimanche encore en route au retour dans l’app', false],
+] as const)(
+  'dimanche 23 h 59, repris lundi à 0 h pendant l’analyse (%s) : les deux analyses finies, la proposition qui attend se voit sur le Bilan, sans quitter l’onglet',
+  async (_label, dropped) => {
+    vi.setSystemTime(sunday)
+    const view = render(page(sunday))
+    await screen.findByText('Analyse de la semaine en cours…')
+    await everyRequestAtTheModel()
+
+    // Repris lundi à 0 h 0 min 35 s : la coquille passe au lundi (App.tsx), l'analyse de dimanche
+    // attend toujours le modèle.
+    vi.setSystemTime(mondayAtMidnight)
+    if (dropped) calls[0].dropOnPhone()
+    view.rerender(page(mondayAtMidnight))
+    await answerEveryAnalysis()
+
+    // Les deux analyses ont abouti et une proposition attend une décision.
+    expect(screen.queryByText('Analyse de la semaine en cours…')).not.toBeInTheDocument()
+    expect(await screen.findByText(READING)).toBeInTheDocument()
+    expect(pendingDeloads().length).toBeGreaterThan(0)
+
+    // Sans changer d'onglet, le Bilan la montre au lieu de dire qu'il n'y a rien à décider.
+    expect(screen.queryByText('Aucun ajustement proposé cette semaine.')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Passer à 36 kg' })).toBeInTheDocument()
+  },
+)
