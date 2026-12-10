@@ -16,6 +16,13 @@ const CLOSE_DRAG_PX = 80
 
 const FOCUSABLE = 'input, select, textarea, button:not([data-fermer]), a[href], [tabindex]:not([tabindex="-1"])'
 
+// Feuilles ouvertes, toutes confondues : la page reste figée tant qu'il en reste une, quel que soit
+// l'ordre de fermeture. Une feuille peut revenir sous une autre restée ouverte (le profil sous
+// l'assistant, au retour du mode séance) : rendre à chacune la valeur vue à son ouverture laisserait
+// la page figée une fois toutes fermées.
+let openSheets = 0
+let pageOverflow = ''
+
 /**
  * Feuille posée par-dessus l'écran (conception, §7.3 et §10) : poignée et glissement vers le bas,
  * Échap, focus placé dans la feuille puis rendu à son déclencheur, page du dessous figée, et
@@ -37,8 +44,10 @@ export function Sheet({ title, subtitle, onClose, children, footer }: Props) {
     const target = panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel
     target?.focus()
 
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    if (openSheets++ === 0) {
+      pageOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close.current()
@@ -59,7 +68,7 @@ export function Sheet({ title, subtitle, onClose, children, footer }: Props) {
       document.removeEventListener('keydown', onKey)
       viewport?.removeEventListener('resize', updateKeyboard)
       viewport?.removeEventListener('scroll', updateKeyboard)
-      document.body.style.overflow = overflow
+      if (--openSheets === 0) document.body.style.overflow = pageOverflow
       previous?.focus()
     }
   }, [])

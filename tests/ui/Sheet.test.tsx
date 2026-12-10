@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { Sheet } from '../../src/ui/Sheet'
 
 test('la feuille reçoit le focus et se nomme par son titre', () => {
@@ -57,3 +57,59 @@ test('le focus revient au déclencheur et la page défile de nouveau', async () 
   expect(screen.getByRole('button', { name: 'Ouvrir' })).toHaveFocus()
   expect(document.body.style.overflow).toBe('')
 })
+
+// Deux feuilles ouvertes en même temps, la première ouverte fermée la première, comme l'assistant
+// puis le profil revenu sous lui au retour du mode séance : la page reste figée tant qu'il en reste
+// une, puis retrouve le défilement d'avant la première (relecture finale du 05/12, SHELL-1).
+function TwoSheets() {
+  const [profile, setProfile] = useState(false)
+  const [assistant, setAssistant] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setAssistant(true)}>
+        Ouvrir l’assistant
+      </button>
+      <button type="button" onClick={() => setProfile(true)}>
+        Ouvrir le profil
+      </button>
+      {/* Comme dans la coquille, le profil se place sous l'assistant. */}
+      {profile && (
+        <Sheet title="Profil" onClose={() => setProfile(false)}>
+          <p>Compte</p>
+        </Sheet>
+      )}
+      {assistant && (
+        <Sheet title="Assistant" onClose={() => setAssistant(false)}>
+          <p>Conversation</p>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
+test.each([
+  { before: '', label: 'sans style posé avant' },
+  { before: 'auto', label: 'avec « auto » posé avant' },
+])(
+  'deux feuilles, la première ouverte fermée la première : figée tant qu’il en reste une, la page défile de nouveau une fois les deux fermées ($label)',
+  async ({ before }) => {
+    // La valeur posée avant la première feuille ne passe pas aux tests suivants.
+    onTestFinished(() => {
+      document.body.style.overflow = ''
+    })
+    const user = userEvent.setup()
+    document.body.style.overflow = before
+    render(<TwoSheets />)
+
+    await user.click(screen.getByRole('button', { name: 'Ouvrir l’assistant' }))
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le profil' }))
+    expect(document.body.style.overflow).toBe('hidden')
+
+    await user.click(within(screen.getByRole('dialog', { name: 'Assistant' })).getByRole('button', { name: 'Fermer' }))
+    const whileOneOpen = document.body.style.overflow
+    await user.click(within(screen.getByRole('dialog', { name: 'Profil' })).getByRole('button', { name: 'Fermer' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect({ whileOneOpen, afterBoth: document.body.style.overflow }).toEqual({ whileOneOpen: 'hidden', afterBoth: before })
+  },
+)

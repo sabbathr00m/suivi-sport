@@ -74,7 +74,8 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
   const [invalid, setInvalid] = useState<string | null>(null)
   // Série touchée pour être corrigée, bandeau d'annulation, confirmation de fin.
   const [editing, setEditing] = useState<SessionSet | null>(null)
-  const [toast, setToast] = useState<{ id: number; exerciseId: string; text: string } | null>(null)
+  // `reselect` : la série du bandeau était la dernière prévue d'un exercice choisi hors de l'ordre.
+  const [toast, setToast] = useState<{ id: number; exerciseId: string; text: string; reselect: boolean } | null>(null)
   const [confirmingEnd, setConfirmingEnd] = useState(false)
   // Caché (retour aux onglets, par un bouton ou par le geste du système), le mode séance reste
   // monté : sa feuille et sa confirmation se ferment, sinon la feuille laisserait figée la page
@@ -209,9 +210,15 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
     const number = currentSets.length + 1
     const detail = loadKg !== null ? `${formatNumber(loadKg)} kg × ${draft.reps}` : timed ? `${draft.reps} s` : `${draft.reps} rép.`
     toastCount.current += 1
-    setToast({ id: toastCount.current, exerciseId: current.exerciseId, text: `Série ${number} enregistrée · ${detail}` })
+    const last = number >= current.targetSets
+    setToast({
+      id: toastCount.current,
+      exerciseId: current.exerciseId,
+      text: `Série ${number} enregistrée · ${detail}`,
+      reselect: last && chosen === current.exerciseId,
+    })
     // Dernière série prévue : l'exercice suivant de la liste devient l'exercice en cours.
-    if (number >= current.targetSets) choose(null)
+    if (last) choose(null)
     // Optimiste : on n'attend pas le réseau, l'échec se lit sur la pastille de la série.
     void logSet({ exerciseId: current.exerciseId, loadKg, reps: draft.reps }).catch(() => {})
   }
@@ -345,6 +352,9 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
               onDismiss={dismissToast}
               onUndo={() => {
                 void deleteLastSet(toast.exerciseId).catch(() => {})
+                // Annulée, la dernière série prévue d'un exercice choisi hors de l'ordre est à refaire
+                // sur lui, pas sur le premier exercice pas encore fait (sauf si un autre a été choisi depuis).
+                if (toast.reselect && chosen === null) choose(toast.exerciseId)
                 setToast(null)
               }}
             />
