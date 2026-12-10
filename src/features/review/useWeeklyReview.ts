@@ -146,7 +146,15 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       setWeekWeighIn(periodWeighIns.at(-1)?.value ?? null)
       setSignals(detected)
       setNames(exerciseNames)
-      setProposals(visible(pending, history, today))
+      // Une décision confirmée par la base ne redevient jamais « en attente » : la liste, lue avant elle
+      // (retour sur l'onglet, puis « Accepter » aussitôt), ne remet pas la carte à décider. Une carte
+      // dont la décision est en route garde son attente : sa réponse la complétera.
+      setProposals((current) =>
+        visible(pending, history, today).map((proposal) => {
+          const shown = current.find((known) => known.id === proposal.id)
+          return shown && (shown.saving || shown.status !== 'pending') ? shown : proposal
+        }),
+      )
       // L'âge du dernier envoi se mesure à l'heure qu'il est : `date` ne change qu'avec le jour
       // (la coquille la garde toute la journée), la limite des 48 h passerait sinon inaperçue.
       const synced = syncState(data.health?.lastSyncAt ?? null, new Date())
