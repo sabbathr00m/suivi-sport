@@ -222,7 +222,11 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
 
   const { data, error } = await supabase
     .from('session_sets')
-    .select('exercise_id, load_kg, reps, performed_at, sessions!inner(session_date)')
+    // La version du programme de chaque séance : une charge fixée par une proposition vaut jusqu'à la
+    // première séance de la nouvelle version, pas jusqu'à la fin de celle commencée avant (useSessionLog).
+    .select(
+      'exercise_id, load_kg, reps, performed_at, sessions!inner(session_date, program_days(program_versions(created_at)))',
+    )
     .in('exercise_id', exerciseIds)
     .lt('sessions.session_date', day)
     .order('performed_at', { ascending: false })
@@ -236,6 +240,7 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
       loadKg: row.load_kg,
       reps: row.reps,
       performedAt: row.performed_at,
+      versionCreatedAt: row.sessions.program_days?.program_versions?.created_at,
     })),
     targets,
   )

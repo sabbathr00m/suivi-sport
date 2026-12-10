@@ -433,13 +433,19 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
             exercises: base.exercises.map((exercise) => {
               const past = history[exercise.exerciseId] ?? []
               // Une charge fixée par une proposition acceptée vaut pour la première séance de
-              // la nouvelle version ; ensuite, la règle de progression reprend la main. On
-              // compare des heures, pas des jours : une proposition acceptée le soir d'une
-              // séance vaut pour la suivante.
+              // la nouvelle version ; ensuite, la règle de progression reprend la main. Une séance
+              // compte si elle a été faite sous cette version (ou une plus récente) : celle commencée
+              // avant l'acceptation garde l'ancienne version jusqu'au soir, et la charge fixée vaut
+              // pour la suivante. Sans version connue, on compare des heures, pas des jours : une
+              // proposition acceptée le soir d'une séance vaut pour la suivante.
               const since = Date.parse(base.versionCreatedAt)
               const fixed =
                 exercise.targetLoadKg !== null &&
-                !past.some((entry) => entry.performedAt !== undefined && Date.parse(entry.performedAt) > since)
+                !past.some((entry) =>
+                  entry.versionCreatedAt !== undefined
+                    ? Date.parse(entry.versionCreatedAt) >= since
+                    : entry.performedAt !== undefined && Date.parse(entry.performedAt) > since,
+                )
               return {
                 ...exercise,
                 lastLoad: past.length > 0 ? past[past.length - 1].load : null,

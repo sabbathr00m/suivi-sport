@@ -5,6 +5,8 @@ export type LoadHistoryEntry = {
   allRepsCompleted: boolean
   /** Heure de la dernière série de la séance (ISO), quand on la connaît. */
   performedAt?: string
+  /** Instant (ISO) où la version du programme de la séance a pris effet, quand on le connaît. */
+  versionCreatedAt?: string
 }
 
 /**

@@ -7,17 +7,28 @@ export type PastSet = {
   reps: number
   /** Heure d'enregistrement de la série (ISO), quand on la connaît. */
   performedAt?: string
+  /** Instant (ISO) où la version du programme de sa séance a pris effet, quand on le connaît. */
+  versionCreatedAt?: string
 }
 
 export type ExerciseTargets = Record<string, { targetSets: number; targetReps: number }>
 
 export type LoadHistory = Record<string, LoadHistoryEntry[]>
 
-/** Heure de la dernière série de la séance, si les séries la portent. */
-function latestPerformedAt(sets: PastSet[]): { performedAt?: string } {
-  const times = sets.flatMap((set) => (set.performedAt ? [set.performedAt] : []))
-  if (times.length === 0) return {}
-  return { performedAt: times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) }
+/** L'instant le plus récent parmi ceux que portent les séries, s'il y en a. */
+function latest(sets: PastSet[], pick: (set: PastSet) => string | undefined): string | undefined {
+  const times = sets.flatMap((set) => {
+    const time = pick(set)
+    return time ? [time] : []
+  })
+  return times.length === 0 ? undefined : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a))
+}
+
+/** Heure de la dernière série de la séance, et version de son programme, si les séries les portent. */
+function timesOf(sets: PastSet[]): { performedAt?: string; versionCreatedAt?: string } {
+  const performedAt = latest(sets, (set) => set.performedAt)
+  const versionCreatedAt = latest(sets, (set) => set.versionCreatedAt)
+  return { ...(performedAt ? { performedAt } : {}), ...(versionCreatedAt ? { versionCreatedAt } : {}) }
 }
 
 /**
@@ -52,7 +63,7 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets): Loa
         day: sessionDate,
         load: Math.max(...sessionSets.map((set) => set.loadKg ?? 0)),
         allRepsCompleted,
-        ...latestPerformedAt(sessionSets),
+        ...timesOf(sessionSets),
       },
     ]
   }
