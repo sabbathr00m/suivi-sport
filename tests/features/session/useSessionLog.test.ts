@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 const api = vi.hoisted(() => ({
   fetchNextProgramDay: vi.fn(),
   fetchProgramDay: vi.fn(),
+  fetchProgramDayById: vi.fn(),
   fetchSetsOfDay: vi.fn(),
   fetchLoadHistory: vi.fn(),
   saveSet: vi.fn(),
@@ -46,6 +47,7 @@ beforeEach(() => {
   api.fetchNextProgramDay.mockResolvedValue(programDay)
   // Repli des anciennes séries en attente, sans séance de programme : le jour de la semaine.
   api.fetchProgramDay.mockResolvedValue(programDay)
+  api.fetchProgramDayById.mockResolvedValue(programDay)
   api.fetchSetsOfDay.mockResolvedValue([])
   api.fetchLoadHistory.mockResolvedValue({})
   api.saveSet.mockResolvedValue(undefined)

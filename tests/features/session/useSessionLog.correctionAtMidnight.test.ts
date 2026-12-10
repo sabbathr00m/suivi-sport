@@ -14,6 +14,7 @@ type Values = { loadKg: number | null; reps: number }
 const api = vi.hoisted(() => ({
   fetchNextProgramDay: vi.fn(),
   fetchProgramDay: vi.fn(),
+  fetchProgramDayById: vi.fn(),
   fetchSetsOfDay: vi.fn(),
   fetchLoadHistory: vi.fn(),
   saveSet: vi.fn(),
@@ -81,6 +82,7 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   api.fetchNextProgramDay.mockResolvedValue(programDay)
   api.fetchProgramDay.mockResolvedValue(programDay)
+  api.fetchProgramDayById.mockResolvedValue(programDay)
   api.fetchSetsOfDay.mockImplementation(async (day: string) => rowsOf(day))
   api.fetchLoadHistory.mockResolvedValue({})
   api.saveSet.mockImplementation(async (input: Slot & Values) => writeToDb(input))

@@ -42,7 +42,7 @@ export async function fetchSessions(): Promise<OrderedSession[]> {
 
 /** Jour de programme tel qu'il est en base, avant enrichissement par l'historique. */
 export type ProgramDayBase = Omit<ProgramDay, 'exercises'> & {
-  /** Instant (ISO) où la version active du programme a pris effet. */
+  /** Instant (ISO) où la version du programme de ce jour a pris effet. */
   versionCreatedAt: string
   exercises: (Omit<ProgramExercise, 'lastLoad' | 'suggestedLoad'> & {
     /** Charge de départ fixée par une proposition acceptée, ou `null`. */
@@ -63,9 +63,11 @@ export type SaveSetInput = StoredSet & { day: string; programDayId: string }
 
 /**
  * Jour de la version active du programme, désigné par son jour de semaine (1 = lundi) ou par son
- * identifiant, ou `null`.
+ * identifiant, ou `null`. Par identifiant, `anyVersion` lit aussi un jour d'une version remplacée.
  */
-async function readProgramDay(by: { weekday: number } | { id: string }): Promise<ProgramDayBase | null> {
+async function readProgramDay(
+  by: { weekday: number } | { id: string; anyVersion?: boolean },
+): Promise<ProgramDayBase | null> {
   const query = supabase
     .from('program_days')
     .select(
@@ -74,8 +76,8 @@ async function readProgramDay(by: { weekday: number } | { id: string }): Promise
        program_exercises(position, target_sets, target_reps_max, note, target_load_kg,
          exercises(id, name, unit, tracks_load, equipment))`,
     )
-  const { data, error } = await ('id' in by ? query.eq('id', by.id) : query.eq('weekday', by.weekday))
-    .eq('program_versions.is_active', true)
+  const chosen = 'id' in by ? query.eq('id', by.id) : query.eq('weekday', by.weekday)
+  const { data, error } = await ('id' in by && by.anyVersion ? chosen : chosen.eq('program_versions.is_active', true))
     .maybeSingle()
   if (error) throw error
   if (!data) return null
@@ -111,11 +113,29 @@ export function fetchProgramDay(weekday: number): Promise<ProgramDayBase | null>
 }
 
 /**
+ * Jour de programme désigné par son identifiant, quelle que soit sa version, ou `null`. Une séance
+ * écrite sous une version remplacée depuis (une proposition acceptée le jour même) se juge sur ses
+ * propres séries prévues : une version ne change plus une fois remplacée.
+ */
+export function fetchProgramDayById(id: string): Promise<ProgramDayBase | null> {
+  return readProgramDay({ id, anyVersion: true })
+}
+
+/**
  * Séance du jour `day` : celle commencée ce jour-là, sinon la suivante dans l'ordre du programme,
  * quel que soit le jour de la semaine (conception du 30/11, « séance suivante ») ; `null` sans programme.
  */
 export async function fetchNextProgramDay(day: string): Promise<ProgramDayBase | null> {
   const [days, sessions] = await Promise.all([fetchProgramDays(), fetchSessions()])
+  // Commencée ce jour-là, la séance garde son propre jour de programme, même remplacé depuis par une
+  // nouvelle version (une proposition acceptée le jour même, qui vaut pour la séance suivante) : le
+  // jour de même rang de la version active a un autre identifiant, et les séries suivantes, les
+  // corrections et les suppressions viseraient une autre séance en base.
+  const started = sessions.find(
+    (session) => session.day === day && session.programDayId !== null && session.status !== 'skipped',
+  )
+  const own = started?.programDayId ? await fetchProgramDayById(started.programDayId) : null
+  if (own) return own
   const chosen = nextProgramDay(days, sessions, day)
   return chosen ? readProgramDay({ id: chosen.id }) : null
 }

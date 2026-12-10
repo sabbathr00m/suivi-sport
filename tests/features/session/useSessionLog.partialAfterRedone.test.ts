@@ -2,11 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 // Relecture finale du 05/12 (journal-2, suite) : une suppression remise à plus tard emporte
-// « partielle » avec elle. Si, entre-temps, la série supprimée par erreur a été refaite et validée,
-// la séance est de nouveau complète : envoyée après minuit (par le renvoi de la veille qui finit sur
-// l'écran du nouveau jour, ou par l'envoi des jours précédents d'une app relancée), la suppression ne
-// la fait pas repasser « partielle ». Le statut se décide sur les séries en base, relues au besoin,
-// et pas sur la seule suppression : sinon le coach et le Bilan liraient « commencée » une séance faite.
+// « partielle » avec elle. Si, entre-temps, la série annulée (validée trop tôt) a été refaite et
+// validée, la séance est de nouveau complète : envoyée après minuit (par le renvoi de la veille qui
+// finit sur l'écran du nouveau jour, ou par l'envoi des jours précédents d'une app relancée), la
+// suppression ne la fait pas repasser « partielle ». Le statut se décide sur les séries en base,
+// relues au besoin, et pas sur la seule suppression : sinon le coach et le Bilan liraient
+// « commencée » une séance faite.
 
 type Slot = { day: string; programDayId: string; exerciseId: string; setNumber: number }
 type Values = { loadKg: number | null; reps: number }
@@ -14,6 +15,7 @@ type Values = { loadKg: number | null; reps: number }
 const api = vi.hoisted(() => ({
   fetchNextProgramDay: vi.fn(),
   fetchProgramDay: vi.fn(),
+  fetchProgramDayById: vi.fn(),
   fetchSetsOfDay: vi.fn(),
   fetchLoadHistory: vi.fn(),
   saveSet: vi.fn(),
@@ -92,6 +94,7 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   api.fetchNextProgramDay.mockResolvedValue(programDay)
   api.fetchProgramDay.mockResolvedValue(programDay)
+  api.fetchProgramDayById.mockResolvedValue(programDay)
   api.fetchSetsOfDay.mockImplementation(async (day: string) => {
     failIfOffline()
     return rowsOf(day)
