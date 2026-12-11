@@ -247,12 +247,39 @@
   content: '';
 }
 
-/* Le titre d'un chiffre suivi de son bouton d'information, hors du titre lui-même. */
+/*
+ * Le titre d'un chiffre suivi de son bouton d'information, hors du titre lui-même. Pas de
+ * `min-width: 0` : dans un en-tête de carte, le titre ne se comprime pas sous son plus long mot
+ * suivi du « i », qui passerait sur le texte de droite (« le 30/11 », « 7 h 45 endormi ») ; c'est
+ * ce texte qui se resserre. Tant que tout tient, rien ne change (relecture du lot 1, 11/12/2026).
+ */
 .titre-info {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+}
+
+/*
+ * Aux grandes tailles d'accessibilité, quand l'intérieur de la carte (sans ses marges intérieures)
+ * fait moins de 12 fois la taille du texte (parmi les tailles d'iOS : dès 28 px sur 375 points, dès
+ * 33 px sur 402), le texte de droite passe sous le titre et son « i », calé à droite, dès qu'ils ne
+ * tiennent plus sur une ligne : il sortirait sinon de la carte. Aux tailles courantes, l'en-tête
+ * garde sa ligne et son partage de la place. Une requête de conteneur, car celles sur l'écran
+ * ignorent la taille du texte d'iOS ; la carte prend la largeur de la page, que son contenu ne
+ * change pas.
+ */
+.carte:has(> .carte__entete > .titre-info) {
+  container-type: inline-size;
+}
+
+@container (width < 12em) {
+  .carte__entete:has(> .titre-info) {
+    flex-wrap: wrap;
+  }
+
+  .carte__entete > .titre-info + .texte-secondaire {
+    margin-left: auto;
+  }
 }
 
 /* Explication d'un chiffre, dans sa feuille : trois paragraphes titrés. */
@@ -353,10 +380,40 @@
 }
 
 /* ---------- Tuiles ---------- */
+/*
+ * Deux colonnes, puis une seule quand le texte grandit (relecture du lot 1, 11/12/2026) : une tuile
+ * ne replie ni son chiffre ni la ligne de son libellé (icône, mot le plus long, « i »), qui en
+ * sortiraient. La grille passe sur une colonne dès que sa demi-largeur est sous --tuiles-seuil, en
+ * rem pour suivre la taille du texte d'iOS (les em d'une requête média ne la suivent pas). Sinon, la
+ * colonne minimale est la demi-largeur, moins un demi-pixel pour les arrondis : les deux colonnes
+ * restent celles d'avant. Seuils mesurés de 17 à 33 px, sur 375 et 402 points : deux colonnes à
+ * 17 px partout, comme avant ; au-delà, une seule dès qu'un libellé, un chiffre ou une alerte n'y
+ * tiendrait plus.
+ */
 .tuiles {
+  --tuiles-seuil: 6.8rem;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--tuiles-seuil), (100% - 11px) / 2)), 1fr));
   gap: 10px;
+}
+
+/* Le « i » allonge la ligne du libellé de 34 px, l'alerte « À surveiller » de 22 px encore. */
+.tuiles:has(.bouton-info) {
+  --tuiles-seuil: 8.4rem;
+}
+
+/*
+ * L'alerte relève le seuil selon le libellé qui la porte, reconnu à la couleur de sa tuile (Bilan) :
+ * sur Pas et Poids du matin, courts, celui du « i » suffit ; Séances, Protéines et Sommeil demandent
+ * un peu plus ; Fréquence au repos et Variabilité, les tuiles du cœur, le plus. Une alerte sur un
+ * libellé court ne fait donc pas passer le Bilan sur une colonne.
+ */
+.tuiles:has(:is(.tuile--seance, .tuile--proteines, .tuile--sommeil) .tuile__alerte) {
+  --tuiles-seuil: 9.2rem;
+}
+
+.tuiles:has(.tuile--coeur .tuile__alerte) {
+  --tuiles-seuil: 9.6rem;
 }
 
 .tuile {
