@@ -314,7 +314,10 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
 
   // La pesée de la semaine, ou le tour de taille seul quand la balance envoie déjà le poids
   // (11/12/2026). Jours absents : le tour de taille venait avec le poids, chaque semaine.
-  const lastWeighInDay = measurements.lastWeighInDay ?? measurements.lastWeighIn?.day ?? null
+  // Absent seulement : `null` dit qu'aucune pesée n'est enregistrée, même si une saisie en échec
+  // s'affiche (relecture du 11/12/2026).
+  const lastWeighInDay =
+    measurements.lastWeighInDay === undefined ? (measurements.lastWeighIn?.day ?? null) : measurements.lastWeighInDay
   const weeklyMeasure = weeklyMeasureDue({
     today,
     lastWeighIn: lastWeighInDay,
@@ -323,7 +326,11 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
   })
 
   const firstEntry =
-    [programStart(sessions), sources.firstNutritionDay, measurements.firstDay ?? measurements.lastWeighIn?.day ?? null]
+    [
+      programStart(sessions),
+      sources.firstNutritionDay,
+      measurements.firstDay === undefined ? (measurements.lastWeighIn?.day ?? null) : measurements.firstDay,
+    ]
       .filter((day): day is string => day !== null)
       .sort()[0] ?? null
 

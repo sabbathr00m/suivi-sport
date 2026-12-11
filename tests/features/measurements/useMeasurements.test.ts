@@ -254,6 +254,132 @@ test('une saisie réussie d’autre chose laisse affichée, et signalée, celle 
   expect(result.current.error).toBe(SAVE_ERROR)
 })
 
+// Contre-vérification du 11/12/2026 : une saisie ratée comptait comme mesure faite, et le rappel de
+// la semaine, seule entrée vers « Nouvelle mesure » sur Aujourd'hui, ne revenait plus de la journée.
+test('une saisie en échec s’affiche sans compter comme mesure faite : le rappel de la semaine revient', async () => {
+  api.fetchMeasurements.mockResolvedValue([measure('2026-11-03', 90, 96)])
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
+  api.saveTapeMeasurement.mockRejectedValue(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 94)))
+
+  // Affichée, avec son message…
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.error).toBe(SAVE_ERROR)
+  // … mais pas en base : les jours repères restent ceux de la dernière mesure enregistrée.
+  expect(result.current.lastWeighInDay).toBe('2026-11-03')
+  expect(result.current.lastWaistDay).toBe('2026-11-03')
+  expect(result.current.firstDay).toBe('2026-11-03')
+  expect(result.current.count).toBe(1)
+
+  // De même après la relecture du retour dans l'app.
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.lastWaistDay).toBe('2026-11-03')
+  expect(result.current.lastWeighInDay).toBe('2026-11-03')
+})
+
+test('une pesée ratée avant midi est recouverte par la ressaisie de l’après-midi', async () => {
+  api.saveWeighIn.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  // 11 h 50 à Paris, hors réseau.
+  vi.setSystemTime(new Date('2026-11-18T10:50:00Z'))
+  await act(() => result.current.save(entry(89, null)))
+  expect(result.current.error).toBe(SAVE_ERROR)
+
+  // 12 h 05, le réseau revenu : la ressaisie est une pesée du soir, et elle lève le message.
+  vi.setSystemTime(new Date('2026-11-18T11:05:00Z'))
+  let saved = false
+  await act(async () => {
+    saved = await result.current.save(entry(88.8, null))
+  })
+  expect(saved).toBe(true)
+  expect(result.current.error).toBeNull()
+  expect(result.current.lastWeighIn).toBeNull()
+  expect(result.current.evenings).toEqual([{ day: '2026-11-18', value: 88.8 }])
+  expect(result.current.lastWeighInDay).toBe('2026-11-18')
+})
+
+test('une saisie plus ancienne, ratée après une plus récente du même jour, ne repasse pas par-dessus', async () => {
+  let rejectFirst: (error: Error) => void = () => {}
+  api.saveTapeMeasurement.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectFirst = reject
+      }),
+  )
+  const { result } = await ready()
+
+  // 93 cm : l'envoi traîne. La feuille refermée puis rouverte, Brayan corrige : 91,5 cm, enregistré.
+  let first: Promise<boolean> = Promise.resolve(true)
+  act(() => {
+    first = result.current.save(entry(null, 93))
+  })
+  let saved = false
+  await act(async () => {
+    saved = await result.current.save(entry(null, 91.5))
+  })
+  expect(saved).toBe(true)
+  expect(result.current.waist.lastCm).toBe(91.5)
+
+  // Retour dans l'app, la base a 91,5 : le premier envoi, toujours en cours, ne repasse pas dessus.
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 91.5), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.waist.lastCm).toBe(91.5)
+
+  // Il échoue enfin : rien ne repasse, aucun message, ni maintenant ni à la relecture suivante.
+  let firstSaved = true
+  await act(async () => {
+    rejectFirst(new Error('Failed to fetch'))
+    firstSaved = await first
+  })
+  expect(firstSaved).toBe(false)
+  expect(result.current.waist.lastCm).toBe(91.5)
+  expect(result.current.error).toBeNull()
+
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.waist.lastCm).toBe(91.5)
+  expect(result.current.error).toBeNull()
+})
+
+test('une saisie à moitié enregistrée : la pesée compte, le tour de taille raté reste affiché et signalé', async () => {
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  let saved = true
+  await act(async () => {
+    saved = await result.current.save(entry(89, 94))
+  })
+  expect(saved).toBe(false)
+  expect(result.current.error).toBe(SAVE_ERROR)
+  expect(result.current.lastWeighInDay).toBe('2026-11-18')
+  expect(result.current.lastWaistDay).toBeNull()
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.count).toBe(1)
+
+  // Relue, la pesée en base ne se double pas ; le tour de taille reste en échec.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:00:00.000Z', 89, 'manuel')])
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.count).toBe(1)
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.error).toBe(SAVE_ERROR)
+
+  // La ressaisie du tour de taille seul lève le message.
+  await act(() => result.current.save(entry(null, 94)))
+  expect(result.current.error).toBeNull()
+  expect(result.current.lastWaistDay).toBe('2026-11-18')
+  expect(api.saveWeighIn).toHaveBeenCalledTimes(1)
+})
+
 test('un chargement raté est signalé', async () => {
   api.fetchMeasurements.mockRejectedValue(new Error('Failed to fetch'))
 

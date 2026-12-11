@@ -212,13 +212,9 @@
 /* — Récupération — */
 
 /*
- * Le titre et son « i » ne se comprimant pas, la pastille d'état passe sous le titre quand la
- * place manque (grand texte), au lieu de déborder de la carte (relecture du lot 1, 11/12/2026).
+ * La pastille ne se comprime pas : quand la place manque à côté du titre et de son « i » (grand
+ * texte), elle passe sous le titre, par la règle des en-têtes à « i » de components.css.
  */
-#carte-recuperation .carte__entete {
-  flex-wrap: wrap;
-}
-
 .etat {
   display: inline-flex;
   flex: none;

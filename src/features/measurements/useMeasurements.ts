@@ -21,20 +21,26 @@ export type MeasurementsState = {
   evenings: DayPoint[]
   /** Dernière pesée du matin : le chiffre de la balance, jamais une moyenne ; la tendance lisse les jours (11/12/2026). */
   lastWeighIn: DayPoint | null
-  /** Jour de la dernière pesée, du matin ou du soir : c'est elle qui compte pour le rappel de la semaine. */
+  /**
+   * Jour de la dernière pesée, du matin ou du soir : c'est elle qui compte pour le rappel de la
+   * semaine. Une saisie non enregistrée n'y compte pas : le rappel revient pour la ressaisir.
+   */
   lastWeighInDay: string | null
   /** Tendance sur 3 semaines ; `null` sans au moins 4 matins sur 18 jours (garde du plateau). */
   trendKgPerWeek: number | null
   /** Tours de taille, un par jour. */
   waists: DayPoint[]
   waist: { lastCm: number | null; deltaCm4Weeks: number | null }
-  /** Jour du dernier tour de taille. */
+  /** Jour du dernier tour de taille enregistré (comme `lastWeighInDay`, sans saisie non enregistrée). */
   lastWaistDay: string | null
   /** Jour de la dernière pesée venue de la balance par Apple Santé. */
   lastScaleDay: string | null
-  /** Premier jour où quoi que ce soit a été mesuré. */
+  /** Premier jour où quoi que ce soit a été mesuré (sans saisie non enregistrée). */
   firstDay: string | null
-  /** Mesures lues (lignes de mensurations et pesées horodatées) : 0 tant que rien n'est noté. */
+  /**
+   * Mesures notées (lignes de mensurations et pesées horodatées), sans saisie non enregistrée :
+   * 0 tant que rien n'est noté, et « Pour bien démarrer » propose encore la première mesure.
+   */
   count: number
   /**
    * Enregistre une saisie : le poids devient une pesée à l'heure de l'enregistrement, le tour de
@@ -53,58 +59,69 @@ const WEIGH_IN_VIEW_DAYS = 365
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits))
 
-/** Une saisie de cet écran, affichée avant que la base ne l'ait. */
+/** Une saisie de cet écran, affichée par-dessus ce qu'a lu la base tant qu'il le faut. */
 type Edit = {
+  /** Rang de la saisie sur cet écran : la plus récente d'une même chose recouvre les autres. */
+  seq: number
   weighIn: WeighIn | null
   tape: { day: string; tape: Tape } | null
-  /** L'enregistrement a répondu, réussi ou non. */
-  settled: boolean
+  /** Enregistrée : la base l'a. Elle reste affichée jusqu'à une lecture partie après. */
+  saved: boolean
   /**
-   * L'enregistrement a échoué : rien n'est en base. La saisie reste affichée, rejouée sur chaque
-   * lecture tant que l'écran est monté (retour dans l'app compris), comme le dit SAVE_ERROR, jusqu'à
-   * ce qu'une saisie plus récente de la même chose la recouvre (relecture du 11/12/2026).
+   * L'enregistrement a échoué : rien n'est en base. La saisie reste affichée tant que l'écran est
+   * monté (retour dans l'app compris), comme le dit SAVE_ERROR, jusqu'à ce qu'une saisie plus
+   * récente de la même chose la recouvre. Elle ne compte pas comme mesure faite : le rappel de la
+   * semaine revient, et sa ressaisie la recouvre (relecture du 11/12/2026).
    */
   failed: boolean
 }
 
 /**
- * Une nouvelle saisie recouvre les saisies en échec de la même chose : les mensurations du même
- * jour (elle remplace les quatre valeurs), le poids de la même demi-journée (la dernière saisie fait
- * foi). Rejouées après elle, une fois en base, elles l'effaceraient.
+ * Ce que recouvre une saisie : les mensurations du jour (une saisie remplace les quatre valeurs),
+ * et les pesées du jour. Une pesée ressaisie l'après-midi, après un échec le matin, compte comme
+ * pesée du soir : elle recouvre quand même celle du matin, qui ne pourrait plus être ressaisie.
  */
-function withoutCovered(edits: Edit[], edit: Edit): Edit[] {
-  return edits.flatMap((known) => {
-    if (!known.failed) return [known]
-    const sameHalfDay =
-      known.weighIn !== null &&
-      edit.weighIn !== null &&
-      known.weighIn.day === edit.weighIn.day &&
-      known.weighIn.slot === edit.weighIn.slot
-    const sameDay = known.tape !== null && edit.tape !== null && known.tape.day === edit.tape.day
-    if (!sameHalfDay && !sameDay) return [known]
-    const left = { ...known, weighIn: sameHalfDay ? null : known.weighIn, tape: sameDay ? null : known.tape }
-    return left.weighIn === null && left.tape === null ? [] : [left]
-  })
+const weighInKey = (day: string) => `pesee:${day}`
+const tapeKey = (day: string) => `mensurations:${day}`
+
+/**
+ * Ce qui reste affiché d'une saisie : rien de ce qu'une saisie plus récente de cet écran a recouvert,
+ * même enregistrée et déjà relue depuis. Sinon, rejouée par-dessus la base, elle effacerait la plus
+ * récente (relecture du 11/12/2026). Les mensurations d'un jour n'ont qu'une valeur : la plus
+ * récente seule s'affiche, quel que soit l'état de l'envoi. Les pesées sont des points distincts :
+ * une pesée en cours ou enregistrée reste, seule une pesée en échec est recouverte.
+ */
+function stillShown(edit: Edit, newest: Map<string, number>): Edit[] {
+  const weighIn =
+    edit.weighIn !== null && (!edit.failed || newest.get(weighInKey(edit.weighIn.day)) === edit.seq)
+      ? edit.weighIn
+      : null
+  const tape = edit.tape !== null && newest.get(tapeKey(edit.tape.day)) === edit.seq ? edit.tape : null
+  return weighIn === null && tape === null ? [] : [{ ...edit, weighIn, tape }]
 }
 
-function withEdit(rows: Measurement[], weighIns: WeighIn[], edit: Edit) {
+type Read = { rows: Measurement[]; weighIns: WeighIn[] }
+
+function withEdit(state: Read, edit: Edit): Read {
   const { weighIn, tape } = edit
   return {
     // Rejouer une saisie ne la double pas : une pesée par instant, une ligne de mensurations par jour.
-    weighIns: weighIn === null ? weighIns : [...weighIns.filter((known) => known.at !== weighIn.at), weighIn],
+    weighIns: weighIn === null ? state.weighIns : [...state.weighIns.filter((known) => known.at !== weighIn.at), weighIn],
     rows:
       tape === null
-        ? rows
+        ? state.rows
         : [
-            ...rows.filter((row) => row.measuredOn !== tape.day),
+            ...state.rows.filter((row) => row.measuredOn !== tape.day),
             overlayTape(
               tape.day,
-              rows.find((row) => row.measuredOn === tape.day),
+              state.rows.find((row) => row.measuredOn === tape.day),
               tape.tape,
             ),
           ].sort((a, b) => a.measuredOn.localeCompare(b.measuredOn)),
   }
 }
+
+const latest = (days: string[]) => days.reduce<string | null>((max, day) => (max === null || day > max ? day : max), null)
 
 /**
  * Mensurations et pesées pour les vues. `visible` faux : l'écran est caché (sous le mode séance,
@@ -114,34 +131,42 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
   const today = parisDay(date)
 
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [measurements, setMeasurements] = useState<Measurement[]>([])
-  const [timed, setTimed] = useState<WeighIn[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
+  /** Ce qu'a lu la base, sans aucune saisie de cet écran. */
+  const [read, setRead] = useState<Read>({ rows: [], weighIns: [] })
   const [attempt, setAttempt] = useState(0)
-  const edits = useRef<Edit[]>([])
+  // Les saisies affichées par-dessus la lecture, dans leur ordre ; la copie en ref sert aux
+  // fonctions asynchrones, l'état au rendu.
+  const [edits, setEdits] = useState<Edit[]>([])
+  const editsRef = useRef<Edit[]>([])
+  const nextSeq = useRef(0)
+  /** Pour chaque chose saisie (weighInKey, tapeKey), le rang de la saisie la plus récente. */
+  const newest = useRef(new Map<string, number>())
+
+  const changeEdits = useCallback((change: (current: Edit[]) => Edit[]) => {
+    editsRef.current = change(editsRef.current)
+    setEdits(editsRef.current)
+  }, [])
 
   useEffect(() => {
     let active = true
     setLoading(true)
     // Une lecture partie avant une saisie, ou pendant son enregistrement, peut ne pas l'avoir : la
-    // saisie est rejouée sur ce qu'elle lit (garde de révision, comme J2 dans useSessionLog). Une
-    // saisie déjà enregistrée au départ de la lecture est dans la base : elle n'est plus rejouée.
-    // Une saisie en échec n'y est pas : elle reste rejouée (voir Edit.failed).
-    const settledAtStart = edits.current.filter((edit) => edit.settled && !edit.failed)
+    // saisie reste rejouée sur ce qu'elle lit (garde de révision, comme J2 dans useSessionLog). Une
+    // saisie déjà enregistrée au départ de la lecture est dans ce qu'elle lit : elle ne l'est plus.
+    // Une saisie en échec n'est pas en base : elle reste rejouée (voir Edit.failed).
+    const savedAtStart = new Set(editsRef.current.filter((edit) => edit.saved).map((edit) => edit.seq))
     // Relu aussi au changement de jour, comme la montre : l'écran peut rester ouvert à minuit.
     Promise.all([api.fetchMeasurements(), api.fetchWeighIns(addDays(today, -WEIGH_IN_VIEW_DAYS))])
       .then(([rows, weighIns]) => {
         if (!active) return
-        edits.current = edits.current.filter((edit) => !settledAtStart.includes(edit))
-        let state = { rows, weighIns }
-        for (const edit of edits.current) state = withEdit(state.rows, state.weighIns, edit)
-        setMeasurements(state.rows)
-        setTimed(state.weighIns)
-        setError((current) => (current === LOAD_ERROR ? null : current))
+        // Une saisie à moitié enregistrée laisse deux parts de même rang : seule la part enregistrée part.
+        changeEdits((current) => current.filter((edit) => !(edit.saved && savedAtStart.has(edit.seq))))
+        setRead({ rows, weighIns })
+        setLoadFailed(false)
       })
       .catch(() => {
-        // Une saisie non enregistrée reste le message à lire : elle est toujours affichée.
-        if (active) setError((current) => (current === SAVE_ERROR ? current : LOAD_ERROR))
+        if (active) setLoadFailed(true)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -149,7 +174,7 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
     return () => {
       active = false
     }
-  }, [today, attempt])
+  }, [today, attempt, changeEdits])
 
   useEffect(() => {
     // Les pesées arrivent d'Apple Santé pendant que l'app dort (11/12/2026) : relecture au retour
@@ -170,72 +195,94 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
       const { weightKg, waistCm, armCm, thighCm, chestCm } = input
       const tape: Tape = { waistCm, armCm, thighCm, chestCm }
       const hasTape = [waistCm, armCm, thighCm, chestCm].some((value) => value !== null)
+      nextSeq.current += 1
+      const seq = nextSeq.current
       const edit: Edit = {
+        seq,
         // L'heure vient de l'horloge à l'enregistrement : `date` ne change qu'avec le jour.
         weighIn: weightKg === null ? null : weighInOf({ at: new Date().toISOString(), kg: weightKg, source: 'manuel' }),
         tape: hasTape ? { day: today, tape } : null,
-        settled: false,
+        saved: false,
         failed: false,
       }
-      edits.current = [...withoutCovered(edits.current, edit), edit]
-      setError(null)
-      // Optimiste : la pesée s'ajoute (la dernière saisie de la demi-journée fait foi), les
-      // mensurations remplacent celles du jour.
-      setMeasurements((rows) => withEdit(rows, [], edit).rows)
-      setTimed((weighIns) => withEdit([], weighIns, edit).weighIns)
-      try {
-        await Promise.all([
-          edit.weighIn && api.saveWeighIn({ at: edit.weighIn.at, kg: edit.weighIn.kg }),
-          edit.tape && api.saveTapeMeasurement(edit.tape.day, tape),
-        ])
-        // Une saisie plus ancienne, d'autre chose, peut rester affichée sans être en base.
-        if (edits.current.some((known) => known.failed)) setError(SAVE_ERROR)
-        return true
-      } catch {
-        edit.failed = true
-        setError(SAVE_ERROR)
-        return false
-      } finally {
-        edit.settled = true
-      }
+      if (edit.weighIn) newest.current.set(weighInKey(edit.weighIn.day), seq)
+      if (edit.tape) newest.current.set(tapeKey(edit.tape.day), seq)
+      // Optimiste : la saisie s'affiche tout de suite, et recouvre les plus anciennes de la même chose.
+      changeEdits((current) => [...current.flatMap((known) => stillShown(known, newest.current)), edit])
+      // Comme avant : une nouvelle saisie efface le message d'une lecture ratée.
+      setLoadFailed(false)
+      const [weighInSent, tapeSent] = await Promise.allSettled([
+        edit.weighIn && api.saveWeighIn({ at: edit.weighIn.at, kg: edit.weighIn.kg }),
+        edit.tape && api.saveTapeMeasurement(edit.tape.day, tape),
+      ])
+      const weighInFailed = weighInSent.status === 'rejected'
+      const tapeFailed = tapeSent.status === 'rejected'
+      changeEdits((current) =>
+        current.flatMap((known) => {
+          if (known.seq !== seq) return [known]
+          // Ce qui est parti est en base, comme une saisie enregistrée ; le reste est en échec. Ni
+          // l'un ni l'autre ne repasse sur ce qu'une saisie plus récente, partie pendant l'envoi, a recouvert.
+          const sent = { ...known, weighIn: weighInFailed ? null : known.weighIn, tape: tapeFailed ? null : known.tape }
+          const lost = { ...known, weighIn: weighInFailed ? known.weighIn : null, tape: tapeFailed ? known.tape : null }
+          return [
+            ...stillShown({ ...sent, saved: true }, newest.current),
+            ...stillShown({ ...lost, failed: true }, newest.current),
+          ]
+        }),
+      )
+      return !weighInFailed && !tapeFailed
     },
-    [today],
+    [today, changeEdits],
   )
 
   // Formatage d'une date par pesée et moyenne glissante : calculés quand les données changent,
   // pas à chaque rendu. Une pesée datée après le jour de l'app (0 h 01, l'app encore à la veille)
   // attend le changement de jour.
   const derived = useMemo(() => {
-    const weighIns = timed.filter((weighIn) => weighIn.day <= today)
-    const rows = measurements.filter((row) => row.measuredOn <= today)
-    const weekly = rows.flatMap((row) => (row.weightKg === null ? [] : [{ day: row.measuredOn, value: row.weightKg }]))
-    const mornings = morningWeighIns(weighIns, weekly)
-    const waists = rows.flatMap((row) => (row.waistCm === null ? [] : [{ day: row.measuredOn, value: row.waistCm }]))
-    const latest = (days: string[]) => days.reduce<string | null>((max, day) => (max === null || day > max ? day : max), null)
+    const shown = edits.reduce(withEdit, read)
+    // Ce qui vaut mesure faite (jours repères, premier jour, nombre) : sans les saisies non enregistrées.
+    const kept = edits.filter((edit) => !edit.failed).reduce(withEdit, read)
+    const weighInsOf = (state: Read) => state.weighIns.filter((weighIn) => weighIn.day <= today)
+    const rowsOf = (state: Read) => state.rows.filter((row) => row.measuredOn <= today)
+    const weeklyOf = (rows: Measurement[]) =>
+      rows.flatMap((row) => (row.weightKg === null ? [] : [{ day: row.measuredOn, value: row.weightKg }]))
+    const waistsOf = (rows: Measurement[]) =>
+      rows.flatMap((row) => (row.waistCm === null ? [] : [{ day: row.measuredOn, value: row.waistCm }]))
+
+    const weighIns = weighInsOf(shown)
+    const rows = rowsOf(shown)
+    const mornings = morningWeighIns(weighIns, weeklyOf(rows))
+    const waists = waistsOf(rows)
     const trend = morningTrend(mornings)
-    const earliest = [...measurements.map((row) => row.measuredOn), ...timed.map((weighIn) => weighIn.day)].reduce<
+    const keptWeighIns = weighInsOf(kept)
+    const keptRows = rowsOf(kept)
+    const earliest = [...kept.rows.map((row) => row.measuredOn), ...kept.weighIns.map((weighIn) => weighIn.day)].reduce<
       string | null
     >((min, day) => (min === null || day < min ? day : min), null)
     return {
+      measurements: shown.rows,
       weighIns: mornings,
       evenings: dailyWeighIns(weighIns, 'soir'),
       lastWeighIn: mornings.at(-1) ?? null,
-      lastWeighInDay: latest([...weekly.map((point) => point.day), ...weighIns.map((weighIn) => weighIn.day)]),
+      lastWeighInDay: latest([...weeklyOf(keptRows).map((point) => point.day), ...keptWeighIns.map((weighIn) => weighIn.day)]),
       trendKgPerWeek: trend === null ? null : round(trend, 2),
       waists,
       waist: waistChange(waists, today),
-      lastWaistDay: waists.at(-1)?.day ?? null,
-      lastScaleDay: latest(weighIns.filter((weighIn) => weighIn.source === 'sante').map((weighIn) => weighIn.day)),
+      lastWaistDay: waistsOf(keptRows).at(-1)?.day ?? null,
+      lastScaleDay: latest(keptWeighIns.filter((weighIn) => weighIn.source === 'sante').map((weighIn) => weighIn.day)),
       firstDay: earliest,
+      count: kept.rows.length + kept.weighIns.length,
     }
-  }, [measurements, timed, today])
+  }, [read, edits, today])
+
+  // Une saisie non enregistrée reste le message à lire, même après une lecture ratée : elle est
+  // toujours affichée. Le message disparaît avec elle, quand une ressaisie la recouvre.
+  const error = edits.some((edit) => edit.failed) ? SAVE_ERROR : loadFailed ? LOAD_ERROR : null
 
   return {
     loading,
     error,
-    measurements,
     ...derived,
-    count: measurements.length + timed.length,
     save,
     reload,
   }
