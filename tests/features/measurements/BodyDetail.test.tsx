@@ -193,6 +193,57 @@ test('une mesure non enregistrée reste affichée au retour dans l’app, avec s
   )
 })
 
+/** Saisit un poids dans « Nouvelle mesure », dont l'enregistrement échoue, puis ferme la feuille. */
+async function enterFailedWeight(user: ReturnType<typeof userEvent.setup>, kg: string) {
+  await user.click(screen.getByRole('button', { name: 'Nouvelle mesure' }))
+  const sheet = screen.getByRole('dialog', { name: 'Nouvelle mesure' })
+  await user.type(within(sheet).getByLabelText('Poids (kg)'), kg)
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer la mesure' }))
+  expect(await within(sheet).findByRole('alert')).toHaveTextContent('La mesure n’a pas été enregistrée.')
+  await user.click(within(sheet).getByRole('button', { name: 'Fermer' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+}
+
+// Dernier contrôle du 11/12/2026 : sans rien d'autre à montrer, la saisie ratée restait cachée
+// derrière la carte « chargement raté », alors que son message dit « Elle reste affichée ».
+test('hors réseau, une mesure saisie sur l’écran qui n’a rien pu lire s’affiche, avec son message', async () => {
+  api.fetchMeasurements.mockRejectedValue(new Error('Failed to fetch'))
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
+  const user = userEvent.setup()
+  render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Les mesures n’ont pas pu être chargées.')
+
+  await enterFailedWeight(user, '84,3')
+
+  expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('84,3')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.',
+  )
+  expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
+})
+
+test('une première mesure non enregistrée reste affichée après la relecture du retour dans l’app', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
+  const user = userEvent.setup()
+  render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
+  expect(await screen.findByText('Pas encore de pesée')).toBeInTheDocument()
+
+  await enterFailedWeight(user, '84,3')
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  // Pendant la relecture, la saisie reste à l'écran : pas de squelette à sa place.
+  expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+
+  await waitFor(() =>
+    expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('84,3')).toBeInTheDocument(),
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent('La mesure n’a pas été enregistrée.')
+  expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
+})
+
 test('chargement en échec : le message, puis Réessayer', async () => {
   api.fetchMeasurements.mockRejectedValueOnce(new Error('Failed to fetch'))
   const user = userEvent.setup()

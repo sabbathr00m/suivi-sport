@@ -133,7 +133,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   const bodyId = useId()
 
   const from = addDays(today, -(PERIOD_DAYS[period] - 1))
-  const { lastWeighIn, trendKgPerWeek, waist, count } = measurements
+  const { lastWeighIn, trendKgPerWeek, waist } = measurements
   // La courbe du poids trace la moyenne glissante sur 7 jours des poids du matin, celle que lit la
   // tendance : pas d'écart d'un jour à l'autre, qui est du bruit (conception, décision 7). Calculée
   // sur toute la série, pour que le début de la période ait sa semaine.
@@ -141,9 +141,12 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   const lastSmoothed = smoothed.at(-1) ?? null
   const pairs = morningAndEvening(measurements.weighIns, measurements.evenings, today)
   const body = lastBodyMeasures(measurements.measurements)
-  // Le poids peut arriver seul d'Apple Santé : « rien n'est mesuré » se lit sur toutes les mesures.
-  const firstLoad = measurements.loading && count === 0
-  const loadFailed = measurements.error !== null && count === 0 && !measurements.loading
+  // Le poids peut arriver seul d'Apple Santé : « rien n'est mesuré » se lit sur toutes les séries
+  // affichées. Pas sur `count`, qui ignore une saisie non enregistrée : elle s'affiche pourtant,
+  // avec son message, même sur un écran qui n'a rien pu lire (relecture du 11/12/2026).
+  const shown = measurements.measurements.length + measurements.weighIns.length + measurements.evenings.length
+  const firstLoad = measurements.loading && shown === 0
+  const loadFailed = measurements.error !== null && shown === 0 && !measurements.loading
 
   return (
     <DetailLayout
@@ -153,7 +156,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       tone="corps"
       title="Corps"
       // Un choix de période seulement quand il y a des mesures à comparer.
-      periods={count > 0 ? PERIODS : undefined}
+      periods={shown > 0 ? PERIODS : undefined}
       period={period}
       onPeriod={setPeriod}
     >

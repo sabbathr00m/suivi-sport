@@ -39,7 +39,8 @@ export type MeasurementsState = {
   firstDay: string | null
   /**
    * Mesures notées (lignes de mensurations et pesées horodatées), sans saisie non enregistrée :
-   * 0 tant que rien n'est noté, et « Pour bien démarrer » propose encore la première mesure.
+   * 0 tant que rien n'est noté, et « Pour bien démarrer » propose encore la première mesure. Un
+   * écran qui montre les mesures se fie à ses séries, où une saisie non enregistrée s'affiche.
    */
   count: number
   /**
@@ -70,8 +71,9 @@ type Edit = {
   /**
    * L'enregistrement a échoué : rien n'est en base. La saisie reste affichée tant que l'écran est
    * monté (retour dans l'app compris), comme le dit SAVE_ERROR, jusqu'à ce qu'une saisie plus
-   * récente de la même chose la recouvre. Elle ne compte pas comme mesure faite : le rappel de la
-   * semaine revient, et sa ressaisie la recouvre (relecture du 11/12/2026).
+   * récente de la même chose la recouvre, ou qu'une lecture la trouve en base (`notInBase`). Elle
+   * ne compte pas comme mesure faite : le rappel de la semaine revient, et sa ressaisie la recouvre
+   * (relecture du 11/12/2026).
    */
   failed: boolean
 }
@@ -101,6 +103,37 @@ function stillShown(edit: Edit, newest: Map<string, number>): Edit[] {
 }
 
 type Read = { rows: Measurement[]; weighIns: WeighIn[] }
+
+/** Les mensurations se gardent en base avec un chiffre après la virgule : « 93,25 » y devient 93,3. */
+const asStored = (value: number | null) => (value === null ? null : Number(value.toFixed(1)))
+
+const sameTape = (row: Measurement, tape: Tape) =>
+  (['waistCm', 'armCm', 'thighCm', 'chestCm'] as const).every((key) => asStored(row[key]) === asStored(tape[key]))
+
+/**
+ * Ce qui reste d'une saisie en échec après une lecture réussie : rien de ce que la base a déjà.
+ * L'écriture a pu passer et sa réponse se perdre (une pesée au même instant, la base n'en gardant
+ * qu'une par instant ; les mensurations du jour aux mêmes valeurs), ou la saisie a été refaite sur
+ * un autre écran (une pesée à la main plus récente le même jour, comme une ressaisie sur
+ * celui-ci). Sinon son message, et le bandeau d'Aujourd'hui avec lui, resteraient jusqu'au
+ * lendemain (relecture du 11/12/2026). Une pesée de la balance ne la recouvre pas : une saisie à
+ * la main l'emporte sur elle.
+ */
+function notInBase(edit: Edit, read: Read): Edit[] {
+  const { weighIn, tape } = edit
+  const weighInLeft =
+    weighIn !== null &&
+    !read.weighIns.some(
+      (known) =>
+        known.at === weighIn.at ||
+        (known.source === 'manuel' && known.day === weighIn.day && known.at > weighIn.at),
+    )
+      ? weighIn
+      : null
+  const row = tape === null ? undefined : read.rows.find((known) => known.measuredOn === tape.day)
+  const tapeLeft = tape !== null && !(row !== undefined && sameTape(row, tape.tape)) ? tape : null
+  return weighInLeft === null && tapeLeft === null ? [] : [{ ...edit, weighIn: weighInLeft, tape: tapeLeft }]
+}
 
 function withEdit(state: Read, edit: Edit): Read {
   const { weighIn, tape } = edit
@@ -154,15 +187,21 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
     // Une lecture partie avant une saisie, ou pendant son enregistrement, peut ne pas l'avoir : la
     // saisie reste rejouée sur ce qu'elle lit (garde de révision, comme J2 dans useSessionLog). Une
     // saisie déjà enregistrée au départ de la lecture est dans ce qu'elle lit : elle ne l'est plus.
-    // Une saisie en échec n'est pas en base : elle reste rejouée (voir Edit.failed).
+    // Une saisie en échec reste rejouée, sauf ce que la lecture trouve déjà en base (notInBase).
     const savedAtStart = new Set(editsRef.current.filter((edit) => edit.saved).map((edit) => edit.seq))
     // Relu aussi au changement de jour, comme la montre : l'écran peut rester ouvert à minuit.
     Promise.all([api.fetchMeasurements(), api.fetchWeighIns(addDays(today, -WEIGH_IN_VIEW_DAYS))])
       .then(([rows, weighIns]) => {
         if (!active) return
-        // Une saisie à moitié enregistrée laisse deux parts de même rang : seule la part enregistrée part.
-        changeEdits((current) => current.filter((edit) => !(edit.saved && savedAtStart.has(edit.seq))))
-        setRead({ rows, weighIns })
+        const fresh = { rows, weighIns }
+        changeEdits((current) =>
+          current.flatMap((edit) => {
+            // Une saisie à moitié enregistrée laisse deux parts de même rang : seule la part enregistrée part.
+            if (edit.saved) return savedAtStart.has(edit.seq) ? [] : [edit]
+            return edit.failed ? notInBase(edit, fresh) : [edit]
+          }),
+        )
+        setRead(fresh)
         setLoadFailed(false)
       })
       .catch(() => {

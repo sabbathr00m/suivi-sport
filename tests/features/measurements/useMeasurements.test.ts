@@ -380,6 +380,62 @@ test('une saisie à moitié enregistrée : la pesée compte, le tour de taille r
   expect(api.saveWeighIn).toHaveBeenCalledTimes(1)
 })
 
+// Dernier contrôle du 11/12/2026 : une saisie en échec n'était jamais rapprochée de la base, et son
+// message (le bandeau d'Aujourd'hui avec lui) restait alors que tout y était.
+test('une écriture passée dont la réponse s’est perdue : la relecture la trouve en base et lève le message', async () => {
+  api.saveWeighIn.mockRejectedValueOnce(new Error('Load failed'))
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Load failed'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 93.25)))
+  expect(result.current.error).toBe(SAVE_ERROR)
+
+  // La base a la pesée à son instant, et le tour de taille arrondi à un chiffre après la virgule.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:00:00.000Z', 89, 'manuel')])
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 93.3), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBeNull()
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.waist.lastCm).toBe(93.3)
+  expect(result.current.lastWaistDay).toBe('2026-11-18')
+  expect(result.current.count).toBe(2)
+})
+
+test('une saisie en échec refaite sur un autre écran : la relecture la retire, la plus récente s’affiche', async () => {
+  api.saveWeighIn.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 94)))
+
+  // Refaite sur Corps vingt minutes plus tard : 88,8 kg, et le même tour de taille.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:20:00.000Z', 88.8, 'manuel')])
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 94), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBeNull()
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 88.8 })
+})
+
+test('une pesée de la balance ne recouvre pas une saisie à la main en échec, ni des mensurations différentes', async () => {
+  api.saveWeighIn.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 94)))
+
+  // La balance pèse une demi-heure plus tard ; la base a un autre tour de taille pour le jour.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:30:00.000Z', 89.6)])
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 95), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  // La saisie à la main l'emporte, toujours affichée et signalée.
+  expect(result.current.error).toBe(SAVE_ERROR)
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.waist.lastCm).toBe(94)
+})
+
 test('un chargement raté est signalé', async () => {
   api.fetchMeasurements.mockRejectedValue(new Error('Failed to fetch'))
 

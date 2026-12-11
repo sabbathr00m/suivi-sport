@@ -98,3 +98,27 @@ test('après un tour de taille non enregistré, la carte de la semaine reste là
   expect(result.current.incomplete).toBe(false)
   expect(api.saveTapeMeasurement).toHaveBeenCalledTimes(2)
 })
+
+// Dernier contrôle du 11/12/2026 : l'écriture passe, sa réponse se perd. La carte s'en allait à la
+// relecture, mais le bandeau restait jusqu'au lendemain, sans rien pour le lever.
+test('une mesure arrivée en base malgré une réponse perdue : « Réessayer » lève le bandeau', async () => {
+  const { result } = renderHook(() => useTodayModel(friday))
+  await waitFor(() => expect(result.current.model).not.toBeNull())
+
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Load failed'))
+  await act(async () => {
+    await result.current.saveMeasurement(waistOnly(93))
+  })
+  expect(result.current.incomplete).toBe(true)
+
+  // La base a bien le tour de taille du jour.
+  api.fetchMeasurements.mockResolvedValue([
+    { measuredOn: '2026-12-03', ...waistOnly(95) },
+    { measuredOn: '2026-12-11', ...waistOnly(93) },
+  ])
+  act(() => result.current.retry())
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.incomplete).toBe(false))
+  expect(result.current.model?.weighInDue).toBe(false)
+  expect(api.saveTapeMeasurement).toHaveBeenCalledTimes(1)
+})

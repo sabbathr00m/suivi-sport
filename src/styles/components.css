@@ -93,10 +93,10 @@
 }
 
 /*
- * Aux grandes tailles de texte, quand un mot du détail ne tient plus à côté du titre et de son
- * « i » (« Aujourd’hui », « décembre »), ce qui est à droite passe sous le titre au lieu de sortir
- * de la carte ; le détail y reste calé à droite. Aux tailles courantes, rien ne change : le détail
- * prend la place laissée par le titre, sans dépasser sa largeur, à droite.
+ * En grand texte, quand un mot du détail ne tient plus à côté du titre et de son « i »
+ * (« Aujourd’hui », « décembre »), ce qui est à droite passe sous le titre au lieu de sortir de la
+ * carte : le bloc du détail reste au bord droit, la pastille d'état de Récupération à gauche. À la
+ * taille par défaut, rien ne change : le détail prend la place laissée par le titre, à droite.
  */
 .carte__entete:has(> .carte__titre > .bouton-info) {
   flex-wrap: wrap;

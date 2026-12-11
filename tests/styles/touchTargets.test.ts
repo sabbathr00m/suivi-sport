@@ -53,8 +53,8 @@ test('le bouton d’information se touche sur 44 points, sans chevaucher le dét
   // L'écart ne suffit que si le titre garde sa largeur : comprimé, il ferait passer le « i » sur
   // le détail. C'est le détail qui passe à la ligne, et la pastille de Récupération sous le titre.
   expect(rule(components, '.carte__titre:has(> .bouton-info)')).toContain('flex-shrink: 0')
-  // Aux grandes tailles de texte, le détail (ou la pastille) passe sous le titre, calé à droite,
-  // au lieu de sortir de la carte.
+  // En grand texte, le détail passe sous le titre, calé à droite (la pastille de Récupération, à
+  // gauche), au lieu de sortir de la carte.
   expect(rule(components, '.carte__entete:has(> .carte__titre > .bouton-info)')).toContain('flex-wrap: wrap')
   const detail = rule(components, '.carte__entete:has(> .carte__titre > .bouton-info) > .carte__detail')
   expect(detail).toContain('flex: 1 1 0')
