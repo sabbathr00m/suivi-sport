@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../../src/features/measurements/measurementsApi', () => api)
 
 import { useMeasurements } from '../../../src/features/measurements/useMeasurements'
+import { addDays } from '../../../src/lib/domain/week'
 import { weighInOf, type WeighInSource } from '../../../src/lib/domain/weight'
 
 // Mercredi 18 novembre 2026, 8h à Paris.
@@ -116,14 +117,29 @@ test('les mesures optionnelles partent quand elles sont renseignées', async () 
 })
 
 test('la tendance en kg par semaine', async () => {
+  // Du 31 octobre au 18 novembre : 19 matins, sur 18 jours, la garde du plateau.
   api.fetchMeasurements.mockResolvedValue(
-    Array.from({ length: 18 }, (_, i) => measure(`2026-11-${String(i + 1).padStart(2, '0')}`, 92 - i * 0.1)),
+    Array.from({ length: 19 }, (_, i) => measure(addDays('2026-10-31', i), 92 - i * 0.1)),
   )
 
   const { result } = await ready()
 
   // −0,1 kg par jour, mais le lissage sur 7 jours adoucit le début de la série ; arrondi au centième.
-  expect(result.current.trendKgPerWeek).toBe(-0.6)
+  expect(result.current.trendKgPerWeek).toBe(-0.61)
+})
+
+test('deux matins de suite après trois semaines sans pesée : pas de tendance (relecture du 11/12/2026)', async () => {
+  // L'écart d'un jour, multiplié par 7, ferait « +4,2 kg par semaine sur 3 semaines ».
+  api.fetchWeighIns.mockResolvedValue([
+    timed('2026-11-17T06:30:00.000Z', 82),
+    timed('2026-11-18T06:30:00.000Z', 82.6),
+  ])
+  api.fetchMeasurements.mockResolvedValue([measure('2026-10-01', 84)])
+
+  const { result } = await ready()
+
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 82.6 })
+  expect(result.current.trendKgPerWeek).toBeNull()
 })
 
 test('sous deux pesées dans la fenêtre, pas de tendance', async () => {
@@ -164,6 +180,78 @@ test('une erreur d’enregistrement est signalée, la mesure reste affichée', a
     'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.',
   )
   expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+})
+
+const SAVE_ERROR = 'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.'
+
+const backInApp = () =>
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+// Relecture du 11/12/2026 : le retour dans l'app relit les mesures ; une saisie en échec n'est pas
+// en base, elle reste affichée comme le dit le message.
+test('une saisie en échec reste affichée, avec son message, après la relecture du retour dans l’app', async () => {
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
+  api.saveTapeMeasurement.mockRejectedValue(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 94)))
+
+  // Premier retour, toujours hors réseau : la relecture échoue, le message reste celui de la saisie.
+  api.fetchWeighIns.mockRejectedValueOnce(new Error('Failed to fetch'))
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBe(SAVE_ERROR)
+
+  // Second retour, le réseau revenu : la base n'a rien, la saisie est toujours là.
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.error).toBe(SAVE_ERROR)
+  // Rien n'est renvoyé tout seul : c'est à Brayan de ressaisir.
+  expect(api.saveWeighIn).toHaveBeenCalledTimes(1)
+})
+
+test('une nouvelle saisie de la même chose recouvre celle en échec', async () => {
+  api.saveWeighIn.mockRejectedValueOnce(new Error('Failed to fetch'))
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(89, 94)))
+
+  // Dix minutes plus tard, avec du réseau : même matinée, même jour.
+  vi.setSystemTime(new Date('2026-11-18T07:10:00Z'))
+  let saved = false
+  await act(async () => {
+    saved = await result.current.save(entry(88.6, 93.5))
+  })
+  expect(saved).toBe(true)
+  expect(result.current.error).toBeNull()
+
+  // La base a la seconde saisie : la première n'est plus rejouée par-dessus.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:10:00.000Z', 88.6, 'manuel')])
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 93.5), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 88.6 })
+  expect(result.current.waist.lastCm).toBe(93.5)
+  expect(result.current.count).toBe(2)
+  expect(result.current.error).toBeNull()
+})
+
+test('une saisie réussie d’autre chose laisse affichée, et signalée, celle en échec', async () => {
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(null, 94)))
+
+  await act(() => result.current.save(entry(89, null)))
+
+  expect(result.current.waist.lastCm).toBe(94)
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+  expect(result.current.error).toBe(SAVE_ERROR)
 })
 
 test('un chargement raté est signalé', async () => {

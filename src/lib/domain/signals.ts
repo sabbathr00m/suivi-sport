@@ -215,6 +215,19 @@ function lowAdherence({ today, sessions, programWeekdays }: SignalInput): Signal
   return [{ kind: 'low_adherence', detail: { done, planned, rate, windowDays: ADHERENCE_WINDOW_DAYS } }]
 }
 
+/**
+ * Tendance du poids du matin en kg par semaine, ou `null` sans assez de pesées : la garde du
+ * plateau, au moins PLATEAU_MIN_WEIGH_INS points sur au moins PLATEAU_MIN_SPAN_DAYS jours, qui rend
+ * vrai le « sur 3 semaines » affiché. Avec une pesée du matin par jour, deux matins de suite
+ * donneraient sinon l'écart d'un jour multiplié par 7 (relecture du 11/12/2026).
+ */
+export function morningTrend(points: DayPoint[]): number | null {
+  const used = trendPoints(points, PLATEAU_WEEKS)
+  if (used.length < PLATEAU_MIN_WEIGH_INS) return null
+  if (daysBetween(used[0].day, used[used.length - 1].day) < PLATEAU_MIN_SPAN_DAYS) return null
+  return weightTrend(points, PLATEAU_WEEKS)
+}
+
 function weightPlateau({ today, weighIns }: SignalInput): Signal[] {
   const known = weighIns.filter((point) => point.day <= today)
   const used = trendPoints(known, PLATEAU_WEEKS)

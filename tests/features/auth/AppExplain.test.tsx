@@ -94,7 +94,7 @@ test('le « i » de la VO2 max ouvre son explication, puis « Demander au coach 
     programDayId: 'd1',
     sessionName: 'Bas du corps A',
     exerciseId: null,
-    draft: 'Forme cardio (VO2 max) : 41,2 ml/kg/min, +0,8 en 8 semaines. Comment faire progresser ma VO2 max ?',
+    draft: 'Forme cardio (VO2 max) : 41,2\u00a0ml/kg/min, +0,8 en 8\u00a0semaines. Comment faire progresser ma VO2 max ?',
   })
   // L'explication fermée rend la page ; l'assistant simulé ici ne la fige pas.
   expect(document.body.style.overflow).toBe('')

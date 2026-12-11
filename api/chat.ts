@@ -67,7 +67,9 @@ Dans tous les autres cas, action vaut "none" et replacementSlug null.
 
 Écrivez du texte simple, sans titre ni gras. Pour un menu, une liste de courses ou des étapes, mettez un élément par ligne, en commençant la ligne par « - » (ou par « 1. », « 2. » pour des étapes) : l’écran en fait une liste. Sinon, écrivez des phrases.
 
-Le dernier message de Brayan se termine par une note de l’application : la date du jour et l’heure qu’il est à Paris. Servez-vous-en pour situer ses repas dans sa journée, sans les lui rappeler à chaque réponse. Un repas noté sans heure n’a pas d’heure connue : ne la devinez pas.`
+Le dernier message de Brayan se termine par une note de l’application : la date du jour et l’heure qu’il est à Paris. Servez-vous-en pour situer ses repas dans sa journée, sans les lui rappeler à chaque réponse. Un repas noté sans heure n’a pas d’heure connue : ne la devinez pas.
+
+Les chiffres de la montre servent à doser l’entraînement : une fréquence cardiaque au repos en hausse ou une variabilité en baisse se lisent seulement comme une récupération moins bonne, jamais comme un symptôme. Les valeurs marquées « provisoire » de la journée en cours, tirées de quelques mesures, ne se comparent pas aux moyennes des journées finies.`
 
 /** Partie fixe des consignes, en tête de chaque requête : c'est elle que le cache relit. */
 const STABLE_RULES = `${ROLE}\n\n${COACH_SHEET}`
@@ -107,6 +109,9 @@ function contextSection(context: Context, today: string): string {
     const { title, rationale } = context.proposal
     return [ON_PROPOSAL, '', 'Proposition discutée :', `- ${title}`, `- Raisonnement : ${rationale}`].join('\n')
   }
+  // L'écran choisit la séance d'après SA journée : restée sur la veille après minuit, la séance
+  // commencée se rattache à ce jour-là, pas à aujourd'hui (relecture du lot 1, 11/12/2026).
+  const startedOn = context.day === today ? 'aujourd’hui' : `le ${formatDay(context.day)}`
   const lines = [
     context.exercise ? IN_SESSION : ELSEWHERE,
     '',
@@ -115,10 +120,10 @@ function contextSection(context: Context, today: string): string {
     ...(context.day === today
       ? []
       : [`- L’écran de Brayan montre la journée du ${formatDay(context.day)}, pas celle d’aujourd’hui.`]),
-    // Séance suivante (30/11/2026) : celle commencée aujourd'hui, même terminée, sinon la prochaine
+    // Séance suivante (30/11/2026) : celle commencée ce jour-là, même terminée, sinon la prochaine
     // dans l'ordre du programme ; les séances ne sont plus attachées à des jours.
     context.sessionName
-      ? `- Séance du programme : ${context.sessionName} (celle commencée aujourd’hui, sinon la prochaine à faire).`
+      ? `- Séance du programme : ${context.sessionName} (celle commencée ${startedOn}, sinon la prochaine à faire).`
       : '- Aucune séance du programme indiquée.',
   ]
   const { exercise } = context

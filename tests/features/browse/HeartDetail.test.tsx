@@ -121,7 +121,7 @@ test('dans l’app, un « i » par chiffre, hors des titres ; seule la VO2 max t
   expect(explain.mock.calls.map(([request]) => request)).toEqual([
     { topic: 'frequence-repos', shown: null },
     { topic: 'variabilite', shown: null },
-    { topic: 'vo2max', shown: '41,2 ml/kg/min, +0,8 en 8 semaines' },
+    { topic: 'vo2max', shown: '41,2\u00a0ml/kg/min, +0,8 en 8\u00a0semaines' },
   ])
 })
 
@@ -132,7 +132,7 @@ test('VO2 max sans mesure d’il y a 8 semaines : la dernière seule ; sans aucu
   const explain = showInApp()
 
   await user.click(screen.getByRole('button', { name: 'Comprendre : Forme cardio (VO2 max)' }))
-  expect(explain).toHaveBeenLastCalledWith({ topic: 'vo2max', shown: '41,2 ml/kg/min' })
+  expect(explain).toHaveBeenLastCalledWith({ topic: 'vo2max', shown: '41,2\u00a0ml/kg/min' })
 
   cleanup()
   const none = watchData().daily.filter((entry) => entry.metric !== 'vo2max')

@@ -212,6 +212,19 @@ test('une seule pesée du matin ne fait pas une tendance', () => {
   expect(text).not.toContain('Tendance du poids')
 })
 
+test('deux matins de suite après un trou ne font pas une tendance (relecture du 11/12/2026)', () => {
+  const text = describeCoach({
+    ...snapshot,
+    morningWeights: [
+      { day: '2026-11-30', kg: 92.6 },
+      { day: '2026-11-29', kg: 92 },
+      { day: '2026-10-20', kg: 94 },
+    ],
+  })
+
+  expect(text).not.toContain('Tendance du poids')
+})
+
 test('sans pesée du matin, les soirs sont donnés seuls, sans tendance', () => {
   const text = describeCoach({ ...snapshot, morningWeights: [], eveningWeights: [{ day: '2026-12-01', kg: 93.5 }] })
 

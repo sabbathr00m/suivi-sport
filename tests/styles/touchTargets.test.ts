@@ -50,4 +50,8 @@ test('le bouton d’information se touche sur 44 points, sans chevaucher le dét
   // 28 px n'agrandissent pas une ligne de titre.
   expect(info).toContain('margin: -4px 0')
   expect(rule(components, '.carte__entete')).toContain('gap: 8px')
+  // L'écart ne suffit que si le titre garde sa largeur : comprimé, il ferait passer le « i » sur
+  // le détail. C'est le détail qui passe à la ligne, et la pastille de Récupération sous le titre.
+  expect(rule(components, '.carte__titre:has(> .bouton-info)')).toContain('flex-shrink: 0')
+  expect(rule(read('today.css'), '#carte-recuperation .carte__entete')).toContain('flex-wrap: wrap')
 })

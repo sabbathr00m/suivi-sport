@@ -44,7 +44,10 @@ test('la feuille porte le titre du chiffre, le chiffre en sous-titre avec une ma
     'Ce qui le fait bouger',
   ])
   const { what, reading, levers } = EXPLANATIONS['phases-sommeil']
-  for (const text of [what, reading, levers]) expect(within(sheet).getByText(text).tagName).toBe('P')
+  // Testing Library lit les espaces insécables comme des espaces : le texte attendu aussi.
+  for (const text of [what, reading, levers]) {
+    expect(within(sheet).getByText(text.replaceAll('\u00a0', ' ')).tagName).toBe('P')
+  }
 })
 
 test('sans chiffre transmis, la feuille n’a pas de sous-titre', () => {

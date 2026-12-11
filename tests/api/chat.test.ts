@@ -454,6 +454,11 @@ test('minuit passé, l’écran encore à la veille : le serveur seul dit quel j
   expect(request.system).toContain('- Aujourd’hui : mardi 1 décembre 2026.')
   expect(request.system).toContain('- L’écran de Brayan montre la journée du lundi 30 novembre 2026, pas celle d’aujourd’hui.')
   expect(request.system).not.toContain('Aujourd’hui : lundi')
+  // La séance vient de l'écran : elle a été commencée le jour qu'il montre, pas aujourd'hui.
+  expect(request.system).toContain(
+    '- Séance du programme : Bas du corps A (celle commencée le lundi 30 novembre 2026, sinon la prochaine à faire).',
+  )
+  expect(request.system).not.toContain('celle commencée aujourd’hui')
 })
 
 test('l’écran montre le jour même : pas de ligne en plus', async () => {
@@ -462,6 +467,9 @@ test('l’écran montre le jour même : pas de ligne en plus', async () => {
   const [, request] = anthropic.callModel.mock.calls[0]
   expect(request.system).toContain('- Aujourd’hui : lundi 30 novembre 2026.')
   expect(request.system).not.toContain('L’écran de Brayan')
+  expect(request.system).toContain(
+    '- Séance du programme : Bas du corps A (celle commencée aujourd’hui, sinon la prochaine à faire).',
+  )
 })
 
 test('les consignes disent d’où viennent la date et l’heure, et qu’un repas sans heure n’en a pas', async () => {
@@ -472,4 +480,14 @@ test('les consignes disent d’où viennent la date et l’heure, et qu’un rep
     'Le dernier message de Brayan se termine par une note de l’application : la date du jour et l’heure qu’il est à Paris.',
   )
   expect(request.system).toContain('Un repas noté sans heure n’a pas d’heure connue : ne la devinez pas.')
+})
+
+test('les consignes disent comment lire les chiffres de la montre, provisoires compris', async () => {
+  await ask('Je peux faire ma séance ce soir ?', { context: restDayContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('jamais comme un symptôme')
+  expect(request.system).toContain(
+    'Les valeurs marquées « provisoire » de la journée en cours, tirées de quelques mesures, ne se comparent pas aux moyennes des journées finies.',
+  )
 })

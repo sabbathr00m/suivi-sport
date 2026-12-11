@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -73,7 +73,10 @@ test('corps : dernière pesée du matin, date et tendance', async () => {
 
   const weight = screen.getByRole('region', { name: 'Poids du matin' })
   expect(within(weight).getByText('84,2')).toBeInTheDocument()
-  expect(within(weight).getByText(/Pesée du 23\/11/)).toHaveTextContent('Pesée du 23/11 · −0,4 kg par semaine sur 3 semaines')
+  // Le nombre et son unité ne se séparent jamais en fin de ligne : espaces insécables.
+  expect(within(weight).getByText(/Pesée du 23\/11/).textContent).toBe(
+    'Pesée du 23/11 · −0,4\u00a0kg par semaine sur 3\u00a0semaines',
+  )
   expect(within(weight).getByRole('img', { name: /^Poids du matin sur 3 mois, moyenne sur 7 jours/ })).toBeInTheDocument()
   // Une pesée par semaine : une seule courbe, qui relie les pesées par-dessus les jours sans mesure.
   expect(weight.querySelectorAll('path[data-segment]')).toHaveLength(1)
@@ -94,7 +97,7 @@ test('tour de taille : dernière valeur et écart sur 4 semaines', async () => {
   const waist = screen.getByRole('region', { name: 'Tour de taille' })
   // Une graduation de la courbe vaut aussi 92 : la valeur se lit par le résumé du graphique.
   expect(within(waist).getByRole('img', { name: 'Tour de taille sur 3 mois : 92 cm à la dernière mesure' })).toBeInTheDocument()
-  expect(within(waist).getByText('−1,5 cm en 4 semaines')).toBeInTheDocument()
+  expect(within(waist).getByText('−1,5 cm en 4 semaines').textContent).toBe('−1,5\u00a0cm en 4\u00a0semaines')
 })
 
 test('mensurations : les dernières valeurs et leur date', async () => {
@@ -103,6 +106,7 @@ test('mensurations : les dernières valeurs et leur date', async () => {
   const body = screen.getByRole('region', { name: 'Mensurations' })
   expect(within(body).getByText('le 23/11')).toBeInTheDocument()
   expect(within(body).getByRole('row', { name: /Bras/ })).toHaveTextContent('36 cm')
+  expect(within(body).getByRole('row', { name: /Bras/ }).textContent).toContain('36\u00a0cm')
   expect(within(body).getByRole('row', { name: /Cuisse/ })).toHaveTextContent('58 cm')
   expect(within(body).getByRole('row', { name: /Poitrine/ })).toHaveTextContent('104 cm')
 })
@@ -161,6 +165,32 @@ test('Nouvelle mesure : la feuille enregistre, la pesée du jour s’affiche', a
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('83,9')).toBeInTheDocument()
   expect(screen.getByText('Prochaine pesée : lundi 7 décembre')).toBeInTheDocument()
+})
+
+test('une mesure non enregistrée reste affichée au retour dans l’app, avec son message', async () => {
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Nouvelle mesure' }))
+  const sheet = screen.getByRole('dialog', { name: 'Nouvelle mesure' })
+  await user.type(within(sheet).getByLabelText('Poids (kg)'), '84,3')
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer la mesure' }))
+  expect(await within(sheet).findByRole('alert')).toHaveTextContent('La mesure n’a pas été enregistrée.')
+  await user.click(within(sheet).getByRole('button', { name: 'Fermer' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  // Retour dans l'app, le réseau revenu : la base n'a pas la pesée, l'écran la garde.
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+
+  await waitFor(() =>
+    expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('84,3')).toBeInTheDocument(),
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.',
+  )
 })
 
 test('chargement en échec : le message, puis Réessayer', async () => {
@@ -248,14 +278,14 @@ test('matin et soir des 7 derniers jours, du plus récent au plus ancien', async
   const pairs = screen.getByRole('region', { name: 'Matin et soir' })
   expect(within(pairs).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
     'Jour',
-    'Matin',
-    'Soir',
+    'Matin (kg)',
+    'Soir (kg)',
   ])
   const rows = within(pairs).getAllByRole('row').slice(1)
   expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
-    ['Aujourd’hui', '84,1 kg', '—'],
-    ['Hier', '84,3 kg', '85,2 kg'],
-    ['Mardi', '84,8 kg', '—'],
+    ['Aujourd’hui', '84,1', '—'],
+    ['Hier', '84,3', '85,2'],
+    ['Mardi', '84,8', '—'],
   ])
   expect(
     within(pairs).getByText(
@@ -322,7 +352,7 @@ test('dans l’app, un « i » par chiffre, hors des titres ; seules les mensura
   expect(explain.mock.calls.map(([request]) => request)).toEqual([
     { topic: 'poids', shown: null },
     { topic: 'tour-de-taille', shown: null },
-    { topic: 'mensurations', shown: 'bras 36 cm, cuisse 58 cm, poitrine 104 cm, le 23/11' },
+    { topic: 'mensurations', shown: 'bras 36\u00a0cm, cuisse 58\u00a0cm, poitrine 104\u00a0cm, le 23/11' },
   ])
   // La date reste à droite du titre, hors du « i ».
   expect(within(body).getByText('le 23/11')).toBeInTheDocument()
@@ -334,7 +364,7 @@ test('une mensuration manquante ne s’écrit pas dans la question au coach', as
 
   await user.click(screen.getByRole('button', { name: 'Comprendre : Mensurations' }))
 
-  expect(explain).toHaveBeenCalledWith({ topic: 'mensurations', shown: 'bras 36,5 cm, poitrine 104 cm, le 23/11' })
+  expect(explain).toHaveBeenCalledWith({ topic: 'mensurations', shown: 'bras 36,5\u00a0cm, poitrine 104\u00a0cm, le 23/11' })
 })
 
 test('hors de l’app, aucun « i »', async () => {

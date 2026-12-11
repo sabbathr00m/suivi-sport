@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   detectSignals,
+  morningTrend,
   type ExerciseHistory,
   type NutritionRecord,
   type SessionRecord,
@@ -318,3 +319,26 @@ test('les protéines du bilan portent sur la dernière semaine complète, pas la
 
   expect(kinds({ today: '2026-12-24', nutrition })).toEqual([])
 })
+
+// Relecture du 11/12/2026 : la tendance affichée a la garde du plateau, au moins 4 matins sur au
+// moins 18 jours ; avec une pesée par jour, deux matins de suite ne font pas « +4,2 kg par semaine ».
+test('morningTrend : pas de tendance sur deux matins de suite après un trou', () => {
+  expect(
+    morningTrend([
+      { day: '2026-10-01', value: 84 },
+      { day: '2026-12-19', value: 82 },
+      { day: '2026-12-20', value: 82.6 },
+    ]),
+  ).toBeNull()
+})
+
+test('morningTrend : quatre pesées hebdomadaires sur trois semaines, ou 18 jours de matins', () => {
+  const weekly = [0, 7, 14, 21].map((offset, index) => ({ day: addDays('2026-11-30', offset), value: 90 - index * 0.5 }))
+  expect(morningTrend(weekly)).toBeCloseTo(-0.5, 10)
+
+  const daily = (days: number) =>
+    Array.from({ length: days }, (_, index) => ({ day: addDays('2026-12-01', index), value: 90 - index * 0.1 }))
+  expect(morningTrend(daily(18))).toBeNull()
+  expect(morningTrend(daily(19))).toBeLessThan(0)
+})
+

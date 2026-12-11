@@ -56,12 +56,12 @@ export function NewMeasurementSheet({ date, onSave, onClose }: Props) {
 
     const weightKg = parseBounded(form.weight, 30, 250)
     if (Number.isNaN(weightKg)) {
-      setError('Indiquez un poids entre 30 et 250 kg.')
+      setError('Indiquez un poids entre 30 et 250\u00a0kg.')
       return
     }
     const waistCm = parseBounded(form.waist, 40, 200)
     if (Number.isNaN(waistCm)) {
-      setError('Indiquez un tour de taille entre 40 et 200 cm.')
+      setError('Indiquez un tour de taille entre 40 et 200\u00a0cm.')
       return
     }
     if (weightKg === null && waistCm === null) {

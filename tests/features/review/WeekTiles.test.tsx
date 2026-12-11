@@ -72,7 +72,7 @@ test('dans l’app, chaque tuile a son « i » ; seule la VO2 max transmet son c
     { topic: 'sommeil', shown: null },
     { topic: 'frequence-repos', shown: null },
     { topic: 'variabilite', shown: null },
-    { topic: 'vo2max', shown: '41,2 ml/kg/min, +0,8 en 8 semaines' },
+    { topic: 'vo2max', shown: '41,2\u00a0ml/kg/min, +0,8 en 8\u00a0semaines' },
   ])
 })
 

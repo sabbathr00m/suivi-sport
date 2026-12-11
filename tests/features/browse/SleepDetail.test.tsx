@@ -83,8 +83,9 @@ test('sommeil : horaires moyens', () => {
   show()
 
   const times = screen.getByRole('region', { name: 'Horaires moyens' })
-  expect(within(times).getByText('23:40')).toBeInTheDocument()
-  expect(within(times).getByText('06:50')).toBeInTheDocument()
+  // Même écriture que l'explication du « i » et la question au coach : « 23 h 40 », insécable.
+  expect(within(times).getByText('23 h 40').textContent).toBe('23\u00a0h\u00a040')
+  expect(within(times).getByText('6 h 50')).toBeInTheDocument()
 })
 
 test('une nuit extrême : l’échelle la couvre', () => {

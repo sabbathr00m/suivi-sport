@@ -48,6 +48,8 @@ test('mesure : poids, tour de taille, ou les deux, dans des bornes plausibles', 
     await user.type(screen.getByLabelText('Poids (kg)'), typo)
     await user.click(save())
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez un poids entre 30 et 250 kg.')
+    // « 250 kg » ne se coupe pas en fin de ligne.
+    expect(screen.getByRole('alert').textContent).toContain('250\u00a0kg')
   }
 
   await user.clear(screen.getByLabelText('Poids (kg)'))
@@ -56,6 +58,7 @@ test('mesure : poids, tour de taille, ou les deux, dans des bornes plausibles', 
     await user.type(screen.getByLabelText('Tour de taille (cm)'), typo)
     await user.click(save())
     expect(screen.getByRole('alert')).toHaveTextContent('Indiquez un tour de taille entre 40 et 200 cm.')
+    expect(screen.getByRole('alert').textContent).toContain('200\u00a0cm')
   }
 
   expect(onSave).not.toHaveBeenCalled()

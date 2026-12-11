@@ -97,7 +97,11 @@ function morningAndEvening(mornings: DayPoint[], evenings: DayPoint[], today: st
     .sort((a, b) => b.day.localeCompare(a.day))
 }
 
-const kilos = (value: number | null) => (value === null ? '—' : `${formatNumber(value, 1)} kg`)
+/** Joint un nombre à son unité : l'unité ne commence jamais une ligne (comme en production). */
+const NBSP = '\u00a0'
+
+/** Un poids du tableau « Matin et soir » : le nombre seul, l'unité est dans l'en-tête de colonne. */
+const kilos = (value: number | null) => (value === null ? '—' : formatNumber(value, 1))
 const capitalize = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`
 
 /** Dernière mesure qui porte au moins une mensuration (bras, cuisse, poitrine). */
@@ -112,7 +116,7 @@ function lastBodyMeasures(measurements: Measurement[]): Measurement | null {
 function shownBodyMeasures(body: Measurement): string {
   const values = MEASURES.flatMap(({ key, label }) => {
     const value = body[key]
-    return value === null ? [] : [`${label.toLowerCase()} ${formatNumber(value, 1)} cm`]
+    return value === null ? [] : [`${label.toLowerCase()} ${formatNumber(value, 1)}${NBSP}cm`]
   })
   return `${values.join(', ')}, le ${formatShortDay(body.measuredOn)}`
 }
@@ -181,7 +185,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
               <p className="texte-secondaire">
                 {`Pesée du ${formatShortDay(lastWeighIn.day)}`}
                 {trendKgPerWeek !== null &&
-                  ` · ${formatSigned(trendKgPerWeek, 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines`}
+                  ` · ${formatSigned(trendKgPerWeek, 1)}${NBSP}kg par semaine sur ${PLATEAU_WEEKS}${NBSP}semaines`}
               </p>
               <MeasureChart
                 points={seriesOf(smoothed, from, today)}
@@ -210,8 +214,8 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 <thead>
                   <tr>
                     <th scope="col">Jour</th>
-                    <th scope="col">Matin</th>
-                    <th scope="col">Soir</th>
+                    <th scope="col">Matin (kg)</th>
+                    <th scope="col">Soir (kg)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -245,7 +249,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 <span className="tuile__unite">cm</span>
               </p>
               {waist.deltaCm4Weeks !== null && (
-                <p className="texte-secondaire">{`${formatSigned(waist.deltaCm4Weeks, 1)} cm en 4 semaines`}</p>
+                <p className="texte-secondaire">{`${formatSigned(waist.deltaCm4Weeks, 1)}${NBSP}cm en 4${NBSP}semaines`}</p>
               )}
               <MeasureChart
                 points={seriesOf(measurements.waists, from, today)}
@@ -271,7 +275,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                   {MEASURES.map(({ key, label }) => (
                     <tr key={key}>
                       <th scope="row">{label}</th>
-                      <td>{body[key] === null ? '—' : `${formatNumber(body[key], 1)} cm`}</td>
+                      <td>{body[key] === null ? '—' : `${formatNumber(body[key], 1)}${NBSP}cm`}</td>
                     </tr>
                   ))}
                 </tbody>

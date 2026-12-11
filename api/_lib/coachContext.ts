@@ -2,9 +2,8 @@ import { formatHourMinute, formatNumber, formatSigned, formatTimeOfDay } from '.
 import type { HealthMetric } from '../../src/lib/domain/healthMetrics.js'
 import { inMealOrder } from '../../src/lib/domain/protein.js'
 import { mondayOf, programWeekOf, weekTarget } from '../../src/lib/domain/schedule.js'
-import { PLATEAU_WEEKS } from '../../src/lib/domain/signals.js'
+import { morningTrend, PLATEAU_WEEKS } from '../../src/lib/domain/signals.js'
 import { addDays, daysBetween, parisDay } from '../../src/lib/domain/week.js'
-import { trendPoints, weightTrend } from '../../src/lib/domain/weight.js'
 import type { Proposal } from './schemas.js'
 
 export type Meal = { label: string; grams: number }
@@ -200,10 +199,10 @@ function describeWeight({ morningWeights, eveningWeights }: CoachSnapshot): stri
       ? '- Poids du matin : aucun sur la période.'
       : `- Poids du matin (la première pesée de la balance avant midi, ou la dernière saisie à la main de la matinée), le plus récent d’abord : ${listed(morningWeights.slice(0, LISTED_MORNINGS))}.`,
   ]
-  const series = morningWeights.map((weight) => ({ day: weight.day, value: weight.kg }))
-  if (trendPoints(series, PLATEAU_WEEKS).length >= 2) {
+  const trend = morningTrend(morningWeights.map((weight) => ({ day: weight.day, value: weight.kg })))
+  if (trend !== null) {
     lines.push(
-      `- Tendance du poids du matin : ${formatSigned(weightTrend(series, PLATEAU_WEEKS), 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines (moyenne glissante sur 7 jours).`,
+      `- Tendance du poids du matin : ${formatSigned(trend, 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines (moyenne glissante sur 7 jours).`,
     )
   }
   if (eveningWeights.length > 0) {

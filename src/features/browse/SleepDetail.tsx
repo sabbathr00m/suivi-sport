@@ -201,11 +201,11 @@ export function SleepDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
           <div className="tuiles">
             <div className="tuile">
               <span className="tuile__libelle">Coucher</span>
-              <p className="tuile__valeur">{bedtime ?? '—'}</p>
+              <p className="tuile__valeur">{bedtime === null ? '—' : formatHourMinute(bedtime)}</p>
             </div>
             <div className="tuile">
               <span className="tuile__libelle">Lever</span>
-              <p className="tuile__valeur">{wakeTime ?? '—'}</p>
+              <p className="tuile__valeur">{wakeTime === null ? '—' : formatHourMinute(wakeTime)}</p>
             </div>
           </div>
         </section>

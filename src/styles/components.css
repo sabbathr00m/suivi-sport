@@ -83,6 +83,15 @@
   min-width: 0;
 }
 
+/*
+ * Un titre suivi de son « i » garde sa largeur : comprimé, il ferait passer le « i » sur
+ * « Voir le détail », qui prendrait alors ses touchers. C'est le détail qui passe à la ligne
+ * (relecture du lot 1, 11/12/2026). Les autres titres, sans « i », peuvent encore se comprimer.
+ */
+.carte__titre:has(> .bouton-info) {
+  flex-shrink: 0;
+}
+
 .carte__titre h2 {
   font-size: var(--t-carte);
   font-weight: 600;
@@ -194,7 +203,8 @@
 /*
  * Un « i » discret après le titre d'un chiffre : 28 px dessinés, 44 au toucher (§7.3). La marge
  * de -4 px en hauteur n'agrandit pas la ligne du titre ; aucune sur les côtés, pour que la marge
- * tactile de 8 px tienne dans l'écart de l'en-tête de carte sans passer sur « Voir le détail ».
+ * tactile de 8 px tienne dans l'écart de 8 px de l'en-tête de carte. Cela suppose que le titre ne
+ * se comprime pas sous sa largeur : voir `.carte__titre:has(> .bouton-info)`.
  */
 .bouton-info {
   position: relative;

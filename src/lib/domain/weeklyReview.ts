@@ -1,9 +1,9 @@
 // Extensions explicites : ce module est aussi chargé par la fonction serveur, en ESM natif.
 import { healthStats, type HealthStats } from './health.js'
 import { lastCompleteWeek, mondayOf, programStart, weekTarget } from './schedule.js'
-import { doneDays, PLATEAU_WEEKS, type SignalInput } from './signals.js'
+import { doneDays, morningTrend, type SignalInput } from './signals.js'
 import { addDays, daysBetween } from './week.js'
-import { latestPerDay, trendPoints, weightTrend, type DayPoint } from './weight.js'
+import { latestPerDay, type DayPoint } from './weight.js'
 
 /**
  * Période d'un bilan ouvert le jour `today` : la dernière semaine complète, du lundi au dimanche,
@@ -87,8 +87,8 @@ export function weekStats(data: ReviewData): WeekStats {
     periodWeighIns.length > 0
       ? round(periodWeighIns.reduce((total, point) => total + point.value, 0) / periodWeighIns.length, 1)
       : null
-  const trendKgPerWeek =
-    trendPoints(weighIns, PLATEAU_WEEKS).length >= 2 ? round(weightTrend(weighIns, PLATEAU_WEEKS), 2) : null
+  const trend = morningTrend(weighIns)
+  const trendKgPerWeek = trend === null ? null : round(trend, 2)
 
   return {
     from,

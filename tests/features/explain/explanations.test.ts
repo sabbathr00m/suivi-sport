@@ -34,10 +34,14 @@ import { formatCount, formatNumber, formatSigned } from '../../../src/lib/format
 const topics = Object.keys(EXPLANATIONS) as StatTopic[]
 
 /** Les trois parties d'une explication, à la suite, comme dans la feuille. */
-const textOf = (topic: StatTopic) => {
+/** Les trois paragraphes d'un sujet tels qu'écrits, espaces insécables comprises. */
+const rawTextOf = (topic: StatTopic) => {
   const { what, reading, levers } = EXPLANATIONS[topic]
   return `${what} ${reading} ${levers}`
 }
+
+/** Les mêmes, espaces insécables lues comme des espaces : pour comparer aux constantes de l'app. */
+const textOf = (topic: StatTopic) => rawTextOf(topic).replaceAll('\u00a0', ' ')
 
 /** Tous les textes d'un sujet, titre et question compris. */
 const allTextsOf = (topic: StatTopic) => Object.values(EXPLANATIONS[topic])
@@ -130,9 +134,18 @@ test('les questions sur l’activité et le cœur parlent d’habitudes : ni per
 })
 
 test('la VO2 max transmise au coach : la dernière mesure, et l’écart sur 8 semaines quand il est connu', () => {
-  expect(vo2maxShown(41.2, 0.8)).toBe('41,2 ml/kg/min, +0,8 en 8 semaines')
-  expect(vo2maxShown(41.2, -0.6)).toBe('41,2 ml/kg/min, −0,6 en 8 semaines')
-  expect(vo2maxShown(40, null)).toBe('40 ml/kg/min')
+  expect(vo2maxShown(41.2, 0.8)).toBe('41,2\u00a0ml/kg/min, +0,8 en 8\u00a0semaines')
+  expect(vo2maxShown(41.2, -0.6)).toBe('41,2\u00a0ml/kg/min, −0,6 en 8\u00a0semaines')
+  expect(vo2maxShown(40, null)).toBe('40\u00a0ml/kg/min')
+})
+
+test('un nombre et son unité ne se séparent jamais en fin de ligne', () => {
+  // L'app joint les unités par une espace insécable (formatHourMinute, formatCount) : les textes aussi.
+  const split = /\d (?:h|bpm|%|kg|g|cm|ms|minutes|mètres|jours|semaines|nuits|heures)(?![\p{L}\d])/u
+  for (const topic of Object.keys(EXPLANATIONS) as StatTopic[]) {
+    expect(rawTextOf(topic), topic).not.toMatch(split)
+  }
+  expect(rawTextOf('recuperation')).toContain('nuit de moins de 6\u00a0h, fréquence au repos d’au moins 5\u00a0bpm')
 })
 
 test('Charges et Protéines du jour disent les mêmes règles que la fiche du coach', () => {
@@ -154,7 +167,7 @@ test('le poids du matin suit la règle des deux pesées par jour', () => {
 })
 
 test('les seuils de la montre cités suivent les constantes de l’app', () => {
-  expect(textOf('pas')).toContain(`${formatCount(STEPS_TARGET)} pas par jour`)
+  expect(rawTextOf('pas')).toContain(`${formatCount(STEPS_TARGET)} pas par jour`)
   expect(textOf('sommeil')).toContain(`${SLEEP_TARGET_HOURS} h par nuit`)
   expect(textOf('sommeil')).toContain(`une nuit sous ${SHORT_NIGHT_HOURS} h compte comme courte`)
   expect(textOf('sommeil')).toContain(`une moyenne sous ${SLEEP_TARGET_HOURS} h ou ${SHORT_NIGHTS} nuits courtes`)
