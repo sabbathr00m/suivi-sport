@@ -18,6 +18,7 @@ vi.mock('../../../src/features/nutrition/mealPhotoApi', () => ({ estimateMeal: p
 vi.mock('../../../src/lib/photo/shrinkPhoto', () => ({ shrinkPhoto: photo.shrinkPhoto }))
 
 import { AskCoachContext } from '../../../src/features/chat/askCoachContext'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 import { createNutritionDays, NutritionDaysContext } from '../../../src/features/nutrition/nutritionDays'
 import { COACH_QUESTION, ProteinDetail } from '../../../src/features/nutrition/ProteinDetail'
 
@@ -466,4 +467,31 @@ test('écran seul, hors de l’app : pas de bouton « Avis du coach »', async (
   await show()
 
   expect(screen.queryByRole('button', { name: 'Avis du coach' })).not.toBeInTheDocument()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026) : le coach reçoit déjà les protéines ; les « i »
+// ne transmettent aucun chiffre. Celui de l'anneau est hors des chiffres masqués aux lecteurs d'écran.
+test('dans l’app, l’anneau et les 7 derniers jours ont leur « i », sans chiffre transmis', async () => {
+  const explain = vi.fn()
+  const user = userEvent.setup()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />
+    </ExplainContext.Provider>,
+  )
+  await screen.findByRole('button', { name: 'Skyr, 15 g' })
+
+  const ring = within(screen.getByRole('region', { name: 'Protéines du jour' })).getByRole('button', {
+    name: 'Comprendre : Protéines du jour',
+  })
+  expect(ring.closest('[aria-hidden="true"]')).toBeNull()
+  await user.click(ring)
+  const week = screen.getByRole('region', { name: '7 derniers jours' })
+  expect(within(week).getByText('3 jours à la cible')).toBeInTheDocument()
+  await user.click(within(week).getByRole('button', { name: 'Comprendre : Jours à la cible' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'proteines-jour', shown: null },
+    { topic: 'proteines-semaine', shown: null },
+  ])
 })

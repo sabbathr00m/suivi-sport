@@ -8,6 +8,7 @@ import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
 import { formatDayLong, formatDayMonth, formatNumber, formatShortDay } from '../../lib/format'
 import { SecondaryButton } from '../../ui/Button'
 import { Skeleton } from '../../ui/Skeleton'
+import { ExplainButton } from '../explain/ExplainButton'
 import { summarizeHistory, type PastSet } from '../session/history'
 import { fetchTrainingHistory, type TrainingHistory } from '../session/sessionApi'
 import { useProgram } from '../session/useProgram'
@@ -155,9 +156,14 @@ export function TrainingDetail({ date, backLabel = 'Parcourir', onBack }: Props)
       ) : (
         <>
           <section className="carte" aria-labelledby={weeksId}>
-            <h2 id={weeksId} className="carte__titre-seul">
-              Séances par semaine
-            </h2>
+            {/* Le « i » à côté du titre, pas dedans : la région reste nommée par le titre seul. Le
+                coach reçoit déjà les séances et les charges : la question seule (11/12/2026). */}
+            <div className="titre-info">
+              <h2 id={weeksId} className="carte__titre-seul">
+                Séances par semaine
+              </h2>
+              <ExplainButton topic="seances-semaine" />
+            </div>
             <BarChart
               bars={bars}
               max={top}
@@ -167,9 +173,12 @@ export function TrainingDetail({ date, backLabel = 'Parcourir', onBack }: Props)
             />
           </section>
           <section className="section-detail" aria-labelledby={loadsId}>
-            <h2 id={loadsId} className="section-detail__titre">
-              Charges par exercice
-            </h2>
+            <div className="titre-info">
+              <h2 id={loadsId} className="section-detail__titre">
+                Charges par exercice
+              </h2>
+              <ExplainButton topic="charges" />
+            </div>
             {exercises.length === 0 ? (
               <p className="carte detail__vide">{EMPTY}</p>
             ) : (

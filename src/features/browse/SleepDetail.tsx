@@ -13,8 +13,17 @@ import {
 } from '../../lib/domain/sleep'
 import { SHORT_NIGHT_HOURS } from '../../lib/domain/health'
 import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
-import { formatDayMonth, formatHours, formatMinutes, formatShortDay, formatWeekRange, weekdayName } from '../../lib/format'
+import {
+  formatDayMonth,
+  formatHourMinute,
+  formatHours,
+  formatMinutes,
+  formatShortDay,
+  formatWeekRange,
+  weekdayName,
+} from '../../lib/format'
 import { WEEKDAY_LETTERS } from '../../ui/weekdays'
+import { ExplainButton } from '../explain/ExplainButton'
 import { useHealth } from '../health/useHealth'
 import { DetailLayout } from './DetailLayout'
 import { WatchGate } from './WatchGate'
@@ -75,6 +84,23 @@ export function SleepDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       ? 'Nuit dernière'
       : `Nuit ${formatWeekRange(addDays(lastNight.night, -1), lastNight.night)}`
   const stages = lastNight ? stagesOf(lastNight) : null
+  const bedtime = meanClock(inPeriod.map((night) => night.start))
+  const wakeTime = meanClock(inPeriod.map((night) => night.end))
+
+  // Explication de chaque chiffre (11/12/2026) : le coach reçoit la durée des nuits, pas leurs phases
+  // ni leurs horaires ; ces deux « i » transmettent donc ce qui est affiché, en minuscule après
+  // « Titre : » dans la question. Une nuit sans phases s'explique comme le sommeil, sans chiffre.
+  const stagesShown =
+    lastNight && stages
+      ? `${lastNightTitle[0].toLowerCase()}${lastNightTitle.slice(1)}, ${formatHours(lastNight.asleepH)} endormi (${stages
+          .map((stage) => `${STAGE_LABEL[stage.key].toLowerCase()} ${formatMinutes(stage.minutes)}`)
+          .join(', ')})`
+      : null
+  const clocks = [
+    ...(bedtime === null ? [] : [`coucher ${formatHourMinute(bedtime)}`]),
+    ...(wakeTime === null ? [] : [`lever ${formatHourMinute(wakeTime)}`]),
+  ]
+  const timesShown = clocks.length > 0 ? `${clocks.join(', ')}, ${formatWeekRange(from, to)}` : null
 
   return (
     <DetailLayout
@@ -93,7 +119,10 @@ export function SleepDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       ) : (
         <>
           <div className="heros">
-            <p className="heros__libelle">Moyenne par nuit</p>
+            <div className="titre-info">
+              <p className="heros__libelle">Moyenne par nuit</p>
+              <ExplainButton topic="sommeil" />
+            </div>
             <p className="heros__valeur">{formatHours(average)}</p>
             <p className="heros__periode">{formatWeekRange(from, to)}</p>
           </div>
@@ -122,9 +151,12 @@ export function SleepDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       {lastNight && (
         <section className="carte" aria-labelledby={lastNightId}>
           <div className="carte__entete">
-            <h2 id={lastNightId} className="carte__titre-seul">
-              {lastNightTitle}
-            </h2>
+            <div className="titre-info">
+              <h2 id={lastNightId} className="carte__titre-seul">
+                {lastNightTitle}
+              </h2>
+              <ExplainButton topic={stages ? 'phases-sommeil' : 'sommeil'} shown={stagesShown} />
+            </div>
             <span className="texte-secondaire">{formatHours(lastNight.asleepH)} endormi</span>
           </div>
           {stages && (
@@ -160,17 +192,20 @@ export function SleepDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
 
       {inPeriod.length > 0 && (
         <section className="carte" aria-labelledby={timesId}>
-          <h2 id={timesId} className="carte__titre-seul">
-            Horaires moyens
-          </h2>
+          <div className="titre-info">
+            <h2 id={timesId} className="carte__titre-seul">
+              Horaires moyens
+            </h2>
+            <ExplainButton topic="horaires-sommeil" shown={timesShown} />
+          </div>
           <div className="tuiles">
             <div className="tuile">
               <span className="tuile__libelle">Coucher</span>
-              <p className="tuile__valeur">{meanClock(inPeriod.map((night) => night.start)) ?? '—'}</p>
+              <p className="tuile__valeur">{bedtime ?? '—'}</p>
             </div>
             <div className="tuile">
               <span className="tuile__libelle">Lever</span>
-              <p className="tuile__valeur">{meanClock(inPeriod.map((night) => night.end)) ?? '—'}</p>
+              <p className="tuile__valeur">{wakeTime ?? '—'}</p>
             </div>
           </div>
         </section>

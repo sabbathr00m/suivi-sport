@@ -37,3 +37,17 @@ test('l’heure d’une saisie du jour se touche sur 44 points, dans une colonne
   expect(time).toContain('flex: none')
   expect(time).toContain('min-width: 4.5em')
 })
+
+test('le bouton d’information se touche sur 44 points, sans chevaucher le détail de la carte (explication d’un chiffre, 11/12/2026)', () => {
+  const components = read('components.css')
+  const info = rule(components, '.bouton-info')
+  // 28 px dessinés et 8 px de marge tactile de chaque côté : 44 px.
+  expect(info).toContain('width: 28px')
+  expect(info).toContain('height: 28px')
+  expect(rule(components, '.bouton-info::before')).toContain('inset: -8px')
+  // Pas de marge négative sur les côtés : la marge tactile de 8 px tient dans l'écart de 8 px de
+  // l'en-tête de carte, sans passer sur « Voir le détail » ; en hauteur, -4 px pour que les
+  // 28 px n'agrandissent pas une ligne de titre.
+  expect(info).toContain('margin: -4px 0')
+  expect(rule(components, '.carte__entete')).toContain('gap: 8px')
+})

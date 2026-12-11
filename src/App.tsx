@@ -10,6 +10,8 @@ import { TrainingDetail } from './features/browse/TrainingDetail'
 import { AskCoachContext } from './features/chat/askCoachContext'
 import { ChatPanel } from './features/chat/ChatPanel'
 import type { ChatContext } from './features/chat/types'
+import { ExplainContext, type ExplainRequest } from './features/explain/explainContext'
+import { ExplainSheet } from './features/explain/ExplainSheet'
 import { BodyDetail } from './features/measurements/BodyDetail'
 import { createNutritionDays, NutritionDaysContext } from './features/nutrition/nutritionDays'
 import { ProteinDetail } from './features/nutrition/ProteinDetail'
@@ -21,7 +23,7 @@ import { TodayPage } from './features/today/TodayPage'
 import { shouldOpenSession } from './lib/domain/today'
 import { sessionProgress } from './lib/domain/training'
 import { parisDay } from './lib/domain/week'
-import type { Detail } from './navigation/routes'
+import { toHash, type Detail } from './navigation/routes'
 import { useNavigation } from './navigation/useNavigation'
 import { TabBar } from './ui/TabBar'
 
@@ -162,6 +164,15 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
   if (route.session && !sessionOpened) setSessionOpened(true)
   const openProfile = () => setProfileOpen(true)
 
+  // Explication d'un chiffre (« i », 11/12/2026), tenue par la coquille comme le profil : elle se
+  // ferme quand on quitte son écran ou son jour (geste retour, mode séance rouvert d'un geste avant,
+  // nouveau jour) et ne revient pas, comme les feuilles d'Aujourd'hui. Remise à zéro pendant le
+  // rendu, comme le mode séance ci-dessus, jamais dans un effet.
+  const where = `${toHash(route)} ${parisDay(today)}`
+  const [explained, setExplained] = useState<(ExplainRequest & { where: string }) | null>(null)
+  if (explained !== null && explained.where !== where) setExplained(null)
+  const explain = useCallback((request: ExplainRequest) => setExplained({ ...request, where }), [where])
+
   // Une page de détail s'ouvre en haut, pas à la hauteur de la tuile touchée.
   useEffect(() => {
     if (route.detail) document.documentElement.scrollTop = 0
@@ -187,6 +198,7 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
 
   return (
     <AskCoachProvider date={today} onOpen={setAssistant}>
+      <ExplainContext.Provider value={explain}>
       <div className="coquille">
         {!launchChecked && (
           <LaunchCheck
@@ -243,8 +255,10 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
         </div>
         {tabs && <TabBar tab={route.tab} onChange={openTab} />}
         {tabs && profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
+        {explained && <ExplainSheet topic={explained.topic} shown={explained.shown} onClose={() => setExplained(null)} />}
         {assistantPanel}
       </div>
+      </ExplainContext.Provider>
     </AskCoachProvider>
   )
 }

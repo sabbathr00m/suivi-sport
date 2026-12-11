@@ -5,6 +5,8 @@ import type { HealthMetric } from '../../lib/domain/healthMetrics'
 import { baselineAt, dailySeries, meanOf, weeklyMeans } from '../../lib/domain/series'
 import { addDays, parisDay } from '../../lib/domain/week'
 import { formatDayMonth, formatNumber, formatSigned } from '../../lib/format'
+import { ExplainButton } from '../explain/ExplainButton'
+import { vo2maxShown, type StatTopic } from '../explain/explanations'
 import type { HealthData } from '../health/healthApi'
 import { useHealth } from '../health/useHealth'
 import { DetailLayout } from './DetailLayout'
@@ -34,6 +36,8 @@ const ends = (points: Point[]) =>
 
 type VitalProps = {
   title: string
+  /** Le chiffre expliqué par le « i » du titre ; le coach a déjà ses valeurs, rien n'est transmis. */
+  topic: StatTopic
   unit: string
   metric: HealthMetric
   data: HealthData | null
@@ -42,7 +46,7 @@ type VitalProps = {
 }
 
 /** Fréquence au repos ou variabilité : moyenne de la période, courbe et ligne de l'habitude. */
-function VitalCard({ title, unit, metric, data, period, today }: VitalProps) {
+function VitalCard({ title, topic, unit, metric, data, period, today }: VitalProps) {
   const titleId = useId()
   const daily = data?.daily ?? []
   const { from, to } = periodRange(period, today)
@@ -55,9 +59,13 @@ function VitalCard({ title, unit, metric, data, period, today }: VitalProps) {
 
   return (
     <section className="carte" aria-labelledby={titleId}>
-      <h2 id={titleId} className="carte__surtitre">
-        {title}
-      </h2>
+      {/* Le « i » à côté du titre, pas dedans : la région reste nommée par le titre seul. */}
+      <div className="titre-info">
+        <h2 id={titleId} className="carte__surtitre">
+          {title}
+        </h2>
+        <ExplainButton topic={topic} />
+      </div>
       {average === null ? (
         <p className="detail__vide">{EMPTY}</p>
       ) : (
@@ -110,13 +118,17 @@ export function HeartDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       onPeriod={setPeriod}
     >
       <WatchGate health={health}>
-      <VitalCard title="Fréquence au repos" unit="bpm" metric="resting_hr" data={data} period={period} today={today} />
-      <VitalCard title="Variabilité" unit="ms" metric="hrv" data={data} period={period} today={today} />
+      <VitalCard title="Fréquence au repos" topic="frequence-repos" unit="bpm" metric="resting_hr" data={data} period={period} today={today} />
+      <VitalCard title="Variabilité" topic="variabilite" unit="ms" metric="hrv" data={data} period={period} today={today} />
 
       <section className="carte" aria-labelledby={vo2Id}>
-        <h2 id={vo2Id} className="carte__surtitre">
-          Forme cardio (VO2 max)
-        </h2>
+        <div className="titre-info">
+          <h2 id={vo2Id} className="carte__surtitre">
+            Forme cardio (VO2 max)
+          </h2>
+          {/* Le coach ne reçoit pas la VO2 max : la question reprend le chiffre affiché. */}
+          <ExplainButton topic="vo2max" shown={vo2?.last == null ? null : vo2maxShown(vo2.last, vo2.delta8Weeks)} />
+        </div>
         {vo2?.last == null ? (
           <p className="detail__vide">Pas encore de mesure de VO2 max</p>
         ) : (

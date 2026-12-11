@@ -2,6 +2,7 @@ import { BarChart } from '../../../charts/BarChart'
 import { STEPS_TARGET } from '../../../lib/domain/health'
 import { formatCount } from '../../../lib/format'
 import { Card, CardHeader } from '../../../ui/Card'
+import { ExplainButton } from '../../explain/ExplainButton'
 import type { TodayModel } from '../useTodayModel'
 
 type Props = { steps: TodayModel['steps']; onOpenDetail(): void }
@@ -16,7 +17,7 @@ export function StepsCard({ steps, onOpenDetail }: Props) {
 
   return (
     <Card label="Pas" id="carte-pas">
-      <CardHeader icon="activite" tone="activite" title="Pas" detail="7 derniers jours" onOpen={onOpenDetail} />
+      <CardHeader icon="activite" tone="activite" title="Pas" detail="7 derniers jours" onOpen={onOpenDetail} info={<ExplainButton topic="pas" />} />
       <div className="pas">
         <div className="pas__textes">
           {steps.value === null ? (

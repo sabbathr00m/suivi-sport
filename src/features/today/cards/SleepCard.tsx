@@ -1,6 +1,7 @@
 import { SegmentedBar } from '../../../charts/SegmentedBar'
 import { formatHours } from '../../../lib/format'
 import { Card, CardHeader } from '../../../ui/Card'
+import { ExplainButton } from '../../explain/ExplainButton'
 import type { TodayModel } from '../useTodayModel'
 
 type Props = { sleep: TodayModel['sleep']; onOpenDetail(): void }
@@ -9,7 +10,14 @@ type Props = { sleep: TodayModel['sleep']; onOpenDetail(): void }
 export function SleepCard({ sleep, onOpenDetail }: Props) {
   return (
     <Card label="Sommeil" id="carte-sommeil">
-      <CardHeader icon="sommeil" tone="sommeil" title="Sommeil" detail={sleep.title} onOpen={onOpenDetail} />
+      <CardHeader
+        icon="sommeil"
+        tone="sommeil"
+        title="Sommeil"
+        detail={sleep.title}
+        onOpen={onOpenDetail}
+        info={<ExplainButton topic="sommeil" />}
+      />
       {sleep.hours === null ? (
         <p className="carte__vide">Pas de nuit reçue de la montre</p>
       ) : (

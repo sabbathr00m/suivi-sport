@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { SessionRecord } from '../../../src/lib/domain/signals'
 import { sessionsPerWeek } from '../../../src/lib/domain/training'
@@ -9,6 +10,7 @@ vi.mock('../../../src/features/session/useProgram', () => ({ useProgram: hooks.u
 vi.mock('../../../src/features/session/sessionApi', () => ({ fetchTrainingHistory: hooks.fetchTrainingHistory }))
 
 import { TrainingDetail } from '../../../src/features/browse/TrainingDetail'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 
 // Lundi 30 novembre 2026, 8 h à Paris.
 const date = new Date('2026-11-30T07:00:00Z')
@@ -89,4 +91,27 @@ test('lecture en échec : le message, sans rien inventer', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Les charges n’ont pas pu être lues.')
   expect(document.body.textContent).not.toMatch(/NaN|undefined/)
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026) : le coach reçoit déjà les séances et les
+// charges ; leur « i » ne transmet aucun chiffre, et les régions gardent le nom de leur titre.
+test('dans l’app, les séances par semaine et les charges ont chacune leur « i », sans chiffre transmis', async () => {
+  const user = userEvent.setup()
+  const explain = vi.fn()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <TrainingDetail date={date} backLabel="Parcourir" onBack={vi.fn()} />
+    </ExplainContext.Provider>,
+  )
+  await screen.findByRole('region', { name: 'Presse à cuisses' })
+
+  const weeks = screen.getByRole('region', { name: 'Séances par semaine' })
+  await user.click(within(weeks).getByRole('button', { name: 'Comprendre : Séances de la semaine' }))
+  const loads = screen.getByRole('region', { name: 'Charges par exercice' })
+  await user.click(within(loads).getByRole('button', { name: 'Comprendre : Charges' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'seances-semaine', shown: null },
+    { topic: 'charges', shown: null },
+  ])
 })

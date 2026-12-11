@@ -210,6 +210,12 @@
   gap: 16px;
 }
 
+/* Le « i » de l'anneau, en haut à droite de la carte (explication d'un chiffre, 11/12/2026). */
+.proteines-jour > .bouton-info {
+  align-self: flex-start;
+  margin-left: auto;
+}
+
 .proteines-jour__chiffres {
   display: flex;
   flex-direction: column;

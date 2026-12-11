@@ -3,12 +3,18 @@ import { Icon } from './Icon'
 
 type Props = {
   title: string
-  /** Ligne sous le titre : la date de la mesure. */
+  /** Ligne sous le titre : la date de la mesure, ou le chiffre expliqué. */
   subtitle?: string
   onClose(): void
   children: ReactNode
   /** Zone du bas (bouton principal), qui reste visible au-dessus du clavier. */
   footer?: ReactNode
+  /**
+   * Où va le focus à l'ouverture : le premier élément focalisable (par défaut), ou le panneau
+   * lui-même, nommé par le titre, pour une feuille qui se lit avant d'agir (explication d'un
+   * chiffre, 11/12/2026).
+   */
+  initialFocus?: 'first' | 'panel'
 }
 
 /** Glissement vers le bas, en pixels, au-delà duquel la feuille se ferme. */
@@ -28,7 +34,7 @@ let pageOverflow = ''
  * Échap, focus placé dans la feuille puis rendu à son déclencheur, page du dessous figée, et
  * contenu calé au-dessus du clavier grâce à `--clavier`.
  */
-export function Sheet({ title, subtitle, onClose, children, footer }: Props) {
+export function Sheet({ title, subtitle, onClose, children, footer, initialFocus = 'first' }: Props) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const dragStart = useRef<number | null>(null)
@@ -37,11 +43,13 @@ export function Sheet({ title, subtitle, onClose, children, footer }: Props) {
   useEffect(() => {
     close.current = onClose
   })
+  // Le focus initial ne se place qu'à l'ouverture : la valeur du premier rendu suffit.
+  const focusPanel = useRef(initialFocus === 'panel')
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const panel = panelRef.current
-    const target = panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel
+    const target = focusPanel.current ? panel : (panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel)
     target?.focus()
 
     if (openSheets++ === 0) {

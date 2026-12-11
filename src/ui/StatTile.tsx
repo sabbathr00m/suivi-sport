@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Category } from './categories'
 import { Icon, type IconName } from './Icon'
 
@@ -12,10 +13,12 @@ type Props = {
   warning?: boolean
   /** Tuile sur toute la largeur (VO2 max du Bilan) : le chiffre à droite. */
   wide?: boolean
+  /** Bouton d'information posé après le libellé (explication d'un chiffre, 11/12/2026). */
+  info?: ReactNode
 }
 
 /** Tuile de chiffre : libellé, valeur, précision (écart, habitude, période). VoiceOver la lit d'un bloc. */
-export function StatTile({ icon, tone, label, value, unit, sub, warning, wide }: Props) {
+export function StatTile({ icon, tone, label, value, unit, sub, warning, wide, info }: Props) {
   return (
     <div className={`tuile tuile--${tone}${wide ? ' tuile--large' : ''}`} role="group" aria-label={label}>
       <div className="tuile__entete">
@@ -24,6 +27,7 @@ export function StatTile({ icon, tone, label, value, unit, sub, warning, wide }:
             <Icon name={icon} size={16} />
           </span>
           {label}
+          {info}
         </span>
         {warning && (
           <span className="tuile__alerte">

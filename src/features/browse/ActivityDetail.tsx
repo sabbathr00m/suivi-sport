@@ -8,6 +8,7 @@ import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
 import { formatCount, formatDayMonth, formatNumber, formatShortDay, formatWeekRange, weekdayName } from '../../lib/format'
 import { StatTile } from '../../ui/StatTile'
 import { WEEKDAY_LETTERS } from '../../ui/weekdays'
+import { ExplainButton } from '../explain/ExplainButton'
 import { useHealth } from '../health/useHealth'
 import { DetailLayout } from './DetailLayout'
 import { WatchGate } from './WatchGate'
@@ -72,6 +73,10 @@ export function ActivityDetail({ date, backLabel = 'Parcourir', onBack }: Props)
   const exercise = tile('exercise_min', 0)
   const stand = tile('stand_hours', 0)
   const flights = tile('flights', 0)
+  // Explication de chaque chiffre (11/12/2026) : le coach ne reçoit pas ces chiffres de la journée,
+  // leur « i » transmet donc ce qui est affiché, avec le jour (« 4,2 km aujourd’hui ») ; rien sans valeur.
+  const shownOf = (figure: { value: string; known: boolean }, unit: string) =>
+    figure.known ? `${figure.value}${unit} ${dayTitle}` : null
 
   return (
     <DetailLayout
@@ -90,7 +95,11 @@ export function ActivityDetail({ date, backLabel = 'Parcourir', onBack }: Props)
       ) : (
         <>
           <div className="heros">
-            <p className="heros__libelle">Pas par jour en moyenne</p>
+            <div className="titre-info">
+              <p className="heros__libelle">Pas par jour en moyenne</p>
+              {/* Le coach reçoit déjà les pas : la question seule. */}
+              <ExplainButton topic="pas" />
+            </div>
             <p className="heros__valeur">{average === null ? '—' : formatCount(average)}</p>
             <p className="heros__periode">{formatWeekRange(from, to)}</p>
           </div>
@@ -112,10 +121,37 @@ export function ActivityDetail({ date, backLabel = 'Parcourir', onBack }: Props)
           {`${dayTitle[0].toUpperCase()}${dayTitle.slice(1)}`}
         </h2>
         <div className="tuiles">
-          <StatTile icon="activite" tone="activite" label="Distance" value={distance.value} unit={distance.known ? 'km' : undefined} />
-          <StatTile icon="activite" tone="activite" label="Minutes d’exercice" value={exercise.value} unit={exercise.known ? 'min' : undefined} />
-          <StatTile icon="activite" tone="activite" label="Heures debout" value={stand.value} unit={stand.known ? 'h' : undefined} />
-          <StatTile icon="activite" tone="activite" label="Étages" value={flights.value} />
+          <StatTile
+            icon="activite"
+            tone="activite"
+            label="Distance"
+            value={distance.value}
+            unit={distance.known ? 'km' : undefined}
+            info={<ExplainButton topic="distance" shown={shownOf(distance, ' km')} />}
+          />
+          <StatTile
+            icon="activite"
+            tone="activite"
+            label="Minutes d’exercice"
+            value={exercise.value}
+            unit={exercise.known ? 'min' : undefined}
+            info={<ExplainButton topic="minutes-exercice" shown={shownOf(exercise, ' min')} />}
+          />
+          <StatTile
+            icon="activite"
+            tone="activite"
+            label="Heures debout"
+            value={stand.value}
+            unit={stand.known ? 'h' : undefined}
+            info={<ExplainButton topic="heures-debout" shown={shownOf(stand, ' h')} />}
+          />
+          <StatTile
+            icon="activite"
+            tone="activite"
+            label="Étages"
+            value={flights.value}
+            info={<ExplainButton topic="etages" shown={shownOf(flights, '')} />}
+          />
         </div>
       </section>
       </WatchGate>

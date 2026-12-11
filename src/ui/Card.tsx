@@ -20,15 +20,18 @@ type HeaderProps = {
   title: string
   detail?: string
   onOpen?: () => void
+  /** Bouton d'information posé juste après le titre, hors du h2 (explication d'un chiffre, 11/12/2026). */
+  info?: ReactNode
 }
 
 /** En-tête de carte : icône, titre, et à droite un détail qui mène, s'il le faut, à la page de détail. */
-export function CardHeader({ icon, tone, title, detail, onOpen }: HeaderProps) {
+export function CardHeader({ icon, tone, title, detail, onOpen, info }: HeaderProps) {
   return (
     <div className="carte__entete">
       <div className="carte__titre">
         <IconBadge icon={icon} tone={tone} />
         <h2>{title}</h2>
+        {info}
       </div>
       {onOpen ? (
         <button type="button" className="carte__detail" aria-label={`Voir le détail : ${title}`} onClick={onOpen}>

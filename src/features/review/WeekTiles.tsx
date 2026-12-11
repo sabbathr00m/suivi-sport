@@ -3,6 +3,8 @@ import type { Signal } from '../../lib/domain/signals'
 import type { WeekStats } from '../../lib/domain/weeklyReview'
 import { formatCount, formatHours, formatNumber, formatSigned } from '../../lib/format'
 import { StatTile } from '../../ui/StatTile'
+import { ExplainButton } from '../explain/ExplainButton'
+import { vo2maxShown } from '../explain/explanations'
 
 const NBSP = ' '
 const DASH = '—'
@@ -59,16 +61,40 @@ export function WatchTiles({ health, warned }: { health: HealthStats; warned: Se
 
   return (
     <>
-      <StatTile icon="activite" tone="activite" label="Pas" {...stepFigure} warning={warned.has('Pas')} />
-      <StatTile icon="sommeil" tone="sommeil" label="Sommeil" {...sleepFigure} warning={warned.has('Sommeil')} />
+      {/* Explication de chaque chiffre (11/12/2026) : le coach reçoit déjà les mesures de la montre,
+          sauf la VO2 max, dont le « i » transmet ce que la tuile affiche. */}
+      <StatTile
+        icon="activite"
+        tone="activite"
+        label="Pas"
+        {...stepFigure}
+        warning={warned.has('Pas')}
+        info={<ExplainButton topic="pas" />}
+      />
+      <StatTile
+        icon="sommeil"
+        tone="sommeil"
+        label="Sommeil"
+        {...sleepFigure}
+        warning={warned.has('Sommeil')}
+        info={<ExplainButton topic="sommeil" />}
+      />
       <StatTile
         icon="coeur"
         tone="coeur"
         label="Fréquence au repos"
         {...heartFigure}
         warning={warned.has('Fréquence au repos')}
+        info={<ExplainButton topic="frequence-repos" />}
       />
-      <StatTile icon="coeur" tone="coeur" label="Variabilité" {...hrvFigure} warning={warned.has('Variabilité')} />
+      <StatTile
+        icon="coeur"
+        tone="coeur"
+        label="Variabilité"
+        {...hrvFigure}
+        warning={warned.has('Variabilité')}
+        info={<ExplainButton topic="variabilite" />}
+      />
       {vo2max.last !== null && (
         <StatTile
           icon="coeur"
@@ -77,6 +103,7 @@ export function WatchTiles({ health, warned }: { health: HealthStats; warned: Se
           value={formatNumber(vo2max.last, 1)}
           sub={vo2max.delta8Weeks === null ? undefined : `${formatSigned(vo2max.delta8Weeks, 1)} en 8 semaines`}
           wide
+          info={<ExplainButton topic="vo2max" shown={vo2maxShown(vo2max.last, vo2max.delta8Weeks)} />}
         />
       )}
     </>
@@ -99,6 +126,8 @@ export function WeekTiles({ stats, weighIn, signals, watch }: Props) {
 
   return (
     <div className="tuiles">
+      {/* Explication de chaque chiffre (11/12/2026) : le coach reçoit déjà les chiffres de la semaine,
+          leur « i » ne lui propose que la question. */}
       <StatTile
         icon="seance"
         tone="seance"
@@ -106,6 +135,7 @@ export function WeekTiles({ stats, weighIn, signals, watch }: Props) {
         value={`${sessions.done} sur ${sessions.planned}`}
         sub={sessions.planned > 0 && sessions.done >= sessions.planned ? 'toutes réalisées' : 'séances réalisées'}
         warning={warned.has('Séances')}
+        info={<ExplainButton topic="seances-semaine" />}
       />
       <StatTile
         icon="proteines"
@@ -114,12 +144,14 @@ export function WeekTiles({ stats, weighIn, signals, watch }: Props) {
         value={protein.daysLogged === 0 ? DASH : `${protein.daysMet} sur ${protein.daysLogged}`}
         sub={protein.daysLogged === 0 ? 'pas de saisie' : 'jours à la cible'}
         warning={warned.has('Protéines')}
+        info={<ExplainButton topic="proteines-semaine" />}
       />
       <StatTile
         icon="corps"
         tone="corps"
         label="Pesée de la semaine"
         value={weighIn === null ? DASH : `${formatNumber(weighIn, 1)}${NBSP}kg`}
+        info={<ExplainButton topic="poids" />}
         sub={
           weighIn === null
             ? 'Pas de pesée'
@@ -141,6 +173,7 @@ export function WeekTiles({ stats, weighIn, signals, watch }: Props) {
               ? undefined
               : `${formatSigned(waist.deltaCm4Weeks, 1)}${NBSP}cm en 4 semaines`
         }
+        info={<ExplainButton topic="tour-de-taille" />}
       />
       {watch && health && <WatchTiles health={health} warned={warned} />}
     </div>

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { BackButton } from '../../src/ui/BackButton'
@@ -60,6 +60,45 @@ test('l’en-tête de carte ouvre le détail', async () => {
   expect(screen.getByRole('heading', { name: 'Séance' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Voir le détail : Séance' }))
   expect(onOpen).toHaveBeenCalled()
+})
+
+// Explication d'un chiffre (item 8, 11/12/2026) : le bouton d'information suit le titre, hors du h2
+// (le titre et la région qu'il nomme restent lus seuls), et dans une tuile il suit le libellé,
+// l'icône d'attention restant à droite.
+test('l’en-tête de carte pose son bouton d’information juste après le titre, hors du h2', () => {
+  render(
+    <CardHeader
+      icon="sommeil"
+      tone="sommeil"
+      title="Sommeil"
+      detail="Cette nuit"
+      info={<button type="button">Comprendre : Sommeil</button>}
+    />,
+  )
+
+  const heading = screen.getByRole('heading', { name: 'Sommeil' })
+  const info = screen.getByRole('button', { name: 'Comprendre : Sommeil' })
+  expect(heading).not.toContainElement(info)
+  expect(heading.nextElementSibling).toBe(info)
+})
+
+test('une tuile pose son bouton d’information après le libellé, avant l’alerte', () => {
+  render(
+    <StatTile
+      icon="coeur"
+      tone="coeur"
+      label="Fréquence au repos"
+      value="56"
+      unit="bpm"
+      warning
+      info={<button type="button">Comprendre : Fréquence au repos</button>}
+    />,
+  )
+
+  const tile = screen.getByRole('group', { name: 'Fréquence au repos' })
+  const info = within(tile).getByRole('button', { name: 'Comprendre : Fréquence au repos' })
+  expect(info.parentElement).toHaveClass('tuile__libelle')
+  expect(info.compareDocumentPosition(within(tile).getByRole('img', { name: 'À surveiller' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })
 
 test('le bouton retour nomme la page précédente', async () => {

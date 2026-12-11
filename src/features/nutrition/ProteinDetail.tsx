@@ -6,6 +6,7 @@ import { isoWeekday, parisDay } from '../../lib/domain/week'
 import { formatDayMonth, formatHourMinute, formatNumber, parseDecimal, weekdayName } from '../../lib/format'
 import { DetailLayout } from '../browse/DetailLayout'
 import { AskCoachContext } from '../chat/askCoachContext'
+import { ExplainButton } from '../explain/ExplainButton'
 import { LinkButton, PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Skeleton } from '../../ui/Skeleton'
@@ -134,6 +135,9 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
                 {`plancher de ${grams(PROTEIN_FLOOR_G)}`}
               </p>
             </div>
+            {/* Hors des chiffres masqués aux lecteurs d'écran, en haut à droite de la carte. Le coach
+                reçoit déjà les protéines : la question seule (11/12/2026). */}
+            <ExplainButton topic="proteines-jour" />
           </section>
 
           {nutrition.deviation && <p className="etiquette-ecart">Écart déclaré pour aujourd’hui</p>}
@@ -251,9 +255,12 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
 
           <section className="carte" aria-labelledby={weekId}>
             <div className="carte__entete">
-              <h2 id={weekId} className="carte__titre-seul">
-                7 derniers jours
-              </h2>
+              <div className="titre-info">
+                <h2 id={weekId} className="carte__titre-seul">
+                  7 derniers jours
+                </h2>
+                <ExplainButton topic="proteines-semaine" />
+              </div>
               <span className="texte-secondaire">{daysAtTarget(metDays)}</span>
             </div>
             {week.every((day) => day.grams === null) ? (

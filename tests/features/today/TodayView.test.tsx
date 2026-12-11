@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 import { TodayView } from '../../../src/features/today/TodayView'
 import type { TodayModel } from '../../../src/features/today/useTodayModel'
 
@@ -418,4 +419,64 @@ test('premier lancement : l’étape de la séance lance la première séance, n
 
   expect(actions.openDetail).not.toHaveBeenCalled()
   expect(actions.startSession).toHaveBeenCalled()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026) : dans l'app, un « i » suit le titre de chaque
+// chiffre d'Aujourd'hui. Le coach reçoit déjà ces données : aucun chiffre n'est transmis, la question
+// suffit.
+test('dans l’app, un bouton d’information suit chaque chiffre, hors des titres et sans chiffre transmis', async () => {
+  const user = userEvent.setup()
+  const explain = vi.fn()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <TodayView model={monday} actions={actions} />
+    </ExplainContext.Provider>,
+  )
+
+  const buttons = screen.getAllByRole('button', { name: /^Comprendre : / })
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Comprendre : Séances de la semaine',
+    'Comprendre : Protéines du jour',
+    'Comprendre : Sommeil',
+    'Comprendre : Récupération',
+    'Comprendre : Fréquence au repos',
+    'Comprendre : Variabilité cardiaque',
+    'Comprendre : Pas',
+  ])
+  // Pas de « i » des charges sur la carte Séance : le détail Entraînement l'a.
+  expect(screen.queryByRole('button', { name: 'Comprendre : Charges' })).not.toBeInTheDocument()
+  expect(cardTitles()).toEqual(['Séance', 'Protéines', 'Sommeil', 'Récupération', 'Pas'])
+  expect(within(screen.getByRole('group', { name: 'Fréquence au repos' })).getByRole('button')).toBe(buttons[4])
+
+  for (const button of buttons) await user.click(button)
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'seances-semaine', shown: null },
+    { topic: 'proteines-jour', shown: null },
+    { topic: 'sommeil', shown: null },
+    { topic: 'recuperation', shown: null },
+    { topic: 'frequence-repos', shown: null },
+    { topic: 'variabilite', shown: null },
+    { topic: 'pas', shown: null },
+  ])
+})
+
+test('la carte Semaine garde le « i » des séances, et la montre muette garde les siens', () => {
+  const { sleep, recovery, steps } = noWatch
+  render(
+    <ExplainContext.Provider value={vi.fn()}>
+      <TodayView model={{ ...goalReached, sleep, recovery, steps }} actions={actions} />
+    </ExplainContext.Provider>,
+  )
+
+  expect(within(screen.getByRole('region', { name: 'Semaine' })).getByRole('button', { name: 'Comprendre : Séances de la semaine' })).toBeInTheDocument()
+  expect(screen.getByText('2 sur 2')).toBeInTheDocument()
+  for (const label of ['Sommeil', 'Récupération', 'Fréquence au repos', 'Variabilité cardiaque', 'Pas']) {
+    expect(screen.getByRole('button', { name: `Comprendre : ${label}` })).toBeInTheDocument()
+  }
+})
+
+test('hors de l’app (sans fournisseur), aucun bouton d’information', () => {
+  render(<TodayView model={monday} actions={actions} />)
+
+  expect(screen.queryAllByRole('button', { name: /^Comprendre/ })).toEqual([])
 })

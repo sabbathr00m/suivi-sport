@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 
-/** Les 21 icônes de l'annexe A de la conception : 24 × 24, trait de 2, couleur héritée. */
+/**
+ * Les 21 icônes de l'annexe A de la conception, plus « info » (explication d'un chiffre, 11/12/2026) :
+ * 24 × 24, trait de 2, couleur héritée.
+ */
 export const ICON_NAMES = [
   'seance',
   'proteines',
@@ -22,6 +25,7 @@ export const ICON_NAMES = [
   'annuler',
   'etincelle',
   'attention',
+  'info',
   'profil',
 ] as const
 
@@ -92,6 +96,13 @@ const SHAPES: Record<IconName, ReactNode> = {
     <>
       <path d="M12 4.5 3 19.5h18z" />
       <path d="M12 10v4.2M12 16.9v.2" />
+    </>
+  ),
+  // Un « i » dans un cercle, avec le même point arrondi que « attention ».
+  info: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5M12 7.9v.2" />
     </>
   ),
   profil: (
