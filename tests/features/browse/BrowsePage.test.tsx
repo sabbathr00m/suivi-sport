@@ -177,6 +177,26 @@ test('sans pesée, la tuile Corps le dit', () => {
   expect(screen.getByText('Pas encore de pesée')).toBeInTheDocument()
 })
 
+test('une pesée du matin par jour : la mini-courbe Corps trace une moyenne par semaine', () => {
+  // Du lundi 16 au mercredi 25 novembre : deux semaines, donc deux points, pas dix.
+  const daily = Array.from({ length: 10 }, (_, index) => ({
+    day: `2026-11-${String(16 + index).padStart(2, '0')}`,
+    value: 84 + (index % 2) * 0.8,
+  }))
+  hooks.useMeasurements.mockReturnValue({
+    loading: false,
+    error: null,
+    weighIns: daily,
+    lastWeighIn: daily.at(-1),
+    trendKgPerWeek: null,
+  })
+
+  show()
+
+  const curve = screen.getByRole('button', { name: 'Voir le détail : Corps' }).querySelector('.mini--courbe path')
+  expect(curve?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M', 'L'])
+})
+
 test('les autres mesures de la montre mènent à leur détail', async () => {
   const user = userEvent.setup()
   show()

@@ -7,6 +7,7 @@ import {
   movingAverage,
   trendPoints,
   weighInOf,
+  weeklyPoints,
   weightTrend,
   type WeighInSource,
 } from '../../src/lib/domain/weight'
@@ -259,3 +260,34 @@ test('mergeByDay : la première série l emporte jour par jour, et un vide effac
     { day: '2026-12-09', value: 92 },
   ])
 })
+
+test('weeklyPoints : une pesée par semaine donne les pesées elles-mêmes, les dernières seulement', () => {
+  const weekly = [
+    { day: '2026-11-02', value: 85.4 },
+    { day: '2026-11-09', value: 85 },
+    // Un jour de retard : toujours une par semaine.
+    { day: '2026-11-17', value: 84.6 },
+    { day: '2026-11-24', value: 84.2 },
+  ]
+
+  expect(weeklyPoints(weekly, 8)).toEqual(weekly)
+  expect(weeklyPoints(weekly, 2)).toEqual(weekly.slice(-2))
+  expect(weeklyPoints([], 8)).toEqual([])
+})
+
+test('weeklyPoints : une pesée du matin par jour donne la moyenne de chaque semaine, la dernière en cours', () => {
+  // Du lundi 16 au mercredi 25 novembre : 80 puis 82 en alternance la première semaine, 81 ensuite.
+  const daily = Array.from({ length: 10 }, (_, index) => ({
+    day: `2026-11-${String(16 + index).padStart(2, '0')}`,
+    value: index < 7 ? (index % 2 === 0 ? 80 : 82) : 81,
+  }))
+
+  const points = weeklyPoints(daily, 8)
+
+  expect(points.map((point) => point.day)).toEqual(['2026-11-22', '2026-11-25'])
+  // Dimanche 22 : la moyenne du lundi au dimanche (4 × 80 + 3 × 82) / 7.
+  expect(points[0].value).toBeCloseTo((4 * 80 + 3 * 82) / 7, 10)
+  // Mercredi 25 : les 7 jours qui finissent ce jour-là, du jeudi 19 au mercredi 25.
+  expect(points[1].value).toBeCloseTo((80 + 82 + 80 + 81 * 3 + 82) / 7, 10)
+})
+

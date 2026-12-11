@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { syncState, type SyncState } from '../../lib/domain/health'
+import { syncState, waitsForWatch, type SyncState } from '../../lib/domain/health'
 import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../../lib/domain/proposals'
 import { detectSignals, type Signal } from '../../lib/domain/signals'
 import { parisDay } from '../../lib/domain/week'
@@ -160,7 +160,9 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       )
       // L'âge du dernier envoi se mesure à l'heure qu'il est : `date` ne change qu'avec le jour
       // (la coquille la garde toute la journée), la limite des 48 h passerait sinon inaperçue.
-      const synced = syncState(data.health?.lastSyncAt ?? null, new Date())
+      const now = new Date()
+      const synced = syncState(data.health?.lastSyncAt ?? null, now)
+      const waitForWatch = waitsForWatch(data.health, now)
       setSync(synced)
       if (reviewed) setCommentary(reviewed.commentary)
       setEstablished(Boolean(reviewed))
@@ -188,10 +190,9 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       }
       setDeferred(false)
 
-      // Rien reçu depuis minuit : la veille n'est pas complète en base (tout envoi d'après minuit la
-      // porte entière, voir syncState). On laisse sa chance à la montre, sauf si la personne préfère
-      // ne pas attendre.
-      if (!skipWait.current && synced === 'waiting') {
+      // Rien reçu depuis minuit, ou pas les nuits : la veille n'est pas complète en base (voir
+      // waitsForWatch). On laisse sa chance à la montre, sauf si la personne préfère ne pas attendre.
+      if (!skipWait.current && waitForWatch) {
         setGenerating(false)
         setWaitingForSync(true)
         return

@@ -188,8 +188,12 @@ export function ReviewPage({ date, active, onOpenProfile, onDiscuss }: Props) {
           )}
           {review.waitingForSync && (
             <>
+              {/* Montre à jour depuis minuit, mais pas les nuits : seule « Mesures » les envoie (voir
+                  waitsForWatch). La ligne du bas dit « synchronisée aujourd'hui » : on dit quoi manque. */}
               <p className="carte__phrase" role="status">
-                En attente de la synchronisation de la montre…
+                {review.sync === 'fresh'
+                  ? 'En attente des nuits de la montre (envoi « Mesures »)…'
+                  : 'En attente de la synchronisation de la montre…'}
               </p>
               <SecondaryButton onClick={review.establishNow}>Établir le bilan sans attendre</SecondaryButton>
             </>

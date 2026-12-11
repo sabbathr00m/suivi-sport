@@ -42,6 +42,11 @@ export type HealthInput = {
   nights: HealthNight[]
   workouts: HealthWorkout[]
   lastSyncAt: string | null
+  /**
+   * Dernier envoi non vide qui peut porter les nuits : tout envoi sauf ceux de « Mesures du jour ».
+   * Lu pour l'attente du Bilan seulement ; absent, c'est celui de `lastSyncAt`.
+   */
+  lastNightsSyncAt?: string | null
 }
 
 export type HealthStats = {
@@ -223,8 +228,8 @@ export function daysSinceSync(lastSyncAt: string, now: Date): number {
  * `fresh` : synchronisée le jour même à Paris. Sinon `waiting` sous 48 h, `stale` sous 14 jours,
  * `stopped` au-delà. Tout envoi de mesures reçu après minuit porte la veille entière (« Mesures » :
  * les 7 jours précédents ; « Mesures du jour », toutes les heures depuis le 11/12/2026 : la veille et
- * aujourd'hui). `fresh` prouve donc les mesures de la veille complètes, et c'est sur quoi compte
- * l'attente du Bilan (spec raccord Apple Santé, §9.5). Pas le sommeil : seule « Mesures » le porte.
+ * aujourd'hui). `fresh` prouve donc les mesures de la veille complètes. Pas le sommeil : seule
+ * « Mesures » le porte, d'où la seconde condition de l'attente du Bilan (waitsForWatch).
  */
 export function syncState(lastSyncAt: string | null, now: Date): SyncState {
   if (lastSyncAt === null) return 'never'
@@ -232,4 +237,29 @@ export function syncState(lastSyncAt: string | null, now: Date): SyncState {
   if (parisDay(last) === parisDay(now)) return 'fresh'
   if (now.getTime() - last.getTime() < SYNC_WAIT_MAX_HOURS * HOUR_MS) return 'waiting'
   return daysSinceSync(lastSyncAt, now) < SYNC_STOPPED_DAYS ? 'stale' : 'stopped'
+}
+
+/**
+ * Nom de l'automatisation de Health Auto Export qui envoie la journée en cours toutes les heures
+ * (item 7, 11/12/2026). Elle ne porte pas le sommeil : ses envois ne disent rien des nuits.
+ */
+export const HOURLY_AUTOMATION = 'Mesures du jour'
+
+/** Un envoi de « Mesures du jour » : le nom reçu, sans tenir compte de la casse ni des espaces. */
+export function isHourlyAutomation(name: string | null): boolean {
+  if (name === null) return false
+  return name.trim().replace(/\s+/g, ' ').toLowerCase() === HOURLY_AUTOMATION.toLowerCase()
+}
+
+/**
+ * Le Bilan attend-il la montre (spec raccord Apple Santé, §9.5, tranché le 11/12/2026) ? Oui tant
+ * que rien n'est arrivé depuis minuit, et aussi tant que les nuits n'ont pas été renvoyées depuis
+ * minuit : « Mesures du jour » porte la veille entière mais pas la nuit de samedi à dimanche, que
+ * seul un autre envoi (« Mesures », les 7 jours précédents) apporte. Chaque attente cesse 48 h après
+ * le dernier envoi qui la lèverait (syncState) : le Bilan ne reste jamais bloqué.
+ */
+export function waitsForWatch(health: HealthInput | undefined, now: Date): boolean {
+  if (!health) return false
+  const nightsSyncAt = health.lastNightsSyncAt === undefined ? health.lastSyncAt : health.lastNightsSyncAt
+  return syncState(health.lastSyncAt, now) === 'waiting' || syncState(nightsSyncAt, now) === 'waiting'
 }

@@ -1,6 +1,7 @@
 import type { Json } from '../../lib/database.types'
 import type { ProposalContent, ProposalRecord, ProposalStatus } from '../../lib/domain/proposals'
 import type { Signal } from '../../lib/domain/signals'
+import { isHourlyAutomation } from '../../lib/domain/health'
 import { HEALTH_METRICS, type HealthMetric } from '../../lib/domain/healthMetrics'
 import { addDays, parisDay, parisInstant } from '../../lib/domain/week'
 import { reviewPeriod, type ReviewData, type WeekStats } from '../../lib/domain/weeklyReview'
@@ -32,6 +33,13 @@ const LOOKBACK_DAYS = 42
  */
 export const HEALTH_LOOKBACK_DAYS = 63
 
+/**
+ * Envois relus pour trouver le dernier hors « Mesures du jour » : cent envois toutes les heures
+ * couvrent plus de quatre jours, bien au-delà des 48 h d'attente du Bilan. Plus loin, les nuits ne
+ * retiennent plus le Bilan.
+ */
+const SYNC_WINDOW = 100
+
 const isHealthMetric = (metric: string): metric is HealthMetric =>
   (HEALTH_METRICS as readonly string[]).includes(metric)
 
@@ -48,13 +56,15 @@ export async function fetchReviewData(
       .from('health_workouts')
       .select('kind, started_at, duration_s')
       .gte('started_at', `${healthSince}T00:00:00Z`),
-    // Une synchronisation vide (aucun jour reçu) ne prouve pas que la montre a parlé.
+    // Une synchronisation vide (aucun jour reçu) ne prouve pas que la montre a parlé. Les derniers
+    // envois : le plus récent dit la dernière synchronisation, le plus récent hors « Mesures du
+    // jour » si les nuits sont à jour (attente du Bilan, voir waitsForWatch).
     supabase
       .from('health_syncs')
-      .select('received_at')
+      .select('received_at, automation')
       .gt('days', 0)
       .order('received_at', { ascending: false })
-      .limit(1),
+      .limit(SYNC_WINDOW),
   ])
   const [profile, program, sessions, sets, nutrition, measurements, weighIns, tapes, catalogue] = await Promise.all([
     supabase.from('profile').select('protein_target_g').single(),
@@ -103,6 +113,7 @@ export async function fetchReviewData(
   if (sleep.error) throw sleep.error
   if (workouts.error) throw workouts.error
   if (syncs.error) throw syncs.error
+  const nightsSync = syncs.data.find((row) => !isHourlyAutomation(row.automation))
 
   const programExercises = program.data.flatMap((day) => day.program_exercises)
   const targets = Object.fromEntries(
@@ -164,6 +175,7 @@ export async function fetchReviewData(
         durationS: row.duration_s,
       })),
       lastSyncAt: syncs.data[0] ? new Date(syncs.data[0].received_at).toISOString() : null,
+      lastNightsSyncAt: nightsSync ? new Date(nightsSync.received_at).toISOString() : null,
     },
   }
   const names = Object.fromEntries(catalogue.data.map((row) => [row.slug, row.name]))

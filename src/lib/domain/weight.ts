@@ -1,4 +1,4 @@
-import { addDays, daysBetween, parisDay, parisHour } from './week.js'
+import { addDays, daysBetween, isoWeekday, parisDay, parisHour } from './week.js'
 
 export type DayPoint = { day: string; value: number }
 
@@ -117,6 +117,19 @@ export function movingAverage(points: DayPoint[], windowDays: number): DayPoint[
     const sum = inWindow.reduce((total, other) => total + other.value, 0)
     return { day: point.day, value: sum / inWindow.length }
   })
+}
+
+/**
+ * Mini-courbe du poids dans Parcourir : un point par semaine (du lundi au dimanche), la moyenne
+ * glissante sur 7 jours au dernier jour pesé de la semaine, les `count` dernières semaines. Avec une
+ * pesée par semaine, ce sont les pesées elles-mêmes (moins de 7 jours d'écart : leur moyenne, comme
+ * la courbe de l'écran Corps) ; avec une pesée du matin par jour, la moyenne de chaque semaine, sans
+ * l'écart d'un jour à l'autre (conception, décision 7, 11/12/2026).
+ */
+export function weeklyPoints(points: DayPoint[], count: number): DayPoint[] {
+  const byWeek = new Map<string, DayPoint>()
+  for (const point of movingAverage(points, 7)) byWeek.set(addDays(point.day, 1 - isoWeekday(point.day)), point)
+  return [...byWeek.values()].slice(-count)
 }
 
 /**

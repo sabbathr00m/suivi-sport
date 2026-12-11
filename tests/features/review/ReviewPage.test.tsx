@@ -383,6 +383,16 @@ test('pendant l’attente, propose d’établir le bilan sans attendre', async (
   expect(establishNow).toHaveBeenCalledTimes(1)
 })
 
+test('montre à jour depuis minuit mais pas les nuits : l’attente dit ce qui manque', () => {
+  setHook({ waitingForSync: true, sync: 'fresh', proposals: [] })
+
+  show()
+
+  const reading = screen.getByRole('region', { name: 'Lecture de la semaine' })
+  expect(within(reading).getByText('En attente des nuits de la montre (envoi « Mesures »)…')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Établir le bilan sans attendre' })).toBeInTheDocument()
+})
+
 test('avertit quand la montre n’a rien envoyé depuis 2 jours', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(date)

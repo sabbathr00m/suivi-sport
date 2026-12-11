@@ -3,7 +3,9 @@ import {
   daysSinceSync,
   healthSignals,
   healthStats,
+  isHourlyAutomation,
   syncState,
+  waitsForWatch,
   type HealthDay,
   type HealthInput,
 } from '../../src/lib/domain/health'
@@ -185,4 +187,40 @@ test('au plus 20 types d activité sont gardés, de 80 caractères au plus', () 
   expect(kept).toHaveLength(20)
   expect(kept.every((workout) => workout.kind.length <= 80)).toBe(true)
   expect(kept[0].minutes).toBeGreaterThanOrEqual(kept[19].minutes)
+})
+
+test('un envoi de « Mesures du jour » se reconnaît à son nom, sans tenir compte de la casse ni des espaces', () => {
+  expect(isHourlyAutomation('Mesures du jour')).toBe(true)
+  expect(isHourlyAutomation(' mesures  du Jour ')).toBe(true)
+  expect(isHourlyAutomation('Mesures')).toBe(false)
+  expect(isHourlyAutomation('Pesées')).toBe(false)
+  expect(isHourlyAutomation(null)).toBe(false)
+})
+
+// Lundi 21 décembre, 7 h 30 à Paris : « Mesures du jour » a envoyé à 7 h 05, « Mesures », qui porte
+// les nuits, dimanche à 8 h. La nuit de samedi à dimanche peut manquer : le Bilan attend.
+test('le Bilan attend un envoi d’après minuit qui porte les nuits, pas seulement « Mesures du jour »', () => {
+  const now = new Date('2026-12-21T06:30:00Z')
+  const health = (lastSyncAt: string | null, lastNightsSyncAt?: string | null): HealthInput => ({
+    daily: [],
+    nights: [],
+    workouts: [],
+    lastSyncAt,
+    ...(lastNightsSyncAt === undefined ? {} : { lastNightsSyncAt }),
+  })
+
+  expect(waitsForWatch(health('2026-12-21T06:05:00Z', '2026-12-20T07:00:00Z'), now)).toBe(true)
+  // « Mesures » est passée depuis minuit : plus d'attente.
+  expect(waitsForWatch(health('2026-12-21T06:05:00Z', '2026-12-21T06:05:00Z'), now)).toBe(false)
+  // Rien depuis minuit, de quelque sorte : la règle d'avant.
+  expect(waitsForWatch(health('2026-12-20T22:50:00Z', '2026-12-20T22:50:00Z'), now)).toBe(true)
+  // « Mesures » muette depuis plus de 48 h, ou jamais reçue : les nuits ne retiennent plus le Bilan.
+  expect(waitsForWatch(health('2026-12-21T06:05:00Z', '2026-12-19T05:00:00Z'), now)).toBe(false)
+  expect(waitsForWatch(health('2026-12-21T06:05:00Z', null), now)).toBe(false)
+  // Sans le dernier envoi des nuits (données lues ailleurs que pour le Bilan) : celui de toute sorte.
+  expect(waitsForWatch(health('2026-12-21T06:05:00Z'), now)).toBe(false)
+  expect(waitsForWatch(health('2026-12-20T19:00:00Z'), now)).toBe(true)
+  // Jamais synchronisée, ou pas de données de la montre : rien à attendre.
+  expect(waitsForWatch(health(null, null), now)).toBe(false)
+  expect(waitsForWatch(undefined, now)).toBe(false)
 })

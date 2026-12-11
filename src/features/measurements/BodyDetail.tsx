@@ -7,6 +7,7 @@ import { addDays, daysBetween, parisDay } from '../../lib/domain/week'
 import { movingAverage, type DayPoint } from '../../lib/domain/weight'
 import { formatDayMonth, formatNumber, formatShortDay, formatSigned } from '../../lib/format'
 import { DetailLayout } from '../browse/DetailLayout'
+import { ExplainButton } from '../explain/ExplainButton'
 import { domainOf, roundTicks } from '../browse/period'
 import { PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Skeleton } from '../../ui/Skeleton'
@@ -104,6 +105,18 @@ function lastBodyMeasures(measurements: Measurement[]): Measurement | null {
   return measurements.filter((row) => MEASURES.some(({ key }) => row[key] !== null)).at(-1) ?? null
 }
 
+/**
+ * Les mensurations telles qu'affichées, pour la question proposée au coach : il ne les reçoit pas
+ * dans ses données (« bras 36 cm, cuisse 58 cm, le 23/11 »).
+ */
+function shownBodyMeasures(body: Measurement): string {
+  const values = MEASURES.flatMap(({ key, label }) => {
+    const value = body[key]
+    return value === null ? [] : [`${label.toLowerCase()} ${formatNumber(value, 1)} cm`]
+  })
+  return `${values.join(', ')}, le ${formatShortDay(body.measuredOn)}`
+}
+
 /** Détail Corps (conception, §8.4 ; maquette 14:615). */
 export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   const today = parisDay(date)
@@ -153,9 +166,14 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
         <>
           {lastWeighIn && lastSmoothed ? (
             <section className="carte" aria-labelledby={weightId}>
-              <h2 id={weightId} className="carte__surtitre">
-                Poids du matin
-              </h2>
+              {/* Le « i » à côté du titre, pas dedans : la région reste nommée par le titre seul. Le
+                  coach reçoit déjà les pesées et le tour de taille : la question seule (11/12/2026). */}
+              <div className="titre-info">
+                <h2 id={weightId} className="carte__surtitre">
+                  Poids du matin
+                </h2>
+                <ExplainButton topic="poids" />
+              </div>
               <p className="carte__chiffre-unite">
                 <span className="carte__chiffre">{formatNumber(lastWeighIn.value, 1)}</span>
                 <span className="tuile__unite">kg</span>
@@ -216,9 +234,12 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
 
           {waist.lastCm !== null && (
             <section className="carte" aria-labelledby={waistId}>
-              <h2 id={waistId} className="carte__surtitre">
-                Tour de taille
-              </h2>
+              <div className="titre-info">
+                <h2 id={waistId} className="carte__surtitre">
+                  Tour de taille
+                </h2>
+                <ExplainButton topic="tour-de-taille" />
+              </div>
               <p className="carte__chiffre-unite">
                 <span className="carte__chiffre">{formatNumber(waist.lastCm, 1)}</span>
                 <span className="tuile__unite">cm</span>
@@ -237,9 +258,12 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
           {body && (
             <section className="carte" aria-labelledby={bodyId}>
               <div className="carte__entete">
-                <h2 id={bodyId} className="carte__titre-seul">
-                  Mensurations
-                </h2>
+                <div className="titre-info">
+                  <h2 id={bodyId} className="carte__titre-seul">
+                    Mensurations
+                  </h2>
+                  <ExplainButton topic="mensurations" shown={shownBodyMeasures(body)} />
+                </div>
                 <span className="texte-secondaire">{`le ${formatShortDay(body.measuredOn)}`}</span>
               </div>
               <table className="mensurations">

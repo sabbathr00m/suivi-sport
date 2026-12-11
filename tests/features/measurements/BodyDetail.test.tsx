@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../../src/features/measurements/measurementsApi', () => api)
 
 import { BodyDetail } from '../../../src/features/measurements/BodyDetail'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 import { weighInOf, type WeighInSource } from '../../../src/lib/domain/weight'
 
 // Lundi 30 novembre 2026, 8 h à Paris.
@@ -291,4 +292,53 @@ test('le poids d’Apple Santé seul, sans aucune autre mesure : les périodes e
   expect(screen.getByRole('radiogroup', { name: 'Période' })).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByRole('img')).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Tour de taille' })).not.toBeInTheDocument()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026). Le coach reçoit déjà les pesées et le tour de
+// taille : leur « i » ne transmet rien. Il ne reçoit pas les mensurations : leur « i » transmet celles
+// affichées, avec leur date.
+async function showInApp(explain = vi.fn()) {
+  const user = userEvent.setup()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />
+    </ExplainContext.Provider>,
+  )
+  await screen.findByText('Poids du matin')
+  return { user, explain }
+}
+
+test('dans l’app, un « i » par chiffre, hors des titres ; seules les mensurations transmettent leurs valeurs', async () => {
+  const { user, explain } = await showInApp()
+
+  // Les régions gardent le nom de leur titre : le « i » est à côté, pas dedans.
+  const weight = screen.getByRole('region', { name: 'Poids du matin' })
+  const waist = screen.getByRole('region', { name: 'Tour de taille' })
+  const body = screen.getByRole('region', { name: 'Mensurations' })
+  await user.click(within(weight).getByRole('button', { name: 'Comprendre : Poids' }))
+  await user.click(within(waist).getByRole('button', { name: 'Comprendre : Tour de taille' }))
+  await user.click(within(body).getByRole('button', { name: 'Comprendre : Mensurations' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'poids', shown: null },
+    { topic: 'tour-de-taille', shown: null },
+    { topic: 'mensurations', shown: 'bras 36 cm, cuisse 58 cm, poitrine 104 cm, le 23/11' },
+  ])
+  // La date reste à droite du titre, hors du « i ».
+  expect(within(body).getByText('le 23/11')).toBeInTheDocument()
+})
+
+test('une mensuration manquante ne s’écrit pas dans la question au coach', async () => {
+  api.fetchMeasurements.mockResolvedValue([measure('2026-11-23', 84.2, 92, { armCm: 36.5, chestCm: 104 })])
+  const { user, explain } = await showInApp()
+
+  await user.click(screen.getByRole('button', { name: 'Comprendre : Mensurations' }))
+
+  expect(explain).toHaveBeenCalledWith({ topic: 'mensurations', shown: 'bras 36,5 cm, poitrine 104 cm, le 23/11' })
+})
+
+test('hors de l’app, aucun « i »', async () => {
+  await show()
+
+  expect(screen.queryByRole('button', { name: /^Comprendre/ })).not.toBeInTheDocument()
 })

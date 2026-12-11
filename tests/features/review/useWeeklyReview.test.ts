@@ -199,6 +199,43 @@ test('après 48 h sans envoi, le bilan n attend plus', async () => {
   expect(api.requestReview).toHaveBeenCalledTimes(1)
 })
 
+// Lundi 21 décembre, 10 h à Paris : « Mesures du jour » a envoyé à 9 h 05, « Mesures », qui porte
+// les nuits, la veille à 8 h (11/12/2026).
+const withHourlySync = (lastNightsSyncAt: string | null): ReviewData => ({
+  ...stagnating,
+  health: { daily: [], nights: [], workouts: [], lastSyncAt: '2026-12-21T08:05:00Z', lastNightsSyncAt },
+})
+
+test('« Mesures du jour » seule depuis minuit : le bilan attend les nuits, la montre se dit à jour', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withHourlySync('2026-12-20T07:00:00Z'), names })
+
+  const { result } = await ready()
+
+  // La ligne de la montre lit le dernier envoi, de toute sorte : elle est à jour.
+  expect(result.current.sync).toBe('fresh')
+  expect(result.current.waitingForSync).toBe(true)
+  expect(api.requestReview).not.toHaveBeenCalled()
+
+  act(() => result.current.establishNow())
+
+  await waitFor(() => expect(api.requestReview).toHaveBeenCalledTimes(1))
+  expect(result.current.waitingForSync).toBe(false)
+})
+
+test('les nuits renvoyées depuis minuit, ou muettes depuis plus de 48 h : le bilan n’attend pas', async () => {
+  api.fetchReviewData.mockResolvedValue({ data: withHourlySync('2026-12-21T07:00:00Z'), names })
+  const first = await ready()
+  expect(first.result.current.waitingForSync).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+  first.unmount()
+
+  api.requestReview.mockClear()
+  api.fetchReviewData.mockResolvedValue({ data: withHourlySync('2026-12-19T07:00:00Z'), names })
+  const second = await ready()
+  expect(second.result.current.waitingForSync).toBe(false)
+  expect(api.requestReview).toHaveBeenCalledTimes(1)
+})
+
 test('les 48 h se comptent jusqu’à l’heure qu’il est, pas jusqu’à la date gardée pour la journée', async () => {
   // L'app reprise lundi à 0 h 30 garde cette date toute la journée ; le Bilan s'ouvre à 20 h,
   // 60 h après le dernier envoi de la montre (samedi, 8 h à Paris).

@@ -7,7 +7,7 @@ import { nightSeries } from '../../lib/domain/sleep'
 import { dayWord } from '../../lib/domain/today'
 import { weekProgress, type WeekDayState } from '../../lib/domain/training'
 import { addDays, parisDay } from '../../lib/domain/week'
-import type { DayPoint } from '../../lib/domain/weight'
+import { weeklyPoints, type DayPoint } from '../../lib/domain/weight'
 import { formatCount, formatHours, formatNumber, formatShortDay, formatSigned } from '../../lib/format'
 import { WEEKDAY_LETTERS } from '../../ui/weekdays'
 import type { HealthData } from '../health/healthApi'
@@ -92,7 +92,8 @@ export function buildBrowseModel({ today, program, health, nutrition, measuremen
             trendKgPerWeek === null
               ? `pesée du ${formatShortDay(lastWeighIn.day)}`
               : `${formatSigned(trendKgPerWeek)}${NBSP}kg par semaine`,
-          points: measurements.weighIns.slice(-8).map((point) => point.value),
+          // Huit semaines, une moyenne par semaine : pas l'écart d'un jour à l'autre des pesées du matin.
+          points: weeklyPoints(measurements.weighIns, 8).map((point) => point.value),
         }
       : { value: null, sub: 'Pas encore de pesée', points: [] },
     // Une journée pas encore lue (après minuit, hors réseau) n'a ni cible ni semaine : rien n'est

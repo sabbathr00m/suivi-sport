@@ -67,7 +67,7 @@ test('les données de la montre et la dernière synchronisation non vide sont lu
     health_daily: [{ day: '2026-12-20', metric: 'steps', value: 9000 }],
     health_sleep: [{ night: '2026-12-20', asleep_h: 7.5 }],
     health_workouts: [{ kind: 'Outdoor Walk', started_at: '2026-12-20T10:00:00+00:00', duration_s: 3600 }],
-    health_syncs: [{ received_at: '2026-12-21T05:12:00+00:00', days: 3 }],
+    health_syncs: [{ received_at: '2026-12-21T05:12:00+00:00', automation: 'Mesures', days: 3 }],
   })
 
   const { data } = await fetchReviewData(TODAY)
@@ -77,7 +77,45 @@ test('les données de la montre et la dernière synchronisation non vide sont lu
     nights: [{ night: '2026-12-20', asleepH: 7.5 }],
     workouts: [{ kind: 'Outdoor Walk', startedAt: '2026-12-20T10:00:00+00:00', durationS: 3600 }],
     lastSyncAt: '2026-12-21T05:12:00.000Z',
+    lastNightsSyncAt: '2026-12-21T05:12:00.000Z',
   })
+})
+
+test('le dernier envoi qui porte les nuits est le plus récent hors « Mesures du jour »', async () => {
+  // Lundi : « Mesures du jour » à 5 h 05 et 6 h 05 (Paris), « Mesures » la veille à 8 h.
+  Object.assign(backend.tables, {
+    health_daily: [],
+    health_sleep: [],
+    health_workouts: [],
+    health_syncs: [
+      { received_at: '2026-12-20T07:00:00+00:00', automation: 'Mesures', days: 7 },
+      { received_at: '2026-12-21T04:05:00+00:00', automation: 'Mesures du jour', days: 2 },
+      { received_at: '2026-12-21T05:05:00+00:00', automation: 'Mesures du jour', days: 2 },
+    ],
+  })
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.health?.lastSyncAt).toBe('2026-12-21T05:05:00.000Z')
+  expect(data.health?.lastNightsSyncAt).toBe('2026-12-20T07:00:00.000Z')
+  // Les envois vides restent écartés par le serveur ; les cent derniers suffisent.
+  const syncs = backend.requests.find((url) => url.pathname.endsWith('/health_syncs'))
+  expect(syncs?.searchParams.get('days')).toBe('gt.0')
+  expect(syncs?.searchParams.get('select')).toBe('received_at,automation')
+  expect(syncs?.searchParams.get('limit')).toBe('100')
+})
+
+test('un envoi sans nom d’automatisation porte les nuits ; aucun hors « Mesures du jour » : aucun', async () => {
+  Object.assign(backend.tables, {
+    health_daily: [],
+    health_sleep: [],
+    health_workouts: [],
+    health_syncs: [{ received_at: '2026-12-20T07:00:00+00:00', automation: null, days: 7 }],
+  })
+  expect((await fetchReviewData(TODAY)).data.health?.lastNightsSyncAt).toBe('2026-12-20T07:00:00.000Z')
+
+  backend.tables.health_syncs = [{ received_at: '2026-12-21T05:05:00+00:00', automation: 'Mesures du jour', days: 2 }]
+  expect((await fetchReviewData(TODAY)).data.health?.lastNightsSyncAt).toBeNull()
 })
 
 // Deux pesées par jour (11/12/2026) : le bilan lit le poids du matin de chaque jour.
