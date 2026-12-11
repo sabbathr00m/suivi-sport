@@ -146,10 +146,12 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   // avec son message, même sur un écran qui n'a rien pu lire (relecture du 11/12/2026).
   const shown = measurements.measurements.length + measurements.weighIns.length + measurements.evenings.length
   const firstLoad = measurements.loading && shown === 0
-  // Sans lecture réussie, les séries ne portent que les saisies de cet écran : rien n'y dit qu'une
-  // mesure manque ni quand vient la prochaine, et la lecture ratée reste signalée, avec « Réessayer ».
+  // Sans lecture réussie, les séries ne portent que les saisies de cet écran : la lecture ratée reste
+  // signalée, avec « Réessayer ». De même quand une relecture ratée n'a rien d'autre à montrer. Rien
+  // n'affirme alors qu'une mesure manque, ni quand vient la prochaine.
   const unread = !measurements.loaded
-  const loadFailed = unread && !measurements.loading
+  const loadFailed = !measurements.loading && (unread || (shown === 0 && measurements.error === LOAD_ERROR))
+  const unknown = unread || loadFailed
 
   return (
     <DetailLayout
@@ -159,7 +161,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       tone="corps"
       title="Corps"
       // Un choix de période seulement quand il y a des mesures à comparer.
-      periods={shown > 0 && !unread ? PERIODS : undefined}
+      periods={shown > 0 && !unknown ? PERIODS : undefined}
       period={period}
       onPeriod={setPeriod}
     >
@@ -200,7 +202,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 summary={`Poids du matin sur ${PERIOD_NAME[period]}, moyenne sur 7 jours : ${formatNumber(lastSmoothed.value, 1)} kg à la dernière pesée`}
               />
             </section>
-          ) : !unread ? (
+          ) : !unknown ? (
             <div className="carte">
               <h2 className="carte__titre-seul">
                 {measurements.evenings.length > 0 ? 'Pas encore de pesée du matin' : 'Pas encore de pesée'}
@@ -290,12 +292,12 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
             </section>
           )}
 
-          {measurements.error !== null && !(unread && measurements.error === LOAD_ERROR) && (
+          {measurements.error !== null && !(unknown && measurements.error === LOAD_ERROR) && (
             <p role="alert" className="message-erreur">
               {measurements.error}
             </p>
           )}
-          {!unread && (
+          {!unknown && (
             <p className="prochaine-pesee">
               {nextMeasureLine({
                 today,

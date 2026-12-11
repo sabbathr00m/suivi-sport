@@ -232,6 +232,24 @@ test('hors réseau, une mesure saisie sur l’écran qui n’a rien pu lire s’
   expect(screen.queryByRole('radio', { name: '3 mois' })).not.toBeInTheDocument()
 })
 
+test('base vide lue, puis relecture ratée au retour dans l’app : la carte « Réessayer » revient', async () => {
+  api.fetchMeasurements.mockResolvedValueOnce([])
+  render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
+  expect(await screen.findByText('Pas encore de pesée')).toBeInTheDocument()
+
+  api.fetchMeasurements.mockRejectedValueOnce(new Error('Failed to fetch'))
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+  expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+  expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+    'Les mesures n’ont pas pu être chargées.',
+  ])
+  expect(screen.queryByText('Pas encore de pesée')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Prochaine pesée/)).not.toBeInTheDocument()
+})
+
 test('après une lecture ratée, une mesure enregistrée relit l’historique', async () => {
   api.fetchMeasurements.mockRejectedValueOnce(new Error('Failed to fetch'))
   const user = userEvent.setup()
