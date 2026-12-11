@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json } from '../../src/lib/database.types.js'
+import { isMealTime } from '../../src/lib/domain/protein.js'
 import { isExpired } from '../../src/lib/domain/proposals.js'
 import { addDays, parisDay, parisInstant } from '../../src/lib/domain/week.js'
 import { dailyWeighIns, mergeByDay, morningWeighIns, weighInOf } from '../../src/lib/domain/weight.js'
@@ -31,6 +32,20 @@ function toMeals(value: Json): Meal[] {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
     const { label, grams } = item
     return typeof label === 'string' && typeof grams === 'number' ? [{ label, grams }] : []
+  })
+}
+
+/**
+ * Lit les saisies d'une journée comme `toMeals`, avec leur heure « HH:MM » quand elle est bien
+ * formée ; une heure mal formée est écartée, jamais le repas (heure des repas, 11/12/2026).
+ */
+function toEntries(value: Json): CoachSnapshot['nutrition'][number]['entries'] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
+    const { label, grams, time } = item
+    if (typeof label !== 'string' || typeof grams !== 'number') return []
+    return [isMealTime(time) ? { label, grams, time } : { label, grams }]
   })
 }
 
@@ -207,7 +222,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           proteinG: row.protein_g,
           targetMet: row.target_met,
           deviation: row.deviation_declared,
-          entries: toMeals(row.entries),
+          entries: toEntries(row.entries),
         })),
         morningWeights: mornings.reverse().map((point) => ({ day: point.day, kg: point.value })),
         eveningWeights: evenings.reverse().map((point) => ({ day: point.day, kg: point.value })),

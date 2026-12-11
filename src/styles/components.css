@@ -166,7 +166,7 @@
   touch-action: manipulation;
 }
 
-:is(.btn-principal, .btn-secondaire, .btn-lien, .pastille, .carte__detail, .retour, .segmente__option, .bouton-rond):active {
+:is(.btn-principal, .btn-secondaire, .btn-lien, .pastille, .carte__detail, .retour, .segmente__option, .bouton-rond, .bouton-info):active {
   transform: scale(0.97);
   opacity: 0.85;
 }
@@ -188,6 +188,52 @@
   background: var(--fond-carte);
   color: var(--action-teinte);
   cursor: pointer;
+}
+
+/* ---------- Bouton d'information (explication d'un chiffre, 11/12/2026) ---------- */
+/*
+ * Un « i » discret après le titre d'un chiffre : 28 px dessinés, 44 au toucher (§7.3). La marge
+ * de -4 px en hauteur n'agrandit pas la ligne du titre ; aucune sur les côtés, pour que la marge
+ * tactile de 8 px tienne dans l'écart de l'en-tête de carte sans passer sur « Voir le détail ».
+ */
+.bouton-info {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--texte-secondaire);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bouton-info::before {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  content: '';
+}
+
+/* Le titre d'un chiffre suivi de son bouton d'information, hors du titre lui-même. */
+.titre-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Explication d'un chiffre, dans sa feuille : trois paragraphes titrés. */
+.explication {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* ---------- Pastilles ---------- */

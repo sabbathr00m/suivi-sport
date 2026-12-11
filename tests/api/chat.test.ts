@@ -57,7 +57,24 @@ beforeAll(async () => {
 afterAll(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
+
+// Heure des repas (11/12/2026) : l'horloge du serveur, seule simulée, donne le jour et l'heure de
+// Paris. Lundi 30 novembre 2026, 16 h 10 à Paris ; le jeton, signé avant, reste valable.
+const NOW = new Date('2026-11-30T15:10:00Z')
+const NOTE = '[Ajouté par l’application : nous sommes le lundi 30 novembre 2026, il est 16\u00a0h\u00a010 à Paris.]'
+
+/** Le dernier message tel qu'il part : le texte de Brayan, point de cache, puis la note de l'application. */
+function said(text: string, note = NOTE) {
+  return {
+    role: 'user',
+    content: [
+      { type: 'text', text, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: note },
+    ],
+  }
+}
 
 type Output = {
   reply: string
@@ -78,6 +95,8 @@ function modelOutput(output: Partial<Output>) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   anthropic.callModel.mockReset()
   anthropic.callModel.mockResolvedValue(modelOutput({}))
   coach.loadSnapshot.mockReset()
@@ -101,7 +120,7 @@ test('le chat interroge le palier fast avec la séance, l exercice et ses altern
   expect(request.system).toContain('Presse à cuisses')
   expect(request.system).toContain('hack-squat')
   expect(request.system).toContain('goblet-squat')
-  expect(request.messages.at(-1)).toEqual({ role: 'user', content: 'La presse est prise' })
+  expect(request.messages.at(-1)).toEqual(said('La presse est prise'))
 })
 
 test('l historique de la conversation précède le nouveau message', async () => {
@@ -113,7 +132,13 @@ test('l historique de la conversation précède le nouveau message', async () =>
   await ask('Et s il est pris aussi ?', { history })
 
   const [, request] = anthropic.callModel.mock.calls[0]
-  expect(request.messages).toEqual([...history, { role: 'user', content: 'Et s il est pris aussi ?' }])
+  // Chaque message de Brayan part en bloc de texte : le début de la conversation reste celui que le
+  // tour précédent a mis en cache (heure des repas, 11/12/2026).
+  expect(request.messages).toEqual([
+    { role: 'user', content: [{ type: 'text', text: 'La presse est prise' }] },
+    history[1],
+    said('Et s il est pris aussi ?'),
+  ])
 })
 
 test('une demande de remplacement renvoie un exercice du même groupe musculaire', async () => {
@@ -333,6 +358,7 @@ test('les données de Brayan, lues avec son jeton, partent avec la question', as
   await ask('Je mange assez de protéines ?', { context: restDayContext })
 
   expect(coach.tokens).toEqual([bearer.slice('Bearer '.length)])
+  expect(coach.loadSnapshot).toHaveBeenCalledWith('2026-11-30')
   const [, request] = anthropic.callModel.mock.calls[0]
   expect(request.system).toContain('92,4 kg')
 })
@@ -390,4 +416,60 @@ test('une douleur ne déclenche ni lecture des données ni appel au modèle', as
 
   expect(coach.loadSnapshot).not.toHaveBeenCalled()
   expect(anthropic.callModel).not.toHaveBeenCalled()
+})
+
+// — Heure des repas (11/12/2026) : le coach sait quel jour et quelle heure il est à Paris —
+
+test('deux questions à une demi-heure d’écart : mêmes consignes, seule la note du dernier message change', async () => {
+  await ask('Il me reste combien de protéines ?', { context: restDayContext })
+  vi.setSystemTime(new Date('2026-11-30T15:41:00Z'))
+  const history = [
+    { role: 'user', content: 'Il me reste combien de protéines ?' },
+    { role: 'assistant', content: 'Encore 55 g.' },
+  ]
+  await ask('Et pour ce soir ?', { context: restDayContext, history })
+
+  const [[, first], [, second]] = anthropic.callModel.mock.calls
+  // Les consignes ne changent pas d'une minute à l'autre : leur cache reste valable.
+  expect(second.system).toBe(first.system)
+  expect(first.system).not.toContain('16\u00a0h')
+  expect(first.messages.at(-1)).toEqual(said('Il me reste combien de protéines ?'))
+  // Le message d'avant repart tel que le premier tour l'a mis en cache, sans sa note.
+  expect(second.messages[0]).toEqual({ role: 'user', content: [{ type: 'text', text: 'Il me reste combien de protéines ?' }] })
+  expect(second.messages.at(-1)).toEqual(
+    said('Et pour ce soir ?', '[Ajouté par l’application : nous sommes le lundi 30 novembre 2026, il est 16\u00a0h\u00a041 à Paris.]'),
+  )
+})
+
+test('minuit passé, l’écran encore à la veille : le serveur seul dit quel jour on est, et le dit', async () => {
+  vi.setSystemTime(new Date('2026-11-30T23:05:00Z')) // mardi 1er décembre, 0 h 05 à Paris
+
+  await ask('Je mange quoi ?', { context: exerciseContext }) // l'écran montre encore le lundi 30
+
+  expect(coach.loadSnapshot).toHaveBeenCalledWith('2026-12-01')
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages.at(-1)).toEqual(
+    said('Je mange quoi ?', '[Ajouté par l’application : nous sommes le mardi 1 décembre 2026, il est 0\u00a0h\u00a005 à Paris.]'),
+  )
+  expect(request.system).toContain('- Aujourd’hui : mardi 1 décembre 2026.')
+  expect(request.system).toContain('- L’écran de Brayan montre la journée du lundi 30 novembre 2026, pas celle d’aujourd’hui.')
+  expect(request.system).not.toContain('Aujourd’hui : lundi')
+})
+
+test('l’écran montre le jour même : pas de ligne en plus', async () => {
+  await ask('Je mange quoi ?', { context: exerciseContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('- Aujourd’hui : lundi 30 novembre 2026.')
+  expect(request.system).not.toContain('L’écran de Brayan')
+})
+
+test('les consignes disent d’où viennent la date et l’heure, et qu’un repas sans heure n’en a pas', async () => {
+  await ask('Je mange quoi ?', { context: restDayContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain(
+    'Le dernier message de Brayan se termine par une note de l’application : la date du jour et l’heure qu’il est à Paris.',
+  )
+  expect(request.system).toContain('Un repas noté sans heure n’a pas d’heure connue : ne la devinez pas.')
 })

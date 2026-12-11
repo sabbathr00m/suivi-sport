@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { DATE, night, silentWatch, watchData } from './fixtures'
@@ -8,6 +8,7 @@ const health = vi.hoisted(() => ({ useHealth: vi.fn() }))
 vi.mock('../../../src/features/health/useHealth', () => health)
 
 import { SleepDetail } from '../../../src/features/browse/SleepDetail'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 
 const onBack = vi.fn()
 
@@ -138,4 +139,69 @@ test('lecture en échec : le message et Réessayer, pas un faux « pas de donné
   expect(screen.queryByText('Pas de données de la montre sur cette période')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Réessayer' }))
   expect(reload).toHaveBeenCalled()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026). Le coach reçoit déjà la durée des nuits : la
+// moyenne ne transmet rien. Il ne reçoit ni les phases ni les horaires : leur « i » transmet ce qui
+// est affiché, les heures écrites à la française, avec des espaces insécables.
+const NBSP = '\u00a0'
+
+function showInApp() {
+  const explain = vi.fn()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <SleepDetail date={DATE} backLabel="Parcourir" onBack={onBack} />
+    </ExplainContext.Provider>,
+  )
+  return explain
+}
+
+const withNights = (nights: ReturnType<typeof watchData>['nights']) =>
+  health.useHealth.mockReturnValue({ loading: false, error: false, data: { ...watchData(), nights }, reload: vi.fn() })
+
+test('dans l’app : la moyenne, les phases de la nuit dernière et les horaires ont chacun leur « i »', async () => {
+  const user = userEvent.setup()
+  const explain = showInApp()
+
+  await user.click(screen.getByRole('button', { name: 'Comprendre : Sommeil' }))
+  const lastNight = screen.getByRole('region', { name: 'Nuit dernière' })
+  await user.click(within(lastNight).getByRole('button', { name: 'Comprendre : Phases du sommeil' }))
+  const times = screen.getByRole('region', { name: 'Horaires moyens' })
+  await user.click(within(times).getByRole('button', { name: 'Comprendre : Horaires de sommeil' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'sommeil', shown: null },
+    {
+      topic: 'phases-sommeil',
+      shown: 'nuit dernière, 6 h 40 endormi (éveil 12 min, paradoxal 1 h 22, léger 4 h 02, profond 1 h 04)',
+    },
+    { topic: 'horaires-sommeil', shown: `coucher 23${NBSP}h${NBSP}40, lever 6${NBSP}h${NBSP}50, du 23 au 29 novembre` },
+  ])
+})
+
+test('une nuit sans ses phases : son « i » explique le sommeil, sans chiffre transmis', async () => {
+  const user = userEvent.setup()
+  withNights([...watchData().nights.slice(0, -1), night('2026-11-29', 6.67)])
+  const explain = showInApp()
+
+  const lastNight = screen.getByRole('region', { name: 'Nuit dernière' })
+  expect(within(lastNight).queryByRole('button', { name: 'Comprendre : Phases du sommeil' })).not.toBeInTheDocument()
+  await user.click(within(lastNight).getByRole('button', { name: 'Comprendre : Sommeil' }))
+  expect(explain).toHaveBeenCalledWith({ topic: 'sommeil', shown: null })
+})
+
+test('horaires : celui qui manque est omis ; sans aucun des deux, rien n’est transmis', async () => {
+  const user = userEvent.setup()
+  withNights(watchData().nights.map((entry) => ({ ...entry, start: null })))
+  const explain = showInApp()
+
+  const times = () => screen.getByRole('region', { name: 'Horaires moyens' })
+  await user.click(within(times()).getByRole('button', { name: 'Comprendre : Horaires de sommeil' }))
+  expect(explain).toHaveBeenLastCalledWith({ topic: 'horaires-sommeil', shown: `lever 6${NBSP}h${NBSP}50, du 23 au 29 novembre` })
+
+  cleanup()
+  withNights(watchData().nights.map((entry) => ({ ...entry, start: null, end: null })))
+  const silent = showInApp()
+  await user.click(within(times()).getByRole('button', { name: 'Comprendre : Horaires de sommeil' }))
+  expect(silent).toHaveBeenLastCalledWith({ topic: 'horaires-sommeil', shown: null })
 })

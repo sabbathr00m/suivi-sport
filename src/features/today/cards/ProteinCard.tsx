@@ -3,6 +3,7 @@ import { formatNumber } from '../../../lib/format'
 import { SecondaryButton } from '../../../ui/Button'
 import { Card, CardHeader } from '../../../ui/Card'
 import { Icon } from '../../../ui/Icon'
+import { ExplainButton } from '../../explain/ExplainButton'
 import type { Meal } from '../../nutrition/nutritionApi'
 import type { TodayModel } from '../useTodayModel'
 
@@ -26,7 +27,14 @@ export function ProteinCard({ protein, onAddMeal, onOther, onPhoto, onCreateQuic
   const { total, target, floor, quickMeals, loaded } = protein
   return (
     <Card label="Protéines" id="carte-proteines">
-      <CardHeader icon="proteines" tone="proteines" title="Protéines" detail="Aujourd’hui" onOpen={onOpenDetail} />
+      <CardHeader
+        icon="proteines"
+        tone="proteines"
+        title="Protéines"
+        detail="Aujourd’hui"
+        onOpen={onOpenDetail}
+        info={<ExplainButton topic="proteines-jour" />}
+      />
       <div className="proteines">
         {/* Journée pas encore lue (après minuit, hors réseau) : ni total ni cible connus, l'anneau
             reste vide et ne dit rien d'atteint. */}

@@ -113,3 +113,26 @@ test.each([
     expect({ whileOneOpen, afterBoth: document.body.style.overflow }).toEqual({ whileOneOpen: 'hidden', afterBoth: before })
   },
 )
+
+// Explication d'un chiffre (item 8, 11/12/2026) : une feuille qui se lit avant d'agir place le
+// focus sur son panneau, nommé par son titre, et non sur son bouton du pied ; un lecteur d'écran
+// lit le texte avant « Demander au coach », et Entrée n'ouvre pas le chat par mégarde.
+test('avec initialFocus « panel », le focus va au panneau plutôt qu’au premier bouton', () => {
+  const footer = <button type="button">Demander au coach</button>
+  const byDefault = render(
+    <Sheet title="Pas" onClose={vi.fn()} footer={footer}>
+      <p>Explication</p>
+    </Sheet>,
+  )
+  // Par défaut, rien ne change : le premier élément focalisable, ici le bouton du pied.
+  expect(screen.getByRole('button', { name: 'Demander au coach' })).toHaveFocus()
+  byDefault.unmount()
+
+  render(
+    <Sheet title="Pas" onClose={vi.fn()} initialFocus="panel" footer={footer}>
+      <p>Explication</p>
+    </Sheet>,
+  )
+  expect(screen.getByRole('dialog', { name: 'Pas' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Demander au coach' })).not.toHaveFocus()
+})

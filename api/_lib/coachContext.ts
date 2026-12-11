@@ -1,5 +1,6 @@
-import { formatNumber, formatSigned, formatTimeOfDay } from '../../src/lib/format.js'
+import { formatHourMinute, formatNumber, formatSigned, formatTimeOfDay } from '../../src/lib/format.js'
 import type { HealthMetric } from '../../src/lib/domain/healthMetrics.js'
+import { inMealOrder } from '../../src/lib/domain/protein.js'
 import { mondayOf, programWeekOf, weekTarget } from '../../src/lib/domain/schedule.js'
 import { PLATEAU_WEEKS } from '../../src/lib/domain/signals.js'
 import { addDays, daysBetween, parisDay } from '../../src/lib/domain/week.js'
@@ -7,6 +8,8 @@ import { trendPoints, weightTrend } from '../../src/lib/domain/weight.js'
 import type { Proposal } from './schemas.js'
 
 export type Meal = { label: string; grams: number }
+/** Repas saisi : son heure de Paris « HH:MM », notée depuis le 11/12/2026, peut manquer (heure des repas). */
+export type MealEntry = Meal & { time?: string }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
@@ -27,7 +30,7 @@ export type CoachSnapshot = {
     quickMeals: Meal[]
   }
   /** Journées de protéines des 7 jours précédents et d'aujourd'hui, dans l'ordre des jours. */
-  nutrition: { day: string; proteinG: number; targetMet: boolean; deviation: boolean; entries: Meal[] }[]
+  nutrition: { day: string; proteinG: number; targetMet: boolean; deviation: boolean; entries: MealEntry[] }[]
   /**
    * Poids du matin des 6 dernières semaines, du plus récent au plus ancien (deux pesées par jour,
    * 11/12/2026) : la première pesée de la balance avant midi, ou la dernière saisie à la main de la
@@ -142,7 +145,13 @@ function describeToday({ today, nutrition, profile }: CoachSnapshot): string {
     const deviation = current?.deviation ? ' ; écart déclaré' : ''
     return `- Protéines aujourd’hui : rien de saisi, pour une cible de ${target}${deviation}.`
   }
-  const meals = current.entries.map((meal) => `${meal.label} ${fr(meal.grams)} g`)
+  // Dans l'ordre de la journée, chacun avec son heure. Un jour où des repas en ont une, ceux qui n'en
+  // ont pas le disent : le modèle ne leur en invente pas (heure des repas, 11/12/2026).
+  const timed = current.entries.some((meal) => meal.time !== undefined)
+  const meals = inMealOrder(current.entries).map(({ entry: meal }) => {
+    const time = meal.time !== undefined ? ` à ${formatHourMinute(meal.time)}` : timed ? ' sans heure notée' : ''
+    return `${meal.label} ${fr(meal.grams)} g${time}`
+  })
   const detail = meals.length === 0 ? '' : ` (${meals.join(', ')})`
   const deviation = current.deviation ? ' ; écart déclaré' : ''
   return `- Protéines aujourd’hui : ${fr(current.proteinG)} g sur ${target}${detail}${deviation}.`

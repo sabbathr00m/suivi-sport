@@ -1,4 +1,5 @@
 import { WEEK_STATE_LABEL, WEEKDAY_NAMES } from '../../../ui/weekdays'
+import { ExplainButton } from '../../explain/ExplainButton'
 import type { WeekDayState } from '../useTodayModel'
 
 type Props = {
@@ -11,7 +12,12 @@ type Props = {
 export function WeekPills({ week, doneCount, plannedCount }: Props) {
   return (
     <div className="semaine">
-      <span className="semaine__libelle">Cette semaine</span>
+      {/* Un seul élément avec son « i », placé en haut à gauche de la grille ; un bouton seul irait
+          sur une troisième ligne. Le coach reçoit déjà les séances : pas de chiffre transmis. */}
+      <span className="titre-info">
+        <span className="semaine__libelle">Cette semaine</span>
+        <ExplainButton topic="seances-semaine" />
+      </span>
       <ul className="semaine__jours">
         {week.map((day) => (
           <li

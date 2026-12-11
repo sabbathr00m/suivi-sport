@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import {
   isInWeek,
   isoWeekday,
+  parisClock,
   parisDay,
   parisHour,
   parisInstant,
@@ -61,4 +62,11 @@ test('parisHour donne l heure de Paris, en hiver comme en été', () => {
 test('parisInstant donne minuit à Paris d un jour, en instant UTC', () => {
   expect(parisInstant('2026-12-11')).toBe('2026-12-10T23:00:00.000Z')
   expect(parisInstant('2026-07-01')).toBe('2026-06-30T22:00:00.000Z')
+})
+
+// Heure des repas (11/12/2026) : une seule écriture « HH:MM » de l'heure de Paris.
+test('parisClock donne l heure de Paris d un instant, en hiver comme en été', () => {
+  expect(parisClock(sunday2350Paris)).toBe('23:50')
+  expect(parisClock(monday0005Paris)).toBe('00:05')
+  expect(parisClock(new Date('2026-07-01T10:00:00Z'))).toBe('12:00')
 })

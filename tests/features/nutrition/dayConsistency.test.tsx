@@ -149,10 +149,16 @@ vi.mock('../../../src/features/chat/chatApi', () => ({
 }))
 
 import App from '../../../src/App'
+import * as chatApi from '../../../src/features/chat/chatApi'
+import { COACH_QUESTION } from '../../../src/features/nutrition/ProteinDetail'
+import { parisDay } from '../../../src/lib/domain/week'
 
 const OMELETTE = { label: 'Omelette', grams: 25 }
 const SKYR = { label: 'Skyr', grams: 20 }
 const OTHER_30 = { label: 'Autre repas', grams: 30 }
+// Un repas ajouté dans l'app porte en plus l'heure de Paris (heure des repas, 11/12/2026) ; l'horloge
+// est la vraie, d'où une comparaison sur le nom et les grammes seulement.
+const added = (meal: { label: string; grams: number }) => expect.objectContaining(meal)
 
 beforeEach(() => {
   window.history.replaceState(null, '', '#')
@@ -189,7 +195,7 @@ test('P6 : un repas non enregistré sur la carte ne fait pas effacer les 30 g aj
   await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
 
   // Rien de ce qui a été saisi ne se perd : l'omelette, les 30 g et le Skyr en attente.
-  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, OTHER_30, SKYR])))
+  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, added(OTHER_30), added(SKYR)])))
   expect(db.row?.entries).toHaveLength(3)
   await waitFor(() => expect(screen.getByRole('img', { name: '75 g sur 120 g, plancher 100 g' })).toBeInTheDocument())
 })
@@ -210,7 +216,7 @@ test('P6 : un repas ajouté depuis Parcourir n’est pas effacé au retour sur l
   await user.click(screen.getByRole('button', { name: 'Retour : Parcourir' }))
   await user.click(tabs.getByRole('button', { name: 'Aujourd’hui' }))
 
-  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, OTHER_30, SKYR])))
+  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, added(OTHER_30), added(SKYR)])))
   expect(db.row?.entries).toHaveLength(3)
 })
 
@@ -229,7 +235,7 @@ test('P6 : un ajout en échec dans le détail repart au retour, au lieu d’êtr
   db.offline = false
   await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
 
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, OTHER_30]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(OTHER_30)]))
   await waitFor(() => expect(screen.getByRole('img', { name: '55 g sur 120 g, plancher 100 g' })).toBeInTheDocument())
 })
 
@@ -237,7 +243,7 @@ test('P6 : un repas récurrent touché pendant la relecture n’efface pas le re
   const user = await openApp()
 
   await addThirtyInDetail(user)
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, OTHER_30]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(OTHER_30)]))
 
   // Réseau lent : la relecture d'Aujourd'hui tarde.
   let release: () => void = () => {}
@@ -250,7 +256,7 @@ test('P6 : un repas récurrent touché pendant la relecture n’efface pas le re
   db.gate = null
   release()
 
-  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, OTHER_30, SKYR])))
+  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, added(OTHER_30), added(SKYR)])))
   expect(db.row?.entries).toHaveLength(3)
   await waitFor(() => expect(screen.getByRole('img', { name: '75 g sur 120 g, plancher 100 g' })).toBeInTheDocument())
 })
@@ -269,13 +275,13 @@ test('P6 : un repas encore en route quand le détail s’ouvre n’est ni masqu�
 
   db.writeGate = null
   releaseWrite()
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(SKYR)]))
 
   await user.type(field, '30')
   await user.click(screen.getByRole('button', { name: 'Ajouter' }))
   await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
 
-  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, SKYR, OTHER_30])))
+  await waitFor(() => expect(db.row?.entries).toEqual(expect.arrayContaining([OMELETTE, added(SKYR), added(OTHER_30)])))
   expect(db.row?.entries).toHaveLength(3)
   await waitFor(() => expect(screen.getByRole('img', { name: '75 g sur 120 g, plancher 100 g' })).toBeInTheDocument())
 })
@@ -293,7 +299,7 @@ test('M9 : l’écart déclaré à l’assistant reste après un repas ajouté s
   await user.click(within(dialog).getByRole('button', { name: 'Fermer' }))
   await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
 
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(SKYR)]))
   expect(db.row?.deviationDeclared).toBe(true)
 })
 
@@ -301,10 +307,34 @@ test('témoin : sans échec ni course, le repas du détail est bien relu au reto
   const user = await openApp()
 
   await addThirtyInDetail(user)
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, OTHER_30]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(OTHER_30)]))
   await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
 
   await waitFor(() => expect(screen.getByRole('img', { name: '55 g sur 120 g, plancher 100 g' })).toBeInTheDocument())
   await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
-  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, OTHER_30, SKYR]))
+  await waitFor(() => expect(db.row?.entries).toEqual([OMELETTE, added(OTHER_30), added(SKYR)]))
+})
+
+test('« Avis du coach » du détail Protéines ouvre l’assistant de la journée, la question dans le champ, envoyée seulement par « Envoyer »', async () => {
+  const user = await openApp()
+  vi.mocked(chatApi.ask).mockClear()
+
+  await user.click(screen.getByRole('button', { name: 'Autre repas' }))
+  await user.click(await screen.findByRole('button', { name: 'Avis du coach' }))
+
+  const dialog = await screen.findByRole('dialog', { name: 'Assistant' })
+  expect(within(dialog).getByRole('textbox', { name: 'Message' })).toHaveValue(COACH_QUESTION)
+  expect(chatApi.ask).not.toHaveBeenCalled()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Envoyer' }))
+
+  await waitFor(() =>
+    expect(chatApi.ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: COACH_QUESTION,
+        context: { kind: 'session', day: parisDay(new Date()), sessionName: null, exercise: null },
+      }),
+    ),
+  )
+  expect(api.saveDay).not.toHaveBeenCalled()
 })

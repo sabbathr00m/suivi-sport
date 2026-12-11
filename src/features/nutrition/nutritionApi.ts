@@ -1,11 +1,18 @@
 import type { Json } from '../../lib/database.types'
+import { isMealTime } from '../../lib/domain/protein'
 import { supabase } from '../../lib/supabase'
 
 export type Meal = { label: string; grams: number }
 
+/**
+ * Saisie du jour : un repas et son heure de Paris « HH:MM », notée à l'ajout (heure des repas,
+ * 11/12/2026). Absente des saisies plus anciennes et de celles réécrites par l'ancienne version.
+ */
+export type MealEntry = Meal & { time?: string }
+
 export type NutritionProfile = { proteinTargetG: number; quickMeals: Meal[] }
 
-export type NutritionDay = { entries: Meal[]; deviationDeclared: boolean }
+export type NutritionDay = { entries: MealEntry[]; deviationDeclared: boolean }
 
 export type SaveDayInput = NutritionDay & { day: string; proteinG: number; targetMet: boolean }
 
@@ -16,6 +23,20 @@ function toMeals(value: Json): Meal[] {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
     const { label, grams } = item
     return typeof label === 'string' && typeof grams === 'number' ? [{ label, grams }] : []
+  })
+}
+
+/**
+ * Lit les saisies d'une journée, comme `toMeals`, en gardant l'heure de chacune. Une heure mal formée
+ * ne fait perdre que l'heure, jamais le repas ; un repas sans heure n'a pas de clé `time`.
+ */
+function toEntries(value: Json): MealEntry[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
+    const { label, grams, time } = item
+    if (typeof label !== 'string' || typeof grams !== 'number') return []
+    return [isMealTime(time) ? { label, grams, time } : { label, grams }]
   })
 }
 
@@ -36,7 +57,7 @@ export async function fetchDay(day: string): Promise<NutritionDay | null> {
     .eq('day', day)
     .maybeSingle()
   if (error) throw error
-  return data && { entries: toMeals(data.entries), deviationDeclared: data.deviation_declared }
+  return data && { entries: toEntries(data.entries), deviationDeclared: data.deviation_declared }
 }
 
 export type ProteinRecord = { day: string; proteinG: number; targetMet: boolean }

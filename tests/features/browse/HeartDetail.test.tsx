@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { DATE, silentWatch, watchData } from './fixtures'
@@ -8,6 +8,7 @@ const health = vi.hoisted(() => ({ useHealth: vi.fn() }))
 vi.mock('../../../src/features/health/useHealth', () => health)
 
 import { HeartDetail } from '../../../src/features/browse/HeartDetail'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
 
 beforeEach(() => {
   health.useHealth.mockReturnValue({ loading: false, error: false, data: watchData(), reload: vi.fn() })
@@ -91,4 +92,54 @@ test('lecture en échec : le message et Réessayer, pas un faux « pas de donné
   expect(screen.queryByText('Pas encore de mesure de VO2 max')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Réessayer' }))
   expect(reload).toHaveBeenCalled()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026). Le coach reçoit déjà la fréquence au repos et
+// la variabilité : leur « i » ne transmet rien. Il ne reçoit pas la VO2 max : son « i » transmet la
+// dernière mesure et l'écart sur 8 semaines, comme affichés.
+function showInApp(explain = vi.fn()) {
+  render(
+    <ExplainContext.Provider value={explain}>
+      <HeartDetail date={DATE} backLabel="Parcourir" onBack={vi.fn()} />
+    </ExplainContext.Provider>,
+  )
+  return explain
+}
+
+test('dans l’app, un « i » par chiffre, hors des titres ; seule la VO2 max transmet son chiffre', async () => {
+  const user = userEvent.setup()
+  const explain = showInApp()
+
+  // Les régions gardent le nom de leur titre : le « i » est à côté, pas dedans.
+  const resting = screen.getByRole('region', { name: 'Fréquence au repos' })
+  const hrv = screen.getByRole('region', { name: 'Variabilité' })
+  const vo2 = screen.getByRole('region', { name: 'Forme cardio (VO2 max)' })
+  await user.click(within(resting).getByRole('button', { name: 'Comprendre : Fréquence au repos' }))
+  await user.click(within(hrv).getByRole('button', { name: 'Comprendre : Variabilité cardiaque' }))
+  await user.click(within(vo2).getByRole('button', { name: 'Comprendre : Forme cardio (VO2 max)' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'frequence-repos', shown: null },
+    { topic: 'variabilite', shown: null },
+    { topic: 'vo2max', shown: '41,2 ml/kg/min, +0,8 en 8 semaines' },
+  ])
+})
+
+test('VO2 max sans mesure d’il y a 8 semaines : la dernière seule ; sans aucune mesure : rien de transmis', async () => {
+  const user = userEvent.setup()
+  const withoutOld = watchData().daily.filter((entry) => !(entry.metric === 'vo2max' && entry.day === '2026-10-04'))
+  health.useHealth.mockReturnValue({ loading: false, error: false, data: watchData({ daily: withoutOld }), reload: vi.fn() })
+  const explain = showInApp()
+
+  await user.click(screen.getByRole('button', { name: 'Comprendre : Forme cardio (VO2 max)' }))
+  expect(explain).toHaveBeenLastCalledWith({ topic: 'vo2max', shown: '41,2 ml/kg/min' })
+
+  cleanup()
+  const none = watchData().daily.filter((entry) => entry.metric !== 'vo2max')
+  health.useHealth.mockReturnValue({ loading: false, error: false, data: watchData({ daily: none }), reload: vi.fn() })
+  showInApp(explain)
+
+  expect(screen.getByText('Pas encore de mesure de VO2 max')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Comprendre : Forme cardio (VO2 max)' }))
+  expect(explain).toHaveBeenLastCalledWith({ topic: 'vo2max', shown: null })
 })

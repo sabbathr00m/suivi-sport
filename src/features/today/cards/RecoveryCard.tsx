@@ -3,6 +3,7 @@ import { Card } from '../../../ui/Card'
 import { Icon } from '../../../ui/Icon'
 import { IconBadge } from '../../../ui/IconBadge'
 import { StatTile } from '../../../ui/StatTile'
+import { ExplainButton } from '../../explain/ExplainButton'
 import type { TodayModel } from '../useTodayModel'
 
 const WORD = { bonne: 'Bonne', 'moins-bonne': 'Moins bonne', inconnue: '—' } as const
@@ -21,6 +22,7 @@ export function RecoveryCard({ recovery }: { recovery: TodayModel['recovery'] })
         <div className="carte__titre">
           <IconBadge icon="recuperation" tone="coeur" />
           <h2>Récupération</h2>
+          <ExplainButton topic="recuperation" />
         </div>
         <span className={`etat etat--${recovery.state}`}>
           {recovery.state === 'bonne' && <Icon name="coche" size={14} />}
@@ -36,6 +38,7 @@ export function RecoveryCard({ recovery }: { recovery: TodayModel['recovery'] })
           value={valueOf(recovery.restingHr)}
           unit={recovery.restingHr.recent === null ? undefined : 'bpm'}
           sub={usualOf(recovery.restingHr)}
+          info={<ExplainButton topic="frequence-repos" />}
         />
         <StatTile
           icon="activite"
@@ -44,6 +47,7 @@ export function RecoveryCard({ recovery }: { recovery: TodayModel['recovery'] })
           value={valueOf(recovery.hrv)}
           unit={recovery.hrv.recent === null ? undefined : 'ms'}
           sub={usualOf(recovery.hrv)}
+          info={<ExplainButton topic="variabilite" />}
         />
       </div>
       <p className="carte__phrase">{recovery.sentence}</p>

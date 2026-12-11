@@ -1,6 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   fetchProfile: vi.fn(),
@@ -17,7 +17,10 @@ const photo = vi.hoisted(() => ({ estimateMeal: vi.fn(), shrinkPhoto: vi.fn() })
 vi.mock('../../../src/features/nutrition/mealPhotoApi', () => ({ estimateMeal: photo.estimateMeal }))
 vi.mock('../../../src/lib/photo/shrinkPhoto', () => ({ shrinkPhoto: photo.shrinkPhoto }))
 
-import { ProteinDetail } from '../../../src/features/nutrition/ProteinDetail'
+import { AskCoachContext } from '../../../src/features/chat/askCoachContext'
+import { ExplainContext } from '../../../src/features/explain/explainContext'
+import { createNutritionDays, NutritionDaysContext } from '../../../src/features/nutrition/nutritionDays'
+import { COACH_QUESTION, ProteinDetail } from '../../../src/features/nutrition/ProteinDetail'
 
 // Lundi 30 novembre 2026, 13 h à Paris.
 const date = new Date('2026-11-30T12:00:00Z')
@@ -314,4 +317,181 @@ test('la feuille des repas récurrents restée ouverte à minuit enregistre enco
     { label: 'Poulet', grams: 35 },
   ])
   expect(within(sheet).getByText('Poulet')).toBeInTheDocument()
+})
+
+// — Heure des repas (11/12/2026) : chaque saisie montre son heure, qui se corrige dans une feuille —
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const TIMED = [
+  { label: 'Poulet', grams: 40, time: '12:30' },
+  { label: 'Omelette', grams: 25 },
+  { label: 'Skyr', grams: 15, time: '08:15' },
+]
+
+/** Les boutons d'heure de « Saisies du jour », dans l'ordre de l'écran. */
+function timeButtons(): (string | null)[] {
+  const entries = screen.getByRole('region', { name: 'Saisies du jour' })
+  return within(entries)
+    .getAllByRole('button', { name: /l’heure/ })
+    .map((button) => button.getAttribute('aria-label'))
+}
+
+test('les saisies du jour suivent l’heure des repas, celles sans heure en tête', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  await show()
+
+  expect(timeButtons()).toEqual([
+    'Indiquer l’heure : Omelette',
+    'Changer l’heure : Skyr, 8\u00a0h\u00a015',
+    'Changer l’heure : Poulet, 12\u00a0h\u00a030',
+  ])
+  expect(screen.getByRole('button', { name: 'Indiquer l’heure : Omelette' })).toHaveTextContent('--:--')
+  expect(screen.getByRole('button', { name: 'Indiquer l’heure : Omelette' })).toHaveClass('btn-lien', 'saisies__heure')
+  expect(screen.getByRole('button', { name: 'Changer l’heure : Skyr, 8\u00a0h\u00a015' })).toHaveTextContent('8 h 15')
+})
+
+test('retirer vise le repas choisi, pas son rang à l’écran', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Retirer Skyr, 15 g' }))
+
+  expect(api.saveDay).toHaveBeenLastCalledWith(expect.objectContaining({ entries: [TIMED[0], TIMED[1]], proteinG: 65 }))
+})
+
+test('l’heure d’un repas se change dans sa feuille, à sa place, et la liste se remet dans l’ordre', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Changer l’heure : Skyr, 8\u00a0h\u00a015' }))
+  const sheet = screen.getByRole('dialog', { name: 'Heure du repas' })
+  const field = within(sheet).getByLabelText('Heure')
+  await user.clear(field)
+  await user.type(field, '13:15')
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer' }))
+
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({ entries: [TIMED[0], TIMED[1], { label: 'Skyr', grams: 15, time: '13:15' }], proteinG: 80 }),
+  )
+  expect(screen.queryByRole('dialog', { name: 'Heure du repas' })).not.toBeInTheDocument()
+  expect(screen.getByText('Heure enregistrée : Skyr, 13 h 15')).toHaveAttribute('role', 'status')
+  expect(timeButtons()).toEqual([
+    'Indiquer l’heure : Omelette',
+    'Changer l’heure : Poulet, 12\u00a0h\u00a030',
+    'Changer l’heure : Skyr, 13\u00a0h\u00a015',
+  ])
+})
+
+test('un repas noté sans heure en reçoit une', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Indiquer l’heure : Omelette' }))
+  await user.type(within(screen.getByRole('dialog', { name: 'Heure du repas' })).getByLabelText('Heure'), '07:30')
+  await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({ entries: [TIMED[0], { label: 'Omelette', grams: 25, time: '07:30' }, TIMED[2]] }),
+  )
+  expect(timeButtons()[0]).toBe('Changer l’heure : Omelette, 7\u00a0h\u00a030')
+})
+
+test('minuit passé, la feuille d’heure restée ouverte se ferme sans rien enregistrer', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  const user = userEvent.setup()
+  const { rerender } = render(<ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />)
+  await user.click(await screen.findByRole('button', { name: 'Changer l’heure : Skyr, 8\u00a0h\u00a015' }))
+  expect(screen.getByRole('dialog', { name: 'Heure du repas' })).toBeInTheDocument()
+
+  slowNextDay()
+  rerender(<ProteinDetail date={nextMorning} backLabel="Aujourd’hui" onBack={onBack} />)
+
+  expect(screen.queryByRole('dialog', { name: 'Heure du repas' })).not.toBeInTheDocument()
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('une journée relue sans le repas ouvert ferme sa feuille : l’heure ne va jamais sur un autre repas', async () => {
+  api.fetchDay.mockResolvedValue({ entries: TIMED, deviationDeclared: false })
+  const days = createNutritionDays()
+  const user = userEvent.setup()
+  render(
+    <NutritionDaysContext.Provider value={days}>
+      <ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />
+    </NutritionDaysContext.Provider>,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Changer l’heure : Skyr, 8\u00a0h\u00a015' }))
+
+  // Le Skyr a été retiré ailleurs (sur l'ordinateur) : la journée relue ne l'a plus.
+  api.fetchDay.mockResolvedValue({ entries: [TIMED[0], TIMED[1]], deviationDeclared: false })
+  await act(async () => days.day('2026-11-30').read())
+
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Heure du repas' })).not.toBeInTheDocument())
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('un repas ajouté maintenant porte l’heure de Paris, et la liste la montre', async () => {
+  // L'horloge seule est simulée : lundi 30 novembre, 13 h à Paris, le jour de l'écran.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date)
+  const user = await show()
+
+  await user.click(screen.getByRole('button', { name: 'Skyr, 15 g' }))
+
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({ entries: [...ENTRIES, { label: 'Skyr', grams: 15, time: '13:00' }] }),
+  )
+  expect(screen.getByRole('button', { name: 'Changer l’heure : Skyr, 13\u00a0h\u00a000' })).toHaveTextContent('13 h 00')
+})
+
+test('« Avis du coach » propose la question dans l’assistant, sans rien enregistrer, même avant le premier repas', async () => {
+  api.fetchDay.mockResolvedValue(null)
+  const ask = vi.fn()
+  const user = userEvent.setup()
+  render(
+    <AskCoachContext.Provider value={ask}>
+      <ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />
+    </AskCoachContext.Provider>,
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Avis du coach' }))
+
+  expect(COACH_QUESTION).toBe('Que me conseillez-vous pour atteindre ma cible de protéines aujourd’hui ?')
+  expect(ask).toHaveBeenCalledWith(COACH_QUESTION)
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('écran seul, hors de l’app : pas de bouton « Avis du coach »', async () => {
+  await show()
+
+  expect(screen.queryByRole('button', { name: 'Avis du coach' })).not.toBeInTheDocument()
+})
+
+// Explication de chaque chiffre (item 8, 11/12/2026) : le coach reçoit déjà les protéines ; les « i »
+// ne transmettent aucun chiffre. Celui de l'anneau est hors des chiffres masqués aux lecteurs d'écran.
+test('dans l’app, l’anneau et les 7 derniers jours ont leur « i », sans chiffre transmis', async () => {
+  const explain = vi.fn()
+  const user = userEvent.setup()
+  render(
+    <ExplainContext.Provider value={explain}>
+      <ProteinDetail date={date} backLabel="Aujourd’hui" onBack={onBack} />
+    </ExplainContext.Provider>,
+  )
+  await screen.findByRole('button', { name: 'Skyr, 15 g' })
+
+  const ring = within(screen.getByRole('region', { name: 'Protéines du jour' })).getByRole('button', {
+    name: 'Comprendre : Protéines du jour',
+  })
+  expect(ring.closest('[aria-hidden="true"]')).toBeNull()
+  await user.click(ring)
+  const week = screen.getByRole('region', { name: '7 derniers jours' })
+  expect(within(week).getByText('3 jours à la cible')).toBeInTheDocument()
+  await user.click(within(week).getByRole('button', { name: 'Comprendre : Jours à la cible' }))
+
+  expect(explain.mock.calls.map(([request]) => request)).toEqual([
+    { topic: 'proteines-jour', shown: null },
+    { topic: 'proteines-semaine', shown: null },
+  ])
 })

@@ -7,6 +7,14 @@ export function parisDay(d: Date): string {
   return formatInTimeZone(d, TIME_ZONE, 'yyyy-MM-dd')
 }
 
+/**
+ * Heure de Paris d'un instant, au format `HH:MM` : la seule écriture de l'heure en chiffres,
+ * celle des repas et des synchronisations (heure des repas, 11/12/2026).
+ */
+export function parisClock(d: Date): string {
+  return formatInTimeZone(d, TIME_ZONE, 'HH:mm')
+}
+
 /** Heure à Paris, de 0 à 23. */
 export function parisHour(d: Date): number {
   return Number(formatInTimeZone(d, TIME_ZONE, 'H'))

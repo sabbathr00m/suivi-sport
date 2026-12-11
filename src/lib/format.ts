@@ -1,6 +1,5 @@
 // Extensions explicites : ce module est aussi chargé par la fonction serveur (api/review.ts), en ESM natif.
-import { formatInTimeZone } from 'date-fns-tz'
-import { isoWeekday, TIME_ZONE } from './domain/week.js'
+import { isoWeekday, parisClock } from './domain/week.js'
 
 /** Nombre à la française : virgule décimale, au plus `digits` décimales, sans zéros inutiles. */
 export function formatNumber(value: number, digits = 2): string {
@@ -88,7 +87,7 @@ export function formatWeekRange(from: string, to: string): string {
 
 /** Heure de Paris d'un instant ISO : « 08:12 ». */
 export function formatClock(iso: string): string {
-  return formatInTimeZone(new Date(iso), TIME_ZONE, 'HH:mm')
+  return parisClock(new Date(iso))
 }
 
 /**
@@ -101,5 +100,5 @@ export function formatHourMinute(time: string): string {
 
 /** Heure de Paris d'un instant, à la française : « 14 h 05 » (espaces insécables). */
 export function formatTimeOfDay(instant: string | Date): string {
-  return formatHourMinute(formatInTimeZone(new Date(instant), TIME_ZONE, 'HH:mm'))
+  return formatHourMinute(parisClock(new Date(instant)))
 }

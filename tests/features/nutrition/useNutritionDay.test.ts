@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   fetchProfile: vi.fn(),
@@ -290,4 +290,146 @@ test('l’échec d’un envoi dépassé ne signale rien : la journée suivante e
   await act(async () => failFirst(new Error('Failed to fetch')))
 
   expect(result.current.saveFailed).toBe(false)
+})
+
+// — Heure des repas (11/12/2026) : chaque saisie porte l'heure de Paris, et elle se corrige —
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** L'horloge de l'iPhone, seule simulée : les attentes de la lecture restent réelles. */
+function clockAt(iso: string) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(iso))
+}
+
+test('un repas ajouté à la journée en cours prend l’heure de Paris, la saisie libre aussi', async () => {
+  clockAt('2026-11-18T11:30:00Z') // mercredi 18, 12 h 30 à Paris
+  const { result } = await ready()
+
+  act(() => result.current.addMeal({ label: 'Skyr', grams: 20 }))
+  act(() => result.current.addGrams(32))
+
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      entries: [
+        { label: 'Skyr', grams: 20, time: '12:30' },
+        { label: 'Autre repas', grams: 32, time: '12:30' },
+      ],
+    }),
+  )
+  expect(result.current.entries.at(-1)).toEqual({ label: 'Autre repas', grams: 32, time: '12:30' })
+})
+
+test('un repas ajouté à la veille restée affichée après minuit ne prend aucune heure', async () => {
+  clockAt('2026-11-18T23:10:00Z') // déjà jeudi 19, 0 h 10 à Paris
+  const { result } = await ready()
+
+  act(() => result.current.addMeal({ label: 'Skyr', grams: 20 }))
+
+  // Strictement : pas de clé `time`, rien de nul n'est écrit.
+  expect(api.saveDay.mock.lastCall?.[0].entries).toStrictEqual([{ label: 'Skyr', grams: 20 }])
+})
+
+const OMELETTE_8H = { label: 'Omelette', grams: 25, time: '08:00' }
+const SKYR = { label: 'Skyr', grams: 20 }
+
+test('l’heure d’un repas se change à sa place, sans toucher aux autres', async () => {
+  api.fetchDay.mockResolvedValue({ entries: [OMELETTE_8H, SKYR], deviationDeclared: false })
+  const { result } = await ready()
+
+  let saved: boolean | undefined
+  act(() => {
+    saved = result.current.setEntryTime(1, SKYR, '10:30')
+  })
+
+  expect(saved).toBe(true)
+  expect(api.saveDay).toHaveBeenLastCalledWith({
+    day: '2026-11-18',
+    entries: [OMELETTE_8H, { label: 'Skyr', grams: 20, time: '10:30' }],
+    proteinG: 45,
+    targetMet: false,
+    deviationDeclared: false,
+  })
+  expect(result.current.entries).toEqual([OMELETTE_8H, { label: 'Skyr', grams: 20, time: '10:30' }])
+})
+
+test.each(['25:00', '', '8:15'])('une heure mal formée est refusée, rien ne part (« %s »)', async (time) => {
+  api.fetchDay.mockResolvedValue({ entries: [OMELETTE_8H, SKYR], deviationDeclared: false })
+  const { result } = await ready()
+
+  let saved: boolean | undefined
+  act(() => {
+    saved = result.current.setEntryTime(0, OMELETTE_8H, time)
+  })
+
+  expect(saved).toBe(false)
+  expect(api.saveDay).not.toHaveBeenCalled()
+  expect(result.current.entries).toEqual([OMELETTE_8H, SKYR])
+})
+
+test('une place qui ne porte plus le repas ouvert est refusée : l’heure n’atterrit jamais sur un autre repas', async () => {
+  api.fetchDay.mockResolvedValue({ entries: [OMELETTE_8H, { label: 'Poulet', grams: 45 }], deviationDeclared: false })
+  const { result } = await ready()
+
+  const results: boolean[] = []
+  act(() => {
+    // Le Skyr ouvert a disparu de la journée relue : un autre repas est à sa place, ou plus rien.
+    results.push(result.current.setEntryTime(1, SKYR, '10:30'))
+    results.push(result.current.setEntryTime(5, SKYR, '10:30'))
+    // Même repas, mais son heure a changé entre-temps.
+    results.push(result.current.setEntryTime(0, { label: 'Omelette', grams: 25 }, '09:00'))
+  })
+
+  expect(results).toEqual([false, false, false])
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('une heure inchangée n’écrit rien', async () => {
+  api.fetchDay.mockResolvedValue({ entries: [OMELETTE_8H, SKYR], deviationDeclared: false })
+  const { result } = await ready()
+
+  let saved: boolean | undefined
+  act(() => {
+    saved = result.current.setEntryTime(0, OMELETTE_8H, '08:00')
+  })
+
+  expect(saved).toBe(true)
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('avant la première lecture réussie, aucune heure ne s’enregistre', async () => {
+  api.fetchDay.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = renderHook(() => useNutritionDay(date))
+  await waitFor(() => expect(result.current.loadFailed).toBe(true))
+
+  let saved: boolean | undefined
+  act(() => {
+    saved = result.current.setEntryTime(0, SKYR, '10:30')
+  })
+
+  expect(saved).toBe(false)
+  expect(api.saveDay).not.toHaveBeenCalled()
+})
+
+test('une heure changée pendant une relecture compte, et la relecture ne l’efface pas', async () => {
+  api.fetchDay.mockResolvedValue({ entries: [OMELETTE_8H, SKYR], deviationDeclared: false })
+  const { result } = await ready()
+  let resolveDay: (day: { entries: (typeof SKYR)[]; deviationDeclared: boolean }) => void = () => {}
+  api.fetchDay.mockImplementationOnce(() => new Promise((resolve) => (resolveDay = resolve)))
+
+  act(() => result.current.retry())
+  expect(result.current.loading).toBe(true)
+  act(() => {
+    result.current.setEntryTime(1, SKYR, '10:30')
+  })
+
+  // La relecture répond avec la journée d'avant le changement : elle ne l'efface pas.
+  await act(async () => resolveDay({ entries: [OMELETTE_8H, SKYR], deviationDeclared: false }))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.entries).toEqual([OMELETTE_8H, { label: 'Skyr', grams: 20, time: '10:30' }])
+  expect(api.saveDay).toHaveBeenLastCalledWith(
+    expect.objectContaining({ entries: [OMELETTE_8H, { label: 'Skyr', grams: 20, time: '10:30' }] }),
+  )
 })

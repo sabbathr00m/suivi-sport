@@ -54,6 +54,18 @@
   opacity: 1;
 }
 
+/* Champ d'heure (heure des repas, 11/12/2026) : iOS dessine son propre contrôle, écrase un champ
+   d'heure vide et centre sa valeur ; il garde ici la hauteur et l'alignement des autres champs. */
+.champ__saisie[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 1.5em;
+}
+
+.champ__saisie[type='time']::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 .champ__unite {
   flex: none;
   color: var(--texte-secondaire);
@@ -196,6 +208,12 @@
   flex-direction: row;
   align-items: center;
   gap: 16px;
+}
+
+/* Le « i » de l'anneau, en haut à droite de la carte (explication d'un chiffre, 11/12/2026). */
+.proteines-jour > .bouton-info {
+  align-self: flex-start;
+  margin-left: auto;
 }
 
 .proteines-jour__chiffres {
@@ -348,6 +366,14 @@
 }
 
 .saisies__grammes {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Heure du repas en tête de ligne : une colonne alignée, touchable sur 44 points
+   (heure des repas, 11/12/2026). */
+.saisies__heure {
+  flex: none;
+  min-width: 4.5em;
   font-variant-numeric: tabular-nums;
 }
 
