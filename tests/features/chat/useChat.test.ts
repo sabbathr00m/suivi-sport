@@ -241,3 +241,17 @@ test('ouvert sur une proposition, le chat la transmet et y rattache les messages
   })
   expect(chat.saveMessages).toHaveBeenCalledWith(expect.any(Array), 'p1')
 })
+
+test('une question proposée ne part jamais seule, ni vers le serveur', async () => {
+  const { result } = await ready({ ...fromExercise, exerciseId: null, draft: 'Que dit ma variabilité cardiaque ?' })
+
+  expect(chat.ask).not.toHaveBeenCalled()
+
+  await act(() => result.current.send('Autre question'))
+
+  expect(chat.ask).toHaveBeenCalledWith({
+    message: 'Autre question',
+    history: [],
+    context: { kind: 'session', day: '2026-11-30', sessionName: 'Bas du corps A', exercise: null },
+  })
+})

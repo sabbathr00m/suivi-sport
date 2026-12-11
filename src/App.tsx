@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LoginPage } from './features/auth/LoginPage'
 import { ProfileSheet } from './features/auth/ProfileSheet'
 import { useSession } from './features/auth/useSession'
@@ -7,6 +7,7 @@ import { BrowsePage } from './features/browse/BrowsePage'
 import { HeartDetail } from './features/browse/HeartDetail'
 import { SleepDetail } from './features/browse/SleepDetail'
 import { TrainingDetail } from './features/browse/TrainingDetail'
+import { AskCoachContext } from './features/chat/askCoachContext'
 import { ChatPanel } from './features/chat/ChatPanel'
 import type { ChatContext } from './features/chat/types'
 import { BodyDetail } from './features/measurements/BodyDetail'
@@ -110,6 +111,33 @@ function SessionLogProvider({ date, children }: { date: Date; children: ReactNod
   return <SessionLogContext.Provider value={value}>{children}</SessionLogContext.Provider>
 }
 
+/**
+ * « Demander au coach » depuis n'importe quel écran, pages de détail comprises : l'assistant de la
+ * journée s'ouvre avec le même contexte que l'en-tête d'Aujourd'hui (la séance commencée, sinon la
+ * suivante) et la question proposée dans le champ (11/12/2026). Composant à part : une série
+ * enregistrée ne redessine pas les écrans, ses enfants restant les mêmes éléments.
+ */
+function AskCoachProvider({
+  date,
+  onOpen,
+  children,
+}: {
+  date: Date
+  onOpen(context: ChatContext): void
+  children: ReactNode
+}) {
+  // Le journal partagé de la coquille : aucune lecture de plus.
+  const log = useSessionLog(date)
+  const day = parisDay(date)
+  const programDayId = log.day?.id ?? null
+  const sessionName = log.day?.name ?? null
+  const ask = useCallback(
+    (draft: string) => onOpen({ kind: 'session', day, programDayId, sessionName, exerciseId: null, draft }),
+    [onOpen, day, programDayId, sessionName],
+  )
+  return <AskCoachContext.Provider value={ask}>{children}</AskCoachContext.Provider>
+}
+
 function Shell({ email, today }: { email: string; today: Date }) {
   // Une seule copie de chaque journée de repas pour tous les écrans, mode séance compris.
   const [nutritionDays] = useState(createNutritionDays)
@@ -139,10 +167,15 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
     if (route.detail) document.documentElement.scrollTop = 0
   }, [route.detail])
 
-  // Un seul assistant, ouvert depuis Aujourd'hui, le mode séance ou le Bilan, avec le contexte de l'endroit.
+  // Un seul assistant, ouvert depuis Aujourd'hui, le mode séance, le Bilan ou « Demander au coach »,
+  // avec le contexte de l'endroit. Une nouvelle question proposée remonte le panneau.
   const assistantPanel = assistant && (
     <ChatPanel
-      key={assistant.kind === 'proposal' ? assistant.proposalId : `${assistant.day}:${assistant.exerciseId ?? ''}`}
+      key={
+        assistant.kind === 'proposal'
+          ? assistant.proposalId
+          : `${assistant.day}:${assistant.exerciseId ?? ''}:${assistant.draft ?? ''}`
+      }
       context={assistant}
       title={assistant.kind === 'proposal' ? 'En discuter' : 'Assistant'}
       onClose={() => setAssistant(null)}
@@ -153,63 +186,65 @@ function ShellScreens({ email, today }: { email: string; today: Date }) {
   const tabs = !route.session
 
   return (
-    <div className="coquille">
-      {!launchChecked && (
-        <LaunchCheck
-          date={today}
-          onDecide={(open) => {
-            setLaunchChecked(true)
-            if (open) openSession()
-          }}
-        />
-      )}
-      {sessionOpened && (
-        // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
-        // Remonté au changement de jour : rien de la veille ne s'affiche comme du jour.
-        <div hidden={!route.session}>
-          <SessionMode key={parisDay(today)} date={today} visible={route.session} onBack={back} onOpenAssistant={setAssistant} />
-        </div>
-      )}
-      <div className="ecran" hidden={!tabs || route.tab !== 'aujourdhui'}>
-        {/* Gardée montée sous un détail ; remontée au changement de jour, rien de la veille ne s'affiche comme du jour. */}
-        <div hidden={route.detail !== null}>
-          <TodayPage
-            key={parisDay(today)}
+    <AskCoachProvider date={today} onOpen={setAssistant}>
+      <div className="coquille">
+        {!launchChecked && (
+          <LaunchCheck
             date={today}
-            visible={tabs && route.tab === 'aujourdhui' && route.detail === null}
-            nav={{
-              startSession: openSession,
-              openDetail,
-              openBilan: () => openTab('bilan'),
-              openAssistant: setAssistant,
-              openProfile,
+            onDecide={(open) => {
+              setLaunchChecked(true)
+              if (open) openSession()
             }}
           />
-        </div>
-        {route.tab === 'aujourdhui' && route.detail && (
-          <DetailScreen detail={route.detail} date={today} backLabel="Aujourd’hui" onBack={back} />
         )}
-      </div>
-      <div className="ecran" hidden={!tabs || route.tab !== 'parcourir'}>
-        <div hidden={route.detail !== null}>
-          <BrowsePage
-            date={today}
-            onOpenDetail={openDetail}
-            onOpenProfile={openProfile}
-            visible={tabs && route.tab === 'parcourir' && route.detail === null}
-          />
-        </div>
-        {route.tab === 'parcourir' && route.detail && (
-          <DetailScreen detail={route.detail} date={today} backLabel="Parcourir" onBack={back} />
+        {sessionOpened && (
+          // Mode séance : plein écran, au-dessus des onglets, sans barre d'onglets (conception, §8.1).
+          // Remonté au changement de jour : rien de la veille ne s'affiche comme du jour.
+          <div hidden={!route.session}>
+            <SessionMode key={parisDay(today)} date={today} visible={route.session} onBack={back} onOpenAssistant={setAssistant} />
+          </div>
         )}
+        <div className="ecran" hidden={!tabs || route.tab !== 'aujourdhui'}>
+          {/* Gardée montée sous un détail ; remontée au changement de jour, rien de la veille ne s'affiche comme du jour. */}
+          <div hidden={route.detail !== null}>
+            <TodayPage
+              key={parisDay(today)}
+              date={today}
+              visible={tabs && route.tab === 'aujourdhui' && route.detail === null}
+              nav={{
+                startSession: openSession,
+                openDetail,
+                openBilan: () => openTab('bilan'),
+                openAssistant: setAssistant,
+                openProfile,
+              }}
+            />
+          </div>
+          {route.tab === 'aujourdhui' && route.detail && (
+            <DetailScreen detail={route.detail} date={today} backLabel="Aujourd’hui" onBack={back} />
+          )}
+        </div>
+        <div className="ecran" hidden={!tabs || route.tab !== 'parcourir'}>
+          <div hidden={route.detail !== null}>
+            <BrowsePage
+              date={today}
+              onOpenDetail={openDetail}
+              onOpenProfile={openProfile}
+              visible={tabs && route.tab === 'parcourir' && route.detail === null}
+            />
+          </div>
+          {route.tab === 'parcourir' && route.detail && (
+            <DetailScreen detail={route.detail} date={today} backLabel="Parcourir" onBack={back} />
+          )}
+        </div>
+        <div className="ecran" hidden={!tabs || route.tab !== 'bilan'}>
+          {/* Gardé monté pour ses chiffres ; l'analyse ne part que l'onglet affiché (conception, §8.5). */}
+          <ReviewPage date={today} active={tabs && route.tab === 'bilan'} onOpenProfile={openProfile} onDiscuss={setAssistant} />
+        </div>
+        {tabs && <TabBar tab={route.tab} onChange={openTab} />}
+        {tabs && profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
+        {assistantPanel}
       </div>
-      <div className="ecran" hidden={!tabs || route.tab !== 'bilan'}>
-        {/* Gardé monté pour ses chiffres ; l'analyse ne part que l'onglet affiché (conception, §8.5). */}
-        <ReviewPage date={today} active={tabs && route.tab === 'bilan'} onOpenProfile={openProfile} onDiscuss={setAssistant} />
-      </div>
-      {tabs && <TabBar tab={route.tab} onChange={openTab} />}
-      {tabs && profileOpen && <ProfileSheet email={email} onClose={() => setProfileOpen(false)} />}
-      {assistantPanel}
-    </div>
+    </AskCoachProvider>
   )
 }

@@ -225,3 +225,53 @@ test('le bouton fermer ferme le panneau', async () => {
 
   expect(onClose).toHaveBeenCalled()
 })
+
+// « Demander au coach » (11/12/2026) : la question proposée attend dans le champ, rien ne part seul.
+const asked: ChatContext = {
+  kind: 'session',
+  day: '2026-11-30',
+  programDayId: 'd1',
+  sessionName: 'Bas du corps A',
+  exerciseId: null,
+  draft: 'Que dit ma variabilité cardiaque de ma récupération ?',
+}
+
+test('une question proposée attend dans le champ, à la place des amorces, sans partir seule', () => {
+  setHook({ exercise: null })
+
+  renderPanel(asked)
+
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue(
+    'Que dit ma variabilité cardiaque de ma récupération ?',
+  )
+  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+  // Le champ ne montre qu'une ligne : la question se relit en entier dans la feuille.
+  expect(
+    screen.getByText(
+      'Question proposée : « Que dit ma variabilité cardiaque de ma récupération ? » Modifiez-la dans le champ si besoin, puis envoyez-la.',
+    ),
+  ).toBeInTheDocument()
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('la question proposée part par « Envoyer », modifiée ou non, puis le champ se vide', async () => {
+  const user = userEvent.setup()
+  setHook({ exercise: null })
+  renderPanel(asked)
+
+  const field = screen.getByRole('textbox', { name: 'Message' })
+  await user.clear(field)
+  await user.type(field, 'Et ma fréquence au repos ?')
+  await user.click(screen.getByRole('button', { name: 'Envoyer' }))
+
+  expect(send).toHaveBeenCalledWith('Et ma fréquence au repos ?')
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+})
+
+test('sans question proposée, le champ est vide et les amorces restent', () => {
+  renderPanel({ ...asked, exerciseId: 'ex-presse', draft: undefined })
+
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'La machine est prise' })).toBeInTheDocument()
+  expect(screen.queryByText(/^Question proposée/)).not.toBeInTheDocument()
+})

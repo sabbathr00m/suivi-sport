@@ -90,3 +90,16 @@ export function formatWeekRange(from: string, to: string): string {
 export function formatClock(iso: string): string {
   return formatInTimeZone(new Date(iso), TIME_ZONE, 'HH:mm')
 }
+
+/**
+ * Heure `HH:MM` à la française, avec des espaces insécables pour ne jamais la couper en fin de
+ * ligne : « 08:05 » devient « 8 h 05 ». Une seule écriture des heures du jour dans l'app (11/12/2026).
+ */
+export function formatHourMinute(time: string): string {
+  return `${Number(time.slice(0, 2))}\u00a0h\u00a0${time.slice(3, 5)}`
+}
+
+/** Heure de Paris d'un instant, à la française : « 14 h 05 » (espaces insécables). */
+export function formatTimeOfDay(instant: string | Date): string {
+  return formatHourMinute(formatInTimeZone(new Date(instant), TIME_ZONE, 'HH:mm'))
+}

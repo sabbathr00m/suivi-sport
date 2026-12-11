@@ -20,6 +20,11 @@ export type ChatContext =
       programDayId: string | null
       sessionName: string | null
       exerciseId: string | null
+      /**
+       * Question proposée dans le champ à l'ouverture (« Demander au coach », « Avis du coach »,
+       * 11/12/2026) : jamais envoyée d'office, jamais transmise au serveur.
+       */
+      draft?: string
     }
   | {
       kind: 'proposal'

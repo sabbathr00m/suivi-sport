@@ -24,7 +24,10 @@ const ACTION_LABELS: Record<ChatAction['type'], string> = {
  */
 export function ChatPanel({ context, title, onClose }: Props) {
   const { exercise, messages, pending, error, send, confirm } = useChat(context)
-  const [draft, setDraft] = useState('')
+  // Question proposée par « Demander au coach » : elle attend dans le champ, rien ne part sans
+  // « Envoyer ». Le panneau est remonté par sa clé à chaque nouvelle question, l'état initial suffit.
+  const proposed = context.kind === 'session' ? (context.draft ?? '') : ''
+  const [draft, setDraft] = useState(proposed)
 
   function submit(text: string) {
     const trimmed = text.trim()
@@ -41,7 +44,8 @@ export function ChatPanel({ context, title, onClose }: Props) {
   }
 
   const alternatives = exercise?.alternatives ?? []
-  const showPrompts = context.kind === 'session' && messages.length === 0
+  // Une question proposée remplace les amorces.
+  const showPrompts = context.kind === 'session' && messages.length === 0 && proposed === ''
 
   return (
     <Sheet
@@ -95,6 +99,13 @@ export function ChatPanel({ context, title, onClose }: Props) {
             </li>
           ))}
         </ul>
+      )}
+
+      {/* Le champ ne montre qu'une ligne : la question proposée se relit ici en entier. */}
+      {messages.length === 0 && proposed !== '' && (
+        <p className="texte-secondaire">
+          Question proposée : « {proposed} » Modifiez-la dans le champ si besoin, puis envoyez-la.
+        </p>
       )}
 
       {/* En séance, les amorces disent déjà de quoi parler. */}
