@@ -1,6 +1,7 @@
-import { formatNumber, formatSigned } from '../../src/lib/format.js'
+import { formatNumber, formatSigned, formatTimeOfDay } from '../../src/lib/format.js'
+import type { HealthMetric } from '../../src/lib/domain/healthMetrics.js'
 import { mondayOf, programWeekOf, weekTarget } from '../../src/lib/domain/schedule.js'
-import { addDays, daysBetween } from '../../src/lib/domain/week.js'
+import { addDays, daysBetween, parisDay } from '../../src/lib/domain/week.js'
 import type { Proposal } from './schemas.js'
 
 export type Meal = { label: string; grams: number }
@@ -50,14 +51,39 @@ export type CoachSnapshot = {
       }[]
     }[]
   } | null
-  /** Mesures de la montre des 7 jours précédents : une valeur par jour (ou par nuit) mesuré. */
-  watch: { steps: number[]; sleepHours: number[]; restingHr: number[]; hrv: number[] }
+  /**
+   * Mesures de la montre des 7 jours précédents : une valeur par jour (ou par nuit) mesuré. La journée
+   * en cours est à part, partielle (« Mesures du jour », 11/12/2026) : ses valeurs et l'heure ISO du
+   * dernier envoi qui la portait, `null` si rien d'aujourd'hui n'est arrivé. `lastSyncAt` : dernier
+   * envoi reçu avec des mesures, quel que soit le jour, `null` s'il n'y en a jamais eu.
+   */
+  watch: {
+    steps: number[]
+    sleepHours: number[]
+    restingHr: number[]
+    hrv: number[]
+    today: { at: string; values: Partial<Record<WatchTodayMetric, number>> } | null
+    lastSyncAt: string | null
+  }
   lastReview: { weekOf: string; commentary: string[] } | null
   pendingProposals: PendingProposal[]
 }
 
 /** Jours précédant la question que le coach voit en détail. */
 export const COACH_WINDOW_DAYS = 7
+
+/** Mesures de la journée en cours données au coach, dans l'ordre de sa ligne. */
+export const WATCH_TODAY_METRICS = [
+  'steps',
+  'distance_km',
+  'exercise_min',
+  'stand_hours',
+  'flights',
+  'resting_hr',
+  'hrv',
+] as const satisfies readonly HealthMetric[]
+
+export type WatchTodayMetric = (typeof WATCH_TODAY_METRICS)[number]
 
 const STATUS_LABELS = { done: 'faite', partial: 'commencée', skipped: 'manquée' } as const
 
@@ -235,6 +261,53 @@ function describeWatch({ watch }: CoachSnapshot): string {
   return `- Montre, 7 jours précédents : ${parts.join(' ; ')}.`
 }
 
+/** « aujourd’hui à 7 h 30 », « hier à 22 h 10 », « le sam. 28 nov. à 16 h 24 », heure de Paris. */
+function receivedWhen(instant: string, today: string): string {
+  const day = parisDay(new Date(instant))
+  const when = day === today ? 'aujourd’hui' : day === addDays(today, -1) ? 'hier' : `le ${shortDay(day)}`
+  return `${when} à ${formatTimeOfDay(instant)}`
+}
+
+function describeTodayMetric(metric: WatchTodayMetric, value: number): string {
+  const s = Math.round(value) > 1 ? 's' : ''
+  switch (metric) {
+    case 'steps':
+      return `${fr(value, 0)} pas`
+    case 'distance_km':
+      return `distance ${fr(value, 1)} km`
+    case 'exercise_min':
+      return `${fr(value, 0)} min d’exercice`
+    case 'stand_hours':
+      return `${fr(value, 0)} heure${s} debout`
+    case 'flights':
+      return `${fr(value, 0)} étage${s} monté${s}`
+    case 'resting_hr':
+      return `fréquence cardiaque au repos ${fr(value, 0)} bpm (provisoire)`
+    case 'hrv':
+      return `variabilité cardiaque ${fr(value, 0)} ms (provisoire)`
+  }
+}
+
+/**
+ * La journée en cours telle que reçue, partielle et datée, pour que le modèle ne la prenne jamais pour
+ * une journée finie (« Mesures du jour », 11/12/2026). Sans elle, l'heure du dernier envoi dit de quand
+ * datent les données de la montre.
+ */
+function describeWatchToday({ watch, today }: CoachSnapshot): string {
+  const received = watch.today
+  const parts = received
+    ? WATCH_TODAY_METRICS.flatMap((metric) => {
+        const value = received.values[metric]
+        return value === undefined ? [] : [describeTodayMetric(metric, value)]
+      })
+    : []
+  if (received && parts.length > 0) {
+    return `- Montre, aujourd’hui (journée en cours, chiffres partiels reçus à ${formatTimeOfDay(received.at)}) : ${parts.join(', ')}.`
+  }
+  if (watch.lastSyncAt === null) return '- Montre, aujourd’hui : rien reçu, aucun envoi de la montre pour l’instant.'
+  return `- Montre, aujourd’hui : rien reçu de la journée en cours pour l’instant ; dernier envoi reçu ${receivedWhen(watch.lastSyncAt, today)}.`
+}
+
 function describeProposal(proposal: PendingProposal): string {
   switch (proposal.kind) {
     case 'load':
@@ -277,6 +350,7 @@ export function describeCoach(snapshot: CoachSnapshot): string {
     describeTodaySets(snapshot),
     ...describeProgram(snapshot),
     describeWatch(snapshot),
+    describeWatchToday(snapshot),
     ...describeReviews(snapshot),
   ].join('\n')
 }

@@ -314,7 +314,7 @@ test('affiche les chiffres de la montre', () => {
   expect(tile('Forme cardio (VO2 max)')).toHaveTextContent('41,2')
   expect(tile('Forme cardio (VO2 max)')).toHaveTextContent('+0,8 en 8 semaines')
   expect(figures()).toHaveTextContent('Activités de la montre : marche × 2 (1 h 35)')
-  expect(screen.getByText('Montre synchronisée aujourd’hui à 06:12')).toBeInTheDocument()
+  expect(screen.getByText('Montre synchronisée aujourd’hui à 6 h 12')).toBeInTheDocument()
 })
 
 test('signale les données incomplètes', () => {

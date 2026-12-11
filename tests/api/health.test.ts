@@ -141,6 +141,32 @@ test('un envoi d entraînements est écrit', async () => {
   expect(syncs[0]).toMatchObject({ automation: null, workouts: 2 })
 })
 
+test('une journée en cours envoyée toutes les heures remplace la précédente, et la veille renvoyée ne change pas', async () => {
+  const { store, daily, syncs } = memoryStore()
+  stores.supabaseHealthStore.mockReturnValue(store)
+  // « Mesures du jour », plage Default : la veille entière et aujourd'hui jusqu'à l'envoi (11/12/2026).
+  const send = (stepsToday: number) => {
+    const entries = [
+      { date: '2026-12-10 00:00:00 +0100', qty: 9120 },
+      { date: '2026-12-11 00:00:00 +0100', qty: stepsToday },
+    ]
+    const request = post('/api/health', { data: { metrics: [{ name: 'step_count', units: 'count', data: entries }] } }, auth)
+    request.headers.set('automation-name', 'Mesures du jour')
+    return POST(request)
+  }
+
+  expect((await send(4210)).status).toBe(200)
+  expect(daily.get('2026-12-11|steps')?.value).toBe(4210)
+  expect((await send(5630)).status).toBe(200)
+
+  expect(daily.get('2026-12-11|steps')?.value).toBe(5630)
+  expect(daily.get('2026-12-10|steps')?.value).toBe(9120)
+  expect(syncs).toEqual([
+    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, ignored: [] },
+    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, ignored: [] },
+  ])
+})
+
 test('recevoir deux fois le même envoi laisse la base identique', async () => {
   const { store, daily, nights, workouts, syncs } = memoryStore()
   stores.supabaseHealthStore.mockReturnValue(store)

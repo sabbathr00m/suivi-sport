@@ -33,7 +33,8 @@ export function seriesOf(points: { day: string; value: number }[], from: string,
 
 /**
  * Le jour le plus récent, du `from` au `to` inclus, qui porte l'une des `metrics` ; `null` s'il
- * n'y en a aucun. La montre n'envoie souvent que les journées finies : « le jour » est celui-là.
+ * n'y en a aucun. La journée en cours peut ne pas être encore arrivée (avant le premier envoi du
+ * jour) : « le jour » est celui-là.
  */
 export function lastDayWith(daily: HealthDay[], metrics: readonly HealthMetric[], from: string, to: string): string | null {
   let last: string | null = null

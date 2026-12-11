@@ -367,7 +367,7 @@ Sections, dans l'ordre :
 2. **Automatisation « Mesures » :** type REST API, URL `https://suivi-sport-beta.vercel.app/api/health`, en-tête `Authorization` = `Bearer <jeton>`, données Health Metrics. Mesures : Step Count, Resting Heart Rate, Heart Rate Variability, VO2 Max, Walking + Running Distance, Flights Climbed, Apple Exercise Time, Apple Stand Hour, Cardio Recovery, Sleep Analysis. Données résumées (Summarize Data), regroupement par jour, plage « Previous 7 Days », fréquence de 6 heures, envoi en lots (Batch Requests).
 3. **Automatisation « Entraînements » :** données Workouts au format v2, sans tracé ni mesures détaillées, plage « Previous 7 Days », fréquence de 6 heures.
 4. **Envoi en arrière-plan :** actualisation en arrière-plan activée, mode économie d'énergie coupé.
-5. **Automatisation Raccourcis :** App → l'app choisie par Brayan → « Est ouverte » → « Exécuter immédiatement », puis les actions « Run Custom Automation » Mesures et Entraînements.
+5. **Automatisation Raccourcis :** App → l'app choisie par Brayan → « Est ouverte » → « Exécuter immédiatement », puis les actions « Run Custom Automation » Mesures et Entraînements. *Révisé le 11 décembre 2026 : une troisième automatisation, « Mesures du jour », envoie la journée en cours toutes les heures, et le Raccourci la lance avant les deux autres (spec, révisions du 11 décembre 2026 aux §8 et §12).*
 6. **Import de l'historique :** Export Existing Data → Manual Upload, du premier jour disponible jusqu'à hier, par tranches d'un an si l'envoi est long, app ouverte et iPhone déverrouillé.
 7. **Changer de jeton :** variable Vercel et en-tête, les deux.
 

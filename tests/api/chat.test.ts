@@ -28,7 +28,7 @@ const snapshot: CoachSnapshot = {
   firstSessionDay: null,
   todaySets: [],
   program: null,
-  watch: { steps: [], sleepHours: [], restingHr: [], hrv: [] },
+  watch: { steps: [], sleepHours: [], restingHr: [], hrv: [], today: null, lastSyncAt: null },
   lastReview: null,
   pendingProposals: [],
 }

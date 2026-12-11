@@ -134,6 +134,9 @@ const WATCH: HealthData = {
     },
   ],
   lastSyncAt: '2026-11-30T07:12:00.000Z',
+  // Heure de réception des pas, par jour : hier, renvoyé ce matin à 6 h 40, donc fini ; aujourd'hui,
+  // envoyé à 8 h 12, encore partiel. Deux instants distincts : un jour ne prend jamais l'heure de l'autre.
+  stepsReceivedAt: { '2026-11-29': '2026-11-30T05:40:00.000Z', '2026-11-30': '2026-11-30T07:12:00.000Z' },
 }
 
 const QUICK = [
@@ -202,7 +205,7 @@ test('un lundi d’entraînement, d’après la maquette 4:2', () => {
   })
   expect(model.startSteps).toBeNull()
   expect(model.weighInDue).toBe(false)
-  expect(model.syncLine).toBe('Montre synchronisée aujourd’hui à 08:12')
+  expect(model.syncLine).toBe('Montre synchronisée aujourd’hui à 8 h 12')
 })
 
 test('la nuit, la récupération et les pas', () => {
@@ -225,7 +228,8 @@ test('la nuit, la récupération et les pas', () => {
     hrv: { recent: 44, usual: 46 },
     sentence: 'Fréquence au repos 56 bpm et variabilité 44 ms, dans vos habitudes.',
   })
-  expect(model.steps).toMatchObject({ value: 5250, when: 'aujourd’hui' })
+  // La journée en cours n'est pas finie : ses pas disent l'heure de l'envoi qui les a apportés.
+  expect(model.steps).toMatchObject({ value: 5250, when: 'aujourd’hui', asOf: '8 h 12' })
   expect(model.sleep.title).toBe('Cette nuit')
   // Moyenne des six jours complets : la journée en cours n'est pas finie.
   expect(model.steps.average).toBe(7845)
@@ -374,6 +378,7 @@ test('montre muette : aucun chiffre inventé', () => {
   expect(model.recovery.state).toBe('inconnue')
   expect(model.recovery.sentence).toBe('Pas assez de données.')
   expect(model.steps.value).toBeNull()
+  expect(model.steps.asOf).toBeNull()
   expect(model.steps.average).toBeNull()
   expect(model.steps.bars.every((bar) => bar.value === null)).toBe(true)
   expect(model.chips).toMatchObject({ sommeil: '—', recuperation: '—', pas: '—' })
@@ -489,16 +494,73 @@ test('la montre n’a pas encore envoyé la journée : les pas d’hier et la nu
     daily: WATCH.daily.filter((entry) => entry.day !== TODAY),
     // La dernière nuit reçue finit le samedi 28 : celle du 29 et celle du 30 manquent.
     nights: WATCH.nights.filter((entry) => entry.night <= addDays(TODAY, -2)),
+    // Hier, renvoyé après minuit : la journée est finie en base, ses pas n'ont pas d'heure.
+    stepsReceivedAt: { '2026-11-29': '2026-11-30T05:40:00.000Z' },
   }
 
   const model = buildTodayModel({ ...monday(), health: lagging })
 
-  expect(model.steps).toMatchObject({ value: 8400, when: 'hier' })
+  expect(model.steps).toMatchObject({ value: 8400, when: 'hier', asOf: null })
   expect(model.chips.pas).toBe(formatCount(8400))
   expect(model.sleep).toMatchObject({ title: 'Nuit du 27 au 28 novembre', hours: 7.25 })
   // La récupération et sa pastille ne lisent que la nuit qui vient de finir.
   expect(model.chips.sommeil).toBe('—')
   expect(model.recovery.lastNightH).toBeNull()
+})
+
+test('hier pas encore renvoyé depuis minuit : ses pas portent l’heure de leur dernier envoi', () => {
+  const lagging: HealthData = {
+    ...WATCH,
+    daily: WATCH.daily.filter((entry) => entry.day !== TODAY),
+    // Dernier envoi hier à 22 h 10 : la fin de soirée peut encore manquer.
+    stepsReceivedAt: { '2026-11-29': '2026-11-29T21:10:00.000Z' },
+  }
+
+  expect(buildTodayModel({ ...monday(), health: lagging }).steps).toMatchObject({
+    value: 8400,
+    when: 'hier',
+    asOf: '22 h 10',
+  })
+})
+
+test('l’heure des pas du jour est celle de l’envoi qui les a apportés, pas celle du dernier envoi', () => {
+  // « Mesures » (les 7 jours précédents) a envoyé à 14 h 30 sans rien apporter d'aujourd'hui.
+  const model = buildTodayModel({
+    ...monday(),
+    health: {
+      ...WATCH,
+      lastSyncAt: '2026-11-30T13:30:00.000Z',
+      stepsReceivedAt: { ...WATCH.stepsReceivedAt, [TODAY]: '2026-11-30T13:05:00.000Z' },
+    },
+  })
+
+  expect(model.steps.asOf).toBe('14 h 05')
+  expect(model.syncLine).toBe('Montre synchronisée aujourd’hui à 14 h 30')
+})
+
+test('une journée réécrite après minuit est finie, et une heure inconnue ne s’invente pas : pas d’heure', () => {
+  // 0 h 20 le 1er décembre à Paris : l'envoi d'après minuit a porté le 30 en entier.
+  const rewritten = buildTodayModel({
+    ...monday(),
+    health: { ...WATCH, stepsReceivedAt: { ...WATCH.stepsReceivedAt, [TODAY]: '2026-11-30T23:20:00.000Z' } },
+  })
+  const unknown = buildTodayModel({ ...monday(), health: { ...WATCH, stepsReceivedAt: {} } })
+
+  expect(rewritten.steps).toMatchObject({ value: 5250, when: 'aujourd’hui', asOf: null })
+  expect(unknown.steps).toMatchObject({ value: 5250, when: 'aujourd’hui', asOf: null })
+})
+
+test('après minuit, la lecture de la veille date encore les pas, devenus ceux d’hier', () => {
+  // Lue le 30 à 22 h 30 : le 29, renvoyé le 30 à 6 h 40 ; le 30, envoyé à 22 h 10. L'app revient le
+  // 1er décembre et garde cette lecture tant que celle du nouveau jour n'est pas arrivée.
+  const evening: HealthData = {
+    ...WATCH,
+    stepsReceivedAt: { '2026-11-29': '2026-11-30T05:40:00.000Z', '2026-11-30': '2026-11-30T21:10:00.000Z' },
+  }
+
+  const model = buildTodayModel({ ...monday(), today: addDays(TODAY, 1), health: evening })
+
+  expect(model.steps).toMatchObject({ value: 5250, when: 'hier', asOf: '22 h 10' })
 })
 
 test('une nuit de plus de deux jours ne passe plus pour la dernière', () => {

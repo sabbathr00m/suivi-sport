@@ -247,10 +247,11 @@ test('la phrase de récupération donne les chiffres', () => {
   ).toBe('Nuit de 6 h 40. L’habitude du cœur demande deux semaines de mesures.')
 })
 
+// L'heure s'écrit comme partout dans l'app, « 8 h 12 », espaces insécables compris (11/12/2026).
 test('la ligne de synchronisation de la montre', () => {
-  expect(syncLineOf('2026-11-30T07:12:00.000Z', '2026-11-30')).toBe('Montre synchronisée aujourd’hui à 08:12')
-  expect(syncLineOf('2026-11-29T18:27:00.000Z', '2026-11-30')).toBe('Montre synchronisée hier à 19:27')
-  expect(syncLineOf('2026-11-25T06:30:00.000Z', '2026-11-30')).toBe('Montre synchronisée le 25 novembre à 07:30')
+  expect(syncLineOf('2026-11-30T07:12:00.000Z', '2026-11-30')).toBe('Montre synchronisée aujourd’hui à 8 h 12')
+  expect(syncLineOf('2026-11-29T18:27:00.000Z', '2026-11-30')).toBe('Montre synchronisée hier à 19 h 27')
+  expect(syncLineOf('2026-11-25T06:30:00.000Z', '2026-11-30')).toBe('Montre synchronisée le 25 novembre à 7 h 30')
   expect(syncLineOf(null, '2026-11-30')).toBe('Montre pas encore synchronisée')
 })
 

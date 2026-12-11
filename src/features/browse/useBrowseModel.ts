@@ -59,8 +59,8 @@ export function buildBrowseModel({ today, program, health, nutrition, measuremen
   const input = health ? { ...health, workouts: [] } : null
   // La semaine glissante qui finit aujourd'hui, comme les détails en « 7 jours ».
   const lastWeek = input && healthStats(input, addDays(today, -6), today)
-  // La montre n'envoie souvent que les journées finies : les chiffres « du jour » sont ceux de la
-  // dernière journée reçue cette semaine, nommée (« hier », « samedi »).
+  // La journée en cours peut ne pas être encore arrivée (avant le premier envoi du jour) : les chiffres
+  // « du jour » sont ceux de la dernière journée reçue cette semaine, nommée (« hier », « samedi »).
   const activityDay = lastDayWith(daily, DAY_ACTIVITY_METRICS, addDays(today, -6), today)
   const dayValue = (metric: HealthMetric) =>
     daily.filter((entry) => entry.day === activityDay && entry.metric === metric).at(-1)?.value ?? null

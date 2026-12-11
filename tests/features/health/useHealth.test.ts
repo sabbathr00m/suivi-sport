@@ -15,6 +15,7 @@ const data: HealthData = {
   daily: [{ day: '2026-11-30', metric: 'steps', value: 5250 }],
   nights: [],
   lastSyncAt: '2026-11-30T07:12:00.000Z',
+  stepsReceivedAt: { '2026-11-30': '2026-11-30T07:12:00.000Z' },
 }
 
 beforeEach(() => {

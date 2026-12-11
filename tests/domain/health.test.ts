@@ -164,6 +164,15 @@ test('une synchronisation à 0 h 10 heure de Paris compte pour le jour même', (
   expect(syncState('2026-12-20T23:10:00Z', new Date('2026-12-21T09:00:00Z'))).toBe('fresh')
 })
 
+test('avec des envois toutes les heures, seul un envoi d’après minuit prouve la veille complète', () => {
+  // Lundi 21 décembre, 7 h 30 à Paris. « Mesures du jour » envoie la veille et la journée en cours
+  // (11/12/2026) : l'envoi de dimanche 23 h 50 laisse dimanche incomplet, celui de 7 h 05 le porte entier.
+  const now = new Date('2026-12-21T06:30:00Z')
+
+  expect(syncState('2026-12-20T22:50:00Z', now)).toBe('waiting')
+  expect(syncState('2026-12-21T06:05:00Z', now)).toBe('fresh')
+})
+
 test('au plus 20 types d activité sont gardés, de 80 caractères au plus', () => {
   const workouts = Array.from({ length: 30 }, (_, i) => ({
     kind: `Activité ${i}`.padEnd(200, 'x'),

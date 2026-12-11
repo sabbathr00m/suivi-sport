@@ -71,6 +71,7 @@ const monday: TodayModel = {
   steps: {
     value: 5250,
     when: 'aujourd’hui',
+    asOf: '8 h 12',
     bars: STEPS.map((value, index) => ({
       key: String(index),
       label: days[index],
@@ -152,6 +153,7 @@ const noWatch: TodayModel = {
   steps: {
     value: null,
     when: 'aujourd’hui',
+    asOf: null,
     bars: days.map((label, index) => ({ key: String(index), label, value: null, display: 'pas de mesure' })),
     average: null,
   },
@@ -342,6 +344,8 @@ test('la nuit, la récupération et les pas', () => {
   expect(within(recovery).getByText('habitude 57')).toBeInTheDocument()
   const steps = screen.getByRole('region', { name: 'Pas' })
   expect(within(steps).getByText('moyenne 7 845 · objectif 8 000')).toBeInTheDocument()
+  // La journée en cours, avec l'heure de l'envoi qui a apporté ses pas.
+  expect(within(steps).getByText('pas aujourd’hui, à 8 h 12')).toBeInTheDocument()
 })
 
 test('les détails, l’assistant et le profil', async () => {
@@ -388,7 +392,7 @@ test('la montre en retard : les pas d’hier et la nuit d’avant, nommés', () 
       model={{
         ...monday,
         chips: { ...monday.chips, pas: '8 400' },
-        steps: { ...monday.steps, value: 8400, when: 'hier' },
+        steps: { ...monday.steps, value: 8400, when: 'hier', asOf: null },
         sleep: { ...monday.sleep, title: 'Nuit du 27 au 28 novembre' },
       }}
       actions={actions}
@@ -400,6 +404,25 @@ test('la montre en retard : les pas d’hier et la nuit d’avant, nommés', () 
   expect(within(steps).getByText('pas hier')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Pas hier : 8 400' })).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Sommeil' })).getByText('Nuit du 27 au 28 novembre')).toBeInTheDocument()
+})
+
+test('hier pas encore fini en base : ses pas disent l’heure de leur dernier envoi', () => {
+  render(
+    <TodayView
+      model={{
+        ...monday,
+        chips: { ...monday.chips, pas: '8 400' },
+        steps: { ...monday.steps, value: 8400, when: 'hier', asOf: '22 h 10' },
+      }}
+      actions={actions}
+    />,
+  )
+
+  const legend = within(screen.getByRole('region', { name: 'Pas' })).getByText('pas hier, à 22 h 10')
+  // Espaces insécables : « à 22 h 10 » ne se coupe pas en fin de ligne.
+  expect(legend.textContent).toBe('pas hier, à 22 h 10')
+  // La pastille ne change pas.
+  expect(screen.getByRole('button', { name: 'Pas hier : 8 400' })).toBeInTheDocument()
 })
 
 test('un enregistrement de protéines raté se lit sur la carte', () => {

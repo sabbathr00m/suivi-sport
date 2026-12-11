@@ -223,7 +223,7 @@ beforeEach(async () => {
     if (session?.status === 'done') session.status = 'partial'
   })
   api.fetchTrainingHistory.mockResolvedValue({ sets: [], names: {}, equipment: {} })
-  health.fetchHealth.mockResolvedValue({ daily: [], nights: [], lastSyncAt: null })
+  health.fetchHealth.mockResolvedValue({ daily: [], nights: [], lastSyncAt: null, stepsReceivedAt: {} })
   nutri.fetchProfile.mockResolvedValue({ proteinTargetG: 120, quickMeals: [] })
   nutri.fetchDay.mockResolvedValue(null)
   nutri.fetchNutritionRange.mockResolvedValue([])

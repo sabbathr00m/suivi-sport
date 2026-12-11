@@ -107,7 +107,7 @@ beforeEach(() => {
   api.fetchProgramDays.mockResolvedValue([{ id: 'd1', weekday: 1, name: 'Bas du corps A', exerciseCount: 2 }])
   api.fetchSessions.mockResolvedValue([])
   api.fetchTrainingHistory.mockResolvedValue({ sessions: [], sets: [] })
-  health.fetchHealth.mockResolvedValue({ daily: [], nights: [], lastSyncAt: null })
+  health.fetchHealth.mockResolvedValue({ daily: [], nights: [], lastSyncAt: null, stepsReceivedAt: {} })
   nutri.fetchProfile.mockResolvedValue({ proteinTargetG: 120, quickMeals: [] })
   nutri.fetchDay.mockResolvedValue(null)
   nutri.fetchNutritionRange.mockResolvedValue([])

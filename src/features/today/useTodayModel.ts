@@ -25,7 +25,7 @@ import { sessionProgress, weekProgress, type WeekDayState } from '../../lib/doma
 import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
 import { FIRST_REVIEW_AFTER_DAYS } from '../../lib/domain/weeklyReview'
 import type { DayPoint } from '../../lib/domain/weight'
-import { formatCount, formatDayLong, formatDayMonth, formatMinutes, formatNumber, formatSigned, formatWeekRange, weekdayName } from '../../lib/format'
+import { formatCount, formatDayLong, formatDayMonth, formatMinutes, formatNumber, formatSigned, formatTimeOfDay, formatWeekRange, weekdayName } from '../../lib/format'
 import type { HealthData } from '../health/healthApi'
 import { useHealth } from '../health/useHealth'
 import type { Measurement } from '../measurements/measurementsApi'
@@ -80,8 +80,11 @@ export type TodayModel = {
     comparison: string | null
   }
   recovery: Recovery & { sentence: string }
-  /** Les pas du jour, ou ceux d'hier quand la montre n'a pas encore envoyé la journée. */
-  steps: { value: number | null; when: 'aujourd’hui' | 'hier'; bars: Bar[]; average: number | null }
+  /**
+   * Les pas du jour, ou ceux d'hier quand la montre n'a pas encore envoyé la journée. `asOf` : heure de
+   * l'envoi qui les a apportés (« 14 h 05 ») quand la journée montrée n'est pas finie en base, sinon `null`.
+   */
+  steps: { value: number | null; when: 'aujourd’hui' | 'hier'; asOf: string | null; bars: Bar[]; average: number | null }
   /** Séries pas encore en base (celles d'un jour précédent comprises) : à renvoyer. */
   pendingSets: number
   /** « Pour bien démarrer » ; `null` une fois les trois étapes faites. */
@@ -90,7 +93,7 @@ export type TodayModel = {
   nextSessionHint: string | null
   weighInDue: boolean
   reviewCard: ReturnType<typeof reviewCardOf>
-  /** « Montre synchronisée aujourd’hui à 08:12 ». */
+  /** « Montre synchronisée aujourd’hui à 8 h 12 ». */
   syncLine: string
   /** Une source n'a pas pu être lue : le reste s'affiche, avec de quoi réessayer. */
   incomplete: boolean
@@ -197,11 +200,16 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
   const nights = health?.nights ?? []
   const recovery = recoveryOf(daily, nights, today)
   const stepsSeries = dailySeries(daily, 'steps', addDays(today, -6), today)
-  // La montre n'envoie souvent que les journées finies : sans pas aujourd'hui, ceux d'hier, nommés.
+  // Sans pas aujourd'hui (avant le premier envoi du jour), ceux d'hier, nommés.
   const stepsOfToday = stepsSeries.at(-1)?.value ?? null
   const stepsOfYesterday = stepsSeries.at(-2)?.value ?? null
   const stepsShown = stepsOfToday ?? stepsOfYesterday
   const stepsWhen = stepsOfToday === null && stepsOfYesterday !== null ? ('hier' as const) : ('aujourd’hui' as const)
+  // L'heure n'est donnée que pour une journée encore partielle : aujourd'hui, ou hier tant que rien ne
+  // l'a renvoyée depuis minuit. Un envoi d'après minuit a porté hier en entier (11/12/2026).
+  const stepsDay = stepsWhen === 'hier' ? addDays(today, -1) : today
+  const stepsAt = stepsShown === null ? null : (health?.stepsReceivedAt[stepsDay] ?? null)
+  const stepsAsOf = stepsAt !== null && parisDay(new Date(stepsAt)) === stepsDay ? formatTimeOfDay(stepsAt) : null
 
   const input: TodayInput = {
     today,
@@ -322,7 +330,7 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
         : null,
     },
     recovery: { ...recovery, sentence: recoverySentence(recovery) },
-    steps: { value: stepsShown, when: stepsWhen, bars, average: average === null ? null : Math.round(average) },
+    steps: { value: stepsShown, when: stepsWhen, asOf: stepsAsOf, bars, average: average === null ? null : Math.round(average) },
     pendingSets: log.sets.filter((set) => set.sync === 'failed').length + (log.queuedElsewhere ?? 0),
     startSteps,
     nextSessionHint: current

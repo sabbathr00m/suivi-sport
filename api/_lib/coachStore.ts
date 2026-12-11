@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json } from '../../src/lib/database.types.js'
 import { isExpired } from '../../src/lib/domain/proposals.js'
 import { addDays, parisDay } from '../../src/lib/domain/week.js'
-import { COACH_WINDOW_DAYS, type CoachSnapshot, type Meal, type PendingProposal } from './coachContext.js'
+import { COACH_WINDOW_DAYS, WATCH_TODAY_METRICS, type CoachSnapshot, type Meal, type PendingProposal, type WatchTodayMetric } from './coachContext.js'
 import { lastLoads } from './loads.js'
 import { ProposalSchema } from './schemas.js'
 
@@ -15,7 +15,11 @@ export interface CoachStore {
 const MEASUREMENTS = 6
 /** Séances récentes : deux semaines au rythme visé. */
 const SESSIONS = 8
-const WATCH_METRICS = ['steps', 'resting_hr', 'hrv'] as const
+/** Mesures des 7 jours précédents : toutes sont aussi lues pour la journée en cours. */
+const WATCH_METRICS = ['steps', 'resting_hr', 'hrv'] as const satisfies readonly WatchTodayMetric[]
+
+const isWatchTodayMetric = (metric: string): metric is WatchTodayMetric =>
+  (WATCH_TODAY_METRICS as readonly string[]).includes(metric)
 
 /** Lit une liste de repas stockée en JSON, en écartant tout ce qui n'en a pas la forme. */
 function toMeals(value: Json): Meal[] {
@@ -36,7 +40,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
   return {
     async loadSnapshot(today) {
       const from = addDays(today, -COACH_WINDOW_DAYS)
-      const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets] =
+      const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs] =
         await Promise.all([
           db.from('profile').select('height_cm, protein_target_g, weekly_loss_target_kg, quick_meals').single(),
           db
@@ -73,13 +77,14 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             )
             .eq('program_versions.is_active', true)
             .order('weekday'),
-          // La montre n'envoie que des journées finies : les 7 jours d'avant aujourd'hui.
+          // Les 7 jours d'avant, et la journée en cours, partielle : « Mesures du jour » l'envoie toutes
+          // les heures depuis le 11/12/2026. `updated_at` date le dernier envoi de chaque ligne.
           db
             .from('health_daily')
-            .select('day, metric, value')
-            .in('metric', [...WATCH_METRICS])
+            .select('day, metric, value, updated_at')
+            .in('metric', [...WATCH_TODAY_METRICS])
             .gte('day', from)
-            .lt('day', today)
+            .lte('day', today)
             .order('day'),
           // Une nuit est datée du matin du réveil : les 7 dernières, celle de cette nuit comprise.
           db
@@ -100,8 +105,16 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             .select('exercise_id, load_kg, reps, performed_at, sessions!inner(session_date), exercises(name, unit)')
             .eq('sessions.session_date', today)
             .order('performed_at'),
+          // Dernier envoi qui a apporté des mesures : il date ce que sait le coach quand rien
+          // d'aujourd'hui n'est arrivé. Un envoi vide ne prouve pas que la montre a parlé.
+          db
+            .from('health_syncs')
+            .select('received_at')
+            .gt('days', 0)
+            .order('received_at', { ascending: false })
+            .limit(1),
         ])
-      for (const result of [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets]) {
+      for (const result of [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs]) {
         if (result.error) throw result.error
       }
       if (!profile.data) throw new Error('Profil introuvable.')
@@ -124,8 +137,18 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
         entry.sets.push({ loadKg: row.load_kg, reps: row.reps })
       }
 
+      // Les listes des 7 jours précédents s'arrêtent à hier : la journée en cours est donnée à part.
       const watchValues = (metric: (typeof WATCH_METRICS)[number]) =>
-        (health.data ?? []).filter((row) => row.metric === metric).map((row) => row.value)
+        (health.data ?? []).filter((row) => row.day < today && row.metric === metric).map((row) => row.value)
+      let todayAt: string | null = null
+      const todayValues: Partial<Record<WatchTodayMetric, number>> = {}
+      for (const row of health.data ?? []) {
+        const { metric } = row
+        if (row.day !== today || !isWatchTodayMetric(metric)) continue
+        todayValues[metric] = row.value
+        // Le plus récent des envois qui ont porté la journée : celui dont datent ses chiffres.
+        if (todayAt === null || Date.parse(row.updated_at) > Date.parse(todayAt)) todayAt = row.updated_at
+      }
 
       const pendingProposals = (proposals.data ?? []).flatMap((row): PendingProposal[] => {
         if (isExpired(row.proposed_on, today)) return []
@@ -194,6 +217,8 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           restingHr: watchValues('resting_hr'),
           hrv: watchValues('hrv'),
           sleepHours: (sleep.data ?? []).map((row) => row.asleep_h),
+          today: todayAt === null ? null : { at: new Date(todayAt).toISOString(), values: todayValues },
+          lastSyncAt: syncs.data?.[0] ? new Date(syncs.data[0].received_at).toISOString() : null,
         },
         lastReview: review.data
           ? {

@@ -125,6 +125,31 @@ test('sans synchronisation, lastSyncAt est nul', async () => {
   expect((await fetchHealth('2026-11-30')).lastSyncAt).toBeNull()
 })
 
+// « Mesures du jour » envoie la journée en cours toutes les heures (11/12/2026) : l'heure de
+// réception de ses pas la date. Indexée par jour, elle reste juste quand l'écran passe minuit.
+test('l’heure de réception des pas d’hier et d’aujourd’hui est lue, par jour', async () => {
+  backend.tables.health_daily = [
+    // Hier, renvoyé ce matin par « Mesures » ; aujourd'hui, envoyé à 14 h 05 par « Mesures du jour ».
+    { day: '2026-11-29', metric: 'steps', value: 9120, updated_at: '2026-11-30T05:40:00+00:00' },
+    { day: '2026-11-30', metric: 'steps', value: 4210, updated_at: '2026-11-30T13:05:00.123456+00:00' },
+  ]
+
+  const { stepsReceivedAt } = await fetchHealth('2026-11-30')
+
+  expect(stepsReceivedAt).toEqual({
+    '2026-11-29': '2026-11-30T05:40:00.000Z',
+    '2026-11-30': '2026-11-30T13:05:00.123Z',
+  })
+  const read = backend.requests.find((url) => url.searchParams.get('select') === 'day,updated_at')
+  expect(read?.pathname).toBe('/rest/v1/health_daily')
+  expect(read?.searchParams.get('metric')).toBe('eq.steps')
+  expect(read?.searchParams.getAll('day')).toEqual(['gte.2026-11-29', 'lte.2026-11-30'])
+})
+
+test('sans pas reçus ces deux jours, aucune heure', async () => {
+  expect((await fetchHealth('2026-11-30')).stepsReceivedAt).toEqual({})
+})
+
 test('seule une synchronisation qui a apporté des mesures compte', async () => {
   await fetchHealth('2026-11-30')
 

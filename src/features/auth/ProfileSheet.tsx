@@ -6,7 +6,7 @@ import { PasswordForm } from './PasswordForm'
 
 type Props = {
   email: string
-  /** État de la montre, « Montre synchronisée aujourd’hui à 08:12 ». */
+  /** État de la montre, « Montre synchronisée aujourd’hui à 8 h 12 ». */
   syncLine?: string | null
   onClose(): void
 }

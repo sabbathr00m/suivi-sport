@@ -58,8 +58,8 @@ export function ActivityDetail({ date, backLabel = 'Parcourir', onBack }: Props)
     5000,
   )
   const measured = series.some((entry) => entry.value !== null)
-  // La montre n'envoie souvent que les journées finies : la dernière journée reçue cette semaine,
-  // nommée ; aujourd'hui quand rien n'est arrivé depuis une semaine.
+  // La journée en cours peut ne pas être encore arrivée (avant le premier envoi du jour) : la dernière
+  // journée reçue cette semaine, nommée ; aujourd'hui quand rien n'est arrivé depuis une semaine.
   const day = lastDayWith(daily, DAY_ACTIVITY_METRICS, addDays(today, -6), today) ?? today
   const dayTitle = dayWord(day, today)
   const dayValue = (metric: HealthMetric) =>

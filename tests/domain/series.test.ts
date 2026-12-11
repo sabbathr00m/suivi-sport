@@ -27,7 +27,7 @@ test('série jour par jour de mesures espacées : un trou les jours sans mesure,
 })
 
 test('dernier jour mesuré : le plus récent qui porte l’une des mesures, dans la fenêtre', () => {
-  // La montre n'envoie que les journées passées : rien aujourd'hui, le 30.
+  // La journée en cours n'est pas encore arrivée : rien aujourd'hui, le 30.
   const daily: HealthDay[] = [
     { day: '2026-11-26', metric: 'distance_km', value: 5.04 },
     { day: '2026-11-28', metric: 'flights', value: 6 },

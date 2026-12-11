@@ -172,7 +172,61 @@ test('la montre : une liste par mesure, et le sommeil par nuit', async () => {
 
   const { watch } = await load()
 
-  expect(watch).toEqual({ steps: [8000, 8400], restingHr: [61], hrv: [48], sleepHours: [6.5, 7.25] })
+  expect(watch).toEqual({ steps: [8000, 8400], restingHr: [61], hrv: [48], sleepHours: [6.5, 7.25], today: null, lastSyncAt: null })
+})
+
+// « Mesures du jour » envoie la journée en cours toutes les heures (11/12/2026). Toute ligne du jour
+// porte son `updated_at`, réécrit par chaque envoi qui la porte.
+test('la journée en cours est mise à part, datée de son dernier envoi', async () => {
+  seed({
+    profile: [profile],
+    health_daily: [
+      { day: '2026-12-01', metric: 'steps', value: 8400, updated_at: '2026-12-02T06:30:00+00:00' },
+      { day: TODAY, metric: 'resting_hr', value: 57, updated_at: '2026-12-02T09:05:00+00:00' },
+      { day: TODAY, metric: 'steps', value: 4210, updated_at: '2026-12-02T13:05:00+00:00' },
+      { day: TODAY, metric: 'distance_km', value: 3.14, updated_at: '2026-12-02T13:05:00+00:00' },
+    ],
+    // « Mesures » (les 7 jours précédents) a envoyé après, sans rien d'aujourd'hui.
+    health_syncs: [{ received_at: '2026-12-02T13:40:00+00:00', days: 54 }],
+  })
+
+  const { watch } = await load()
+
+  expect(watch).toEqual({
+    steps: [8400],
+    restingHr: [],
+    hrv: [],
+    sleepHours: [],
+    today: { at: '2026-12-02T13:05:00.000Z', values: { steps: 4210, distance_km: 3.14, resting_hr: 57 } },
+    lastSyncAt: '2026-12-02T13:40:00.000Z',
+  })
+})
+
+test('le coach lit la journée en cours, et le dernier envoi qui a apporté des mesures', async () => {
+  await load()
+
+  const daily = backend.requests.find((url) => url.pathname.endsWith('/health_daily'))
+  expect(daily?.searchParams.getAll('day')).toEqual(['gte.2026-11-25', `lte.${TODAY}`])
+  expect(daily?.searchParams.get('metric')).toBe('in.(steps,distance_km,exercise_min,stand_hours,flights,resting_hr,hrv)')
+  const syncs = backend.requests.find((url) => url.pathname.endsWith('/health_syncs'))
+  expect(syncs?.searchParams.get('days')).toBe('gt.0')
+  expect(syncs?.searchParams.get('order')).toBe('received_at.desc')
+  expect(syncs?.searchParams.get('limit')).toBe('1')
+})
+
+test('sans mesure du jour, le dernier envoi reçu est donné', async () => {
+  seed({ profile: [profile], health_syncs: [{ received_at: '2026-12-01T21:10:00+00:00', days: 18 }] })
+
+  const { watch } = await load()
+
+  expect(watch.today).toBeNull()
+  expect(watch.lastSyncAt).toBe('2026-12-01T21:10:00.000Z')
+})
+
+test('une panne du journal des envois est levée', async () => {
+  backend.failing.add('health_syncs')
+
+  await expect(load()).rejects.toMatchObject({ message: 'Panne simulée' })
 })
 
 test('le dernier bilan et les propositions en attente encore valables sont lus', async () => {
@@ -202,7 +256,7 @@ test('une base vide donne un résumé vide, sans erreur', async () => {
     sessions: [],
     program: null,
     todaySets: [],
-    watch: { steps: [], restingHr: [], hrv: [], sleepHours: [] },
+    watch: { steps: [], restingHr: [], hrv: [], sleepHours: [], today: null, lastSyncAt: null },
     lastReview: null,
     pendingProposals: [],
   })

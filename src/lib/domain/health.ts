@@ -220,8 +220,11 @@ export function daysSinceSync(lastSyncAt: string, now: Date): number {
 }
 
 /**
- * `fresh` : synchronisée le jour même à Paris. Sinon `waiting` sous 48 h (le raccourci ne
- * tourne qu'une fois par jour), `stale` sous 14 jours, `stopped` au-delà.
+ * `fresh` : synchronisée le jour même à Paris. Sinon `waiting` sous 48 h, `stale` sous 14 jours,
+ * `stopped` au-delà. Tout envoi de mesures reçu après minuit porte la veille entière (« Mesures » :
+ * les 7 jours précédents ; « Mesures du jour », toutes les heures depuis le 11/12/2026 : la veille et
+ * aujourd'hui). `fresh` prouve donc les mesures de la veille complètes, et c'est sur quoi compte
+ * l'attente du Bilan (spec raccord Apple Santé, §9.5). Pas le sommeil : seule « Mesures » le porte.
  */
 export function syncState(lastSyncAt: string | null, now: Date): SyncState {
   if (lastSyncAt === null) return 'never'

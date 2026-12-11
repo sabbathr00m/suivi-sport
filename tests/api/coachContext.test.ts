@@ -67,7 +67,18 @@ const snapshot: CoachSnapshot = {
       })),
     ],
   },
-  watch: { steps: [8000, 8400, 7900, 8600, 8100, 8200], sleepHours: [7, 6.5, 7.5, 6, 7, 7.2, 7.1], restingHr: [61, 60, 62], hrv: [] },
+  watch: {
+    steps: [8000, 8400, 7900, 8600, 8100, 8200],
+    sleepHours: [7, 6.5, 7.5, 6, 7, 7.2, 7.1],
+    restingHr: [61, 60, 62],
+    hrv: [],
+    // La journée en cours, partielle : son dernier envoi est arrivé à 14 h 05 (« Mesures du jour »).
+    today: {
+      at: '2026-12-02T13:05:00.000Z',
+      values: { steps: 4210, distance_km: 3.14, exercise_min: 12, stand_hours: 6, flights: 3, resting_hr: 57, hrv: 45 },
+    },
+    lastSyncAt: '2026-12-02T13:40:00.000Z',
+  },
   lastReview: { weekOf: '2026-11-23', commentary: ['Trois séances sur quatre.', 'Protéines à 112 g de moyenne.'] },
   pendingProposals: [{ kind: 'load', target: 'presse-cuisses', change: { loadKg: 36 } }],
 }
@@ -81,7 +92,7 @@ const empty: CoachSnapshot = {
   firstSessionDay: null,
   todaySets: [],
   program: null,
-  watch: { steps: [], sleepHours: [], restingHr: [], hrv: [] },
+  watch: { steps: [], sleepHours: [], restingHr: [], hrv: [], today: null, lastSyncAt: null },
   lastReview: null,
   pendingProposals: [],
 }
@@ -144,6 +155,35 @@ test('la montre ne fait la moyenne que des jours mesurés, et dit ce qui manque'
   )
 })
 
+// « Mesures du jour » envoie la journée en cours toutes les heures (11/12/2026) : le coach la reçoit à
+// part, partielle et datée, pour ne jamais la prendre pour une journée finie.
+test('la journée en cours suit les 7 jours précédents, partielle et datée de son dernier envoi', () => {
+  const lines = describeCoach(snapshot).split('\n')
+  const week = lines.findIndex((line) => line.startsWith('- Montre, 7 jours précédents'))
+
+  expect(lines[week + 1]).toBe(
+    '- Montre, aujourd’hui (journée en cours, chiffres partiels reçus à 14 h 05) : 4210 pas, distance 3,1 km, 12 min d’exercice, 6 heures debout, 3 étages montés, fréquence cardiaque au repos 57 bpm (provisoire), variabilité cardiaque 45 ms (provisoire).',
+  )
+})
+
+test('la journée en cours : au singulier jusqu’à 1, et une mesure pas encore reçue est omise', () => {
+  const text = describeCoach({
+    ...snapshot,
+    watch: { ...snapshot.watch, today: { at: '2026-12-02T13:05:00.000Z', values: { steps: 0, stand_hours: 1, flights: 1 } } },
+  })
+
+  expect(text).toContain('chiffres partiels reçus à 14 h 05) : 0 pas, 1 heure debout, 1 étage monté.')
+})
+
+test('rien reçu de la journée en cours : le coach sait de quand date le dernier envoi', () => {
+  const describe = (lastSyncAt: string) => describeCoach({ ...snapshot, watch: { ...snapshot.watch, today: null, lastSyncAt } })
+  const head = '- Montre, aujourd’hui : rien reçu de la journée en cours pour l’instant ; dernier envoi reçu'
+
+  expect(describe('2026-12-01T21:10:00.000Z')).toContain(`${head} hier à 22 h 10.`)
+  expect(describe('2026-11-28T15:24:00.000Z')).toContain(`${head} le sam. 28 nov. à 16 h 24.`)
+  expect(describe('2026-12-02T06:30:00.000Z')).toContain(`${head} aujourd’hui à 7 h 30.`)
+})
+
 test('le profil, les repas récurrents, le dernier bilan et les propositions en attente sont donnés', () => {
   const text = describeCoach(snapshot)
 
@@ -161,6 +201,7 @@ test('sans aucune donnée, chaque rubrique le dit, sans chiffre inventé', () =>
   expect(text).toContain('Pesées : aucune enregistrée.')
   expect(text).toContain('Séances de programme : aucune enregistrée.')
   expect(text).toContain('Montre : aucune donnée sur les 7 jours précédents.')
+  expect(text).toContain('Montre, aujourd’hui : rien reçu, aucun envoi de la montre pour l’instant.')
   expect(text).toContain('Dernier bilan : aucun pour l’instant.')
   expect(text).not.toMatch(/NaN|undefined|null/)
 })

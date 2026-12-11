@@ -24,8 +24,10 @@ export function StepsCard({ steps, onOpenDetail }: Props) {
           ) : (
             <>
               <p className="carte__chiffre chiffre">{formatCount(steps.value)}</p>
-              {/* La montre n'envoie souvent que les journées finies : « pas hier » le dit. */}
-              <p className="texte-secondaire">{`pas ${steps.when}`}</p>
+              {/* « pas hier » : la journée en cours n'est pas encore arrivée. L'heure : la journée montrée
+                  n'est pas finie en base, et ses pas datent de cet envoi (11/12/2026). Espace insécable
+                  après « à » : l'heure ne se sépare pas de lui en fin de ligne. */}
+              <p className="texte-secondaire">{steps.asOf === null ? `pas ${steps.when}` : `pas ${steps.when}, à ${steps.asOf}`}</p>
             </>
           )}
           <p className="texte-secondaire">{averageText ? `${averageText} · ${goalText}` : goalText}</p>

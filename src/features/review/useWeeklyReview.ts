@@ -185,8 +185,9 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       }
       setDeferred(false)
 
-      // Le raccourci de la montre ne tourne qu'une fois par jour : on laisse sa chance au
-      // chiffre du jour, sauf si la personne préfère ne pas attendre.
+      // Rien reçu depuis minuit : la veille n'est pas complète en base (tout envoi d'après minuit la
+      // porte entière, voir syncState). On laisse sa chance à la montre, sauf si la personne préfère
+      // ne pas attendre.
       if (!skipWait.current && synced === 'waiting') {
         setGenerating(false)
         setWaitingForSync(true)
@@ -244,7 +245,8 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
     }
   }, [enabled, deferred])
 
-  // La montre envoie son chiffre une fois par jour : de retour dans l'app, on regarde s'il est arrivé.
+  // Rien reçu depuis minuit : de retour dans l'app, on regarde si un envoi est arrivé (« Mesures du
+  // jour » passe au mieux toutes les heures, depuis le 11/12/2026).
   // Onglet caché, rien n'est relu à chaque retour : son affichage relit déjà le bilan (ReviewPage).
   useEffect(() => {
     if (!waitingForSync || !enabled) return

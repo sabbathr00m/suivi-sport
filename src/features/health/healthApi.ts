@@ -13,7 +13,19 @@ export const HEALTH_VIEW_DAYS = 183
  */
 const PAGE_ROWS = 1000
 
-export type HealthData = { daily: HealthDay[]; nights: SleepNight[]; lastSyncAt: string | null }
+export type HealthData = {
+  daily: HealthDay[]
+  nights: SleepNight[]
+  lastSyncAt: string | null
+  /**
+   * Heure de réception (ISO) des pas d'hier et d'aujourd'hui tels qu'en base, par jour : leur
+   * `updated_at`, réécrit par chaque envoi qui les porte ; un jour sans pas n'y figure pas. Elle date
+   * une journée encore partielle, ce que `lastSyncAt` ne peut pas faire : « Mesures » (7 jours
+   * précédents) peut envoyer après « Mesures du jour » sans rien apporter d'aujourd'hui (11/12/2026).
+   * Indexée par jour comme `daily` : la lecture de la veille reste juste quand l'écran passe minuit.
+   */
+  stepsReceivedAt: Record<string, string>
+}
 
 const isHealthMetric = (metric: string): metric is HealthMetric =>
   (HEALTH_METRICS as readonly string[]).includes(metric)
@@ -66,7 +78,7 @@ export function fetchHealth(today: string, options: { fresh?: boolean } = {}): P
 /** Lecture seule, sous RLS, comme le bilan. Une erreur de lecture est levée. */
 async function readHealth(today: string): Promise<HealthData> {
   const since = addDays(today, -HEALTH_VIEW_DAYS)
-  const [daily, sleep, syncs] = await Promise.all([
+  const [daily, sleep, syncs, recentSteps] = await Promise.all([
     readDaily(since),
     supabase
       .from('health_sleep')
@@ -80,9 +92,18 @@ async function readHealth(today: string): Promise<HealthData> {
       .gt('days', 0)
       .order('received_at', { ascending: false })
       .limit(1),
+    // Heure des derniers envois qui ont porté les pas d'hier et d'aujourd'hui (deux lignes au plus) :
+    // une journée encore partielle se date (« Mesures du jour », toutes les heures depuis le 11/12/2026).
+    supabase
+      .from('health_daily')
+      .select('day, updated_at')
+      .eq('metric', 'steps')
+      .gte('day', addDays(today, -1))
+      .lte('day', today),
   ])
   if (sleep.error) throw sleep.error
   if (syncs.error) throw syncs.error
+  if (recentSteps.error) throw recentSteps.error
 
   return {
     daily: daily.flatMap((row) =>
@@ -99,5 +120,10 @@ async function readHealth(today: string): Promise<HealthData> {
       end: row.sleep_end,
     })),
     lastSyncAt: syncs.data[0] ? new Date(syncs.data[0].received_at).toISOString() : null,
+    stepsReceivedAt: Object.fromEntries(
+      recentSteps.data.flatMap((row): [string, string][] =>
+        row.updated_at ? [[row.day, new Date(row.updated_at).toISOString()]] : [],
+      ),
+    ),
   }
 }

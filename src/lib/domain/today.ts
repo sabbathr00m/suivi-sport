@@ -1,10 +1,10 @@
 import {
-  formatClock,
   formatCount,
   formatDayMonth,
   formatHours,
   formatMinutes,
   formatNumber,
+  formatTimeOfDay,
   weekdayName,
 } from '../format.js'
 import { DUMBBELL_EQUIPMENT } from './progression.js'
@@ -259,12 +259,15 @@ export function recoverySentence(recovery: Recovery): string {
   return `Nuit de ${formatHours(recovery.lastNightH ?? 0)}. L’habitude du cœur demande deux semaines de mesures.`
 }
 
-/** État de la montre : « Montre synchronisée aujourd’hui à 08:12 ». */
+/**
+ * État de la montre : « Montre synchronisée aujourd’hui à 8 h 12 », l'heure écrite comme partout
+ * dans l'app, carte Pas comprise (11/12/2026).
+ */
 export function syncLineOf(lastSyncAt: string | null, today: string): string {
   if (lastSyncAt === null) return 'Montre pas encore synchronisée'
   const day = parisDay(new Date(lastSyncAt))
   const when = day === today ? 'aujourd’hui' : day === addDays(today, -1) ? 'hier' : `le ${formatDayMonth(day)}`
-  return `Montre synchronisée ${when} à ${formatClock(lastSyncAt)}`
+  return `Montre synchronisée ${when} à ${formatTimeOfDay(lastSyncAt)}`
 }
 
 /** Délai pendant lequel l'app rouvre directement le mode séance après la dernière série. */

@@ -47,12 +47,19 @@ export function watchData(overrides: Partial<HealthData> = {}): HealthData {
     ...[7.2, 6.8, 7.5, 5.83, 7.4, 7.92].map((hours, index) => night(`2026-11-${23 + index}`, hours)),
     night(TODAY, 6.67, { awakeH: 0.2, remH: 1.37, coreH: 4.03, deepH: 1.07 }),
   ]
-  return { daily, nights, lastSyncAt: '2026-11-29T07:12:00.000Z', ...overrides }
+  return {
+    daily,
+    nights,
+    lastSyncAt: '2026-11-29T07:12:00.000Z',
+    // Hier, renvoyé ce matin à 6 h 40 ; aujourd'hui, partiel, envoyé à 8 h 12.
+    stepsReceivedAt: { '2026-11-28': '2026-11-29T05:40:00.000Z', [TODAY]: '2026-11-29T07:12:00.000Z' },
+    ...overrides,
+  }
 }
 
 /**
  * La montre n'a pas encore envoyé la journée en cours : distance, minutes d'exercice, heures
- * debout et étages s'arrêtent à hier (comme les données réelles, envoyées à la journée finie).
+ * debout et étages s'arrêtent à hier (comme avant le premier envoi du jour de « Mesures du jour »).
  */
 export function lateWatch(): HealthData {
   const data = watchData()
@@ -72,5 +79,6 @@ export function silentWatch(): HealthData {
     daily: old.daily.filter((entry) => entry.day < before(20)),
     nights: [],
     lastSyncAt: '2026-11-08T07:12:00.000Z',
+    stepsReceivedAt: {},
   }
 }
