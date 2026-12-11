@@ -82,6 +82,8 @@ Prises explicitement pendant la conception :
 6. **Routage des modèles.** Un modèle rapide et économique pour le conversationnel en séance ; un modèle plus capable uniquement pour l'analyse hebdomadaire. Gain de coût d'un ordre de grandeur.
 7. **Le poids s'affiche pesée par pesée, une fois par semaine.** Décision de Brayan du 29 novembre 2026, qui remplace la moyenne glissante sur 7 jours prévue au départ : avec une seule pesée par semaine, cette moyenne ne serait que la pesée elle-même. L'écran Mesures montre donc la dernière pesée et sa date, la courbe des pesées et la tendance sur les trois dernières semaines. L'intention ne change pas : pas de variation au jour le jour, qui est du bruit et décourage.
 
+   *Complété le 11 décembre 2026 : Brayan se pèse deux fois par jour, la balance écrit dans Apple Santé. La référence est le poids du matin (la première pesée de la balance avant midi, ou la dernière saisie à la main de la matinée) ; la courbe et la tendance suivent sa moyenne glissante sur 7 jours (§9), et le soir s'affiche pour information. Toujours aucun écart d'un jour à l'autre affiché.*
+
 ---
 
 ## 8. Modèle de données

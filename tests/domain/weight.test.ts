@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest'
-import { latestPerDay, movingAverage, trendPoints, weightTrend } from '../../src/lib/domain/weight'
+import {
+  dailyWeighIns,
+  latestPerDay,
+  mergeByDay,
+  morningWeighIns,
+  movingAverage,
+  trendPoints,
+  weighInOf,
+  weightTrend,
+  type WeighInSource,
+} from '../../src/lib/domain/weight'
 
 test('movingAverage sur 3 jours de données et une fenêtre de 7 calcule sur les jours disponibles', () => {
   const result = movingAverage(
@@ -126,4 +136,126 @@ test('latestPerDay garde une valeur par jour, la dernière saisie, triée', () =
 test('weightTrend vaut 0 quand il n y a pas assez de points', () => {
   expect(weightTrend([], 3)).toBe(0)
   expect(weightTrend([{ day: '2026-11-16', value: 90 }], 3)).toBe(0)
+})
+
+// Pesées horodatées (11/12/2026). Décembre : heure d'hiver, Paris = UTC+1.
+function weighIn(at: string, kg: number, source: WeighInSource = 'sante') {
+  return weighInOf({ at, kg, source })
+}
+
+test('weighInOf normalise l instant et le range dans sa demi-journée de Paris', () => {
+  expect(weighInOf({ at: '2026-12-11T07:02:13+01:00', kg: 84.2, source: 'sante' })).toEqual({
+    at: '2026-12-11T06:02:13.000Z',
+    kg: 84.2,
+    source: 'sante',
+    day: '2026-12-11',
+    slot: 'matin',
+  })
+  // 11 h 30 à New York : 17 h 30 à Paris, donc le soir.
+  expect(weighIn('2026-12-11T11:30:00-05:00', 85).slot).toBe('soir')
+  // 0 h 30 à Paris : le jour de Paris, pas celui d'UTC.
+  expect(weighIn('2026-12-10T23:30:00Z', 84).day).toBe('2026-12-11')
+})
+
+test('le matin s arrête à midi, heure de Paris, en hiver comme en été', () => {
+  expect(weighIn('2026-12-11T10:59:59Z', 84).slot).toBe('matin')
+  expect(weighIn('2026-12-11T11:00:00Z', 84).slot).toBe('soir')
+  expect(weighIn('2026-07-01T09:59:59Z', 84).slot).toBe('matin')
+  expect(weighIn('2026-07-01T10:00:00Z', 84).slot).toBe('soir')
+})
+
+test('le poids du matin est la première pesée de la balance avant midi, jour par jour', () => {
+  const weighIns = [
+    weighIn('2026-12-11T06:05:00Z', 84.2),
+    weighIn('2026-12-11T06:40:00Z', 83.9),
+    weighIn('2026-12-11T18:40:00Z', 85.1),
+    weighIn('2026-12-10T06:10:00Z', 84.5),
+  ]
+
+  expect(dailyWeighIns(weighIns, 'matin')).toEqual([
+    { day: '2026-12-10', value: 84.5 },
+    { day: '2026-12-11', value: 84.2 },
+  ])
+})
+
+test('le poids du soir est la première pesée de la balance à partir de midi', () => {
+  const weighIns = [
+    weighIn('2026-12-11T06:05:00Z', 84.2),
+    weighIn('2026-12-11T18:40:00Z', 85.1),
+    weighIn('2026-12-11T21:15:00Z', 84.8),
+  ]
+
+  expect(dailyWeighIns(weighIns, 'soir')).toEqual([{ day: '2026-12-11', value: 85.1 }])
+})
+
+test('une saisie à la main l emporte sur la balance dans sa demi-journée, la dernière faisant foi', () => {
+  const weighIns = [
+    weighIn('2026-12-11T06:05:00Z', 84.2),
+    weighIn('2026-12-11T07:10:00Z', 84.6, 'manuel'),
+    weighIn('2026-12-11T08:30:00Z', 84.4, 'manuel'),
+    weighIn('2026-12-11T09:00:00Z', 83.8),
+    // Une saisie de l'après-midi compte comme pesée du soir : le matin n'en dépend pas.
+    weighIn('2026-12-11T14:00:00Z', 90, 'manuel'),
+  ]
+
+  expect(dailyWeighIns(weighIns, 'matin')).toEqual([{ day: '2026-12-11', value: 84.4 }])
+  expect(dailyWeighIns(weighIns, 'soir')).toEqual([{ day: '2026-12-11', value: 90 }])
+})
+
+test('l ordre des pesées reçues ne change rien au résultat', () => {
+  const weighIns = [
+    weighIn('2026-12-11T06:05:00Z', 84.2),
+    weighIn('2026-12-11T06:40:00Z', 83.9),
+    weighIn('2026-12-10T07:10:00Z', 84.6, 'manuel'),
+    weighIn('2026-12-10T08:30:00Z', 84.4, 'manuel'),
+    weighIn('2026-12-10T06:00:00Z', 84.9),
+  ]
+  const expected = [
+    { day: '2026-12-10', value: 84.4 },
+    { day: '2026-12-11', value: 84.2 },
+  ]
+
+  expect(dailyWeighIns(weighIns, 'matin')).toEqual(expected)
+  expect(dailyWeighIns([...weighIns].reverse(), 'matin')).toEqual(expected)
+})
+
+test('les anciennes pesées hebdomadaires comptent comme pesées du matin', () => {
+  const weekly = [
+    { day: '2026-11-30', value: 86 },
+    { day: '2026-12-07', value: 85.5 },
+    { day: '2026-12-10', value: 85 },
+  ]
+  const weighIns = [
+    // Le même jour qu'une pesée hebdomadaire : la pesée horodatée l'emporte.
+    weighIn('2026-12-07T06:30:00Z', 85.2),
+    // Un soir seul ne remplace pas la pesée hebdomadaire du jour.
+    weighIn('2026-12-10T19:00:00Z', 86.1),
+    weighIn('2026-12-11T06:05:00Z', 84.2),
+  ]
+
+  expect(morningWeighIns(weighIns, weekly)).toEqual([
+    { day: '2026-11-30', value: 86 },
+    { day: '2026-12-07', value: 85.2 },
+    { day: '2026-12-10', value: 85 },
+    { day: '2026-12-11', value: 84.2 },
+  ])
+})
+
+test('mergeByDay : la première série l emporte jour par jour, et un vide efface le jour', () => {
+  const merged = mergeByDay(
+    [
+      { day: '2026-12-09', value: 92 },
+      { day: '2026-12-02', value: null },
+    ],
+    [
+      { day: '2026-12-02', value: 94 },
+      { day: '2026-11-25', value: 95 },
+      { day: '2026-12-09', value: 93 },
+    ],
+  )
+
+  expect(merged).toEqual([
+    { day: '2026-11-25', value: 95 },
+    { day: '2026-12-09', value: 92 },
+  ])
 })

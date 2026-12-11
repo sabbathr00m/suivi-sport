@@ -7,6 +7,19 @@ export function parisDay(d: Date): string {
   return formatInTimeZone(d, TIME_ZONE, 'yyyy-MM-dd')
 }
 
+/** Heure à Paris, de 0 à 23. */
+export function parisHour(d: Date): number {
+  return Number(formatInTimeZone(d, TIME_ZONE, 'H'))
+}
+
+/**
+ * Minuit à Paris d'un jour calendaire, en instant ISO (UTC) : « 2026-12-11 » donne
+ * « 2026-12-10T23:00:00.000Z ». Borne basse des lectures de pesées horodatées.
+ */
+export function parisInstant(day: string): string {
+  return fromZonedTime(`${day}T00:00:00`, TIME_ZONE).toISOString()
+}
+
 /** Jour de la semaine à Paris : 1 = lundi … 7 = dimanche. */
 export function parisWeekday(d: Date): number {
   return Number(formatInTimeZone(d, TIME_ZONE, 'i'))

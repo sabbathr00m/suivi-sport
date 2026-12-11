@@ -403,6 +403,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Matin et soir (11/12/2026) : en-têtes de colonnes discrets, alignés sur les chiffres. */
+.pesees thead th {
+  color: var(--texte-secondaire);
+  font-size: var(--t-secondaire);
+  padding-top: 0;
+}
+
+.pesees thead th + th {
+  text-align: right;
+}
+
 .prochaine-pesee {
   color: var(--texte-secondaire);
   font-size: var(--t-secondaire);

@@ -1,4 +1,4 @@
-// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan, 0007_sante).
+// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan, 0007_sante, 0008_pesees).
 // Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
 // à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
 
@@ -128,6 +128,7 @@ type HealthSyncRow = {
   days: number
   nights: number
   workouts: number
+  weigh_ins: number
   ignored: string[]
 }
 
@@ -208,6 +209,28 @@ type MeasurementRow = {
   created_at: string
 }
 
+/** Pesée horodatée (0008_pesees) : la balance par Apple Santé, ou une saisie à la main. */
+type WeighInRow = {
+  id: string
+  user_id: string
+  measured_at: string
+  weight_kg: number
+  source: 'sante' | 'manuel'
+  created_at: string
+}
+
+/** Tour de taille et mensurations sans poids (0008_pesees) : une ligne par jour. */
+type TapeMeasurementRow = {
+  id: string
+  user_id: string
+  measured_on: string
+  waist_cm: number | null
+  arm_cm: number | null
+  thigh_cm: number | null
+  chest_cm: number | null
+  created_at: string
+}
+
 type ChatMessageRow = {
   id: string
   user_id: string
@@ -275,7 +298,15 @@ export type Database = {
       >
       health_syncs: Table<
         HealthSyncRow,
-        'id' | 'user_id' | 'received_at' | 'automation' | 'days' | 'nights' | 'workouts' | 'ignored'
+        | 'id'
+        | 'user_id'
+        | 'received_at'
+        | 'automation'
+        | 'days'
+        | 'nights'
+        | 'workouts'
+        | 'weigh_ins'
+        | 'ignored'
       >
       program_versions: Table<
         ProgramVersionRow,
@@ -321,6 +352,11 @@ export type Database = {
       measurements: Table<
         MeasurementRow,
         'id' | 'user_id' | 'arm_cm' | 'thigh_cm' | 'chest_cm' | 'created_at'
+      >
+      weigh_ins: Table<WeighInRow, 'id' | 'user_id' | 'created_at'>
+      tape_measurements: Table<
+        TapeMeasurementRow,
+        'id' | 'user_id' | 'waist_cm' | 'arm_cm' | 'thigh_cm' | 'chest_cm' | 'created_at'
       >
       chat_messages: Table<
         ChatMessageRow,

@@ -4,6 +4,7 @@ import { CUMULATIVE_METRICS, type HealthMetric } from '../../src/lib/domain/heal
  * Adaptateur Health Auto Export : transforme le JSON de l'app iOS en lignes de notre modèle.
  * Module pur (aucune entrée-sortie). Lecture tolérante : une entrée invalide est sautée,
  * le reste passe. Les calories, le tracé GPS et les données médicales ne sont jamais lus.
+ * Le poids arrive pesée par pesée, avec son heure (11/12/2026).
  */
 
 export type DailyRow = { day: string; metric: HealthMetric; value: number }
@@ -28,10 +29,14 @@ export type WorkoutRow = {
   maxHr: number | null
   distanceKm: number | null
 }
+/** Une pesée de la balance, à son instant (ISO, UTC). */
+export type WeighInSample = { measuredAt: string; weightKg: number }
 export type HealthBatch = {
   daily: DailyRow[]
   nights: SleepRow[]
   workouts: WorkoutRow[]
+  /** Pesées horodatées : une par instant, triées. */
+  weighIns: WeighInSample[]
   /** Noms des mesures reçues mais écartées, uniques et triés. */
   ignored: string[]
 }
@@ -53,6 +58,20 @@ export const HAE_METRIC_NAMES: Record<string, HealthMetric> = {
   heart_rate_recovery_one_minute: 'hr_recovery',
 }
 
+/**
+ * Pesées (11/12/2026) : nom non documenté, le snake_case de « Weight & Body Mass » ; les deux
+ * formes sont acceptées. Elles arrivent par une automatisation à part, « Summarize Data »
+ * désactivé, pour que chaque pesée garde son heure.
+ */
+const HAE_WEIGHT_NAMES = ['weight_body_mass', 'body_mass']
+const KG_PER_UNIT: Record<string, number> = { kg: 1, lb: 0.45359237 }
+/**
+ * Au-delà, ce n'est pas une pesée. La base refuse aussi plus de 500 kg (0008_pesees) : sans ce
+ * filtre, une seule valeur aberrante ferait échouer l'écriture des pesées et la réponse (502), à
+ * chaque envoi qui la contient. C'est aussi la borne du bilan (schemas.ts).
+ */
+const MAX_WEIGHT_KG = 500
+
 const MAX_NIGHT_HOURS = 24
 const MAX_IGNORED = 50
 const MAX_IGNORED_LENGTH = 80
@@ -64,6 +83,7 @@ type Obj = Record<string, unknown>
 const isObject = (value: unknown): value is Obj =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const round2 = (value: number) => Math.round(value * 100) / 100
 const round3 = (value: number) => Math.round(value * 1000) / 1000
 
 /** Nombre fini et positif ou nul, sinon `null`. */
@@ -164,6 +184,7 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
 
   const dailyValues = new Map<string, number[]>()
   const nights = new Map<string, SleepRow>()
+  const weighIns = new Map<string, WeighInSample>()
   const ignored = new Set<string>()
 
   for (const metric of Array.isArray(metrics) ? metrics : []) {
@@ -186,6 +207,34 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
       continue
     }
 
+    // Avant la liste blanche, qui ne connaît pas le poids : sinon il finirait dans ignored.
+    if (HAE_WEIGHT_NAMES.includes(metric.name)) {
+      const units = typeof metric.units === 'string' ? metric.units : ''
+      const factor = Object.hasOwn(KG_PER_UNIT, units) ? KG_PER_UNIT[units] : undefined
+      if (factor === undefined) {
+        ignored.add(`${metric.name} (${String(metric.units)})`)
+        continue
+      }
+      for (const entry of entries) {
+        if (!isObject(entry)) continue
+        const when = dateOf(entry.date)
+        const qty = quantity(entry.qty)
+        if (!when || qty === null) continue
+        // Daté exactement 00:00:00 : un résumé par jour, la moyenne des pesées du jour, refusée.
+        if (when.iso.slice(11, 19) === '00:00:00') {
+          ignored.add(`${metric.name} (résumé par jour)`)
+          continue
+        }
+        const weightKg = round2(qty * factor)
+        if (!(weightKg > 0 && weightKg <= MAX_WEIGHT_KG)) continue
+        // Une pesée par instant, la dernière l'emporte, comme les entraînements : deux lignes de
+        // même clé dans un même upsert feraient échouer Postgres.
+        const measuredAt = new Date(when.iso).toISOString()
+        weighIns.set(measuredAt, { measuredAt, weightKg })
+      }
+      continue
+    }
+
     const ours = Object.hasOwn(HAE_METRIC_NAMES, metric.name) ? HAE_METRIC_NAMES[metric.name] : undefined
     if (!ours) {
       ignored.add(metric.name)
@@ -196,6 +245,9 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
       continue
     }
 
+    // Pas de garde « non résumé » ici, contrairement au sommeil et au poids : rien ne garantit que
+    // Health Auto Export date ses résumés à 00:00:00, et une erreur couperait toutes les données de
+    // la montre. L'automatisation des pesées ne doit envoyer que le poids (consigne du 11/12/2026).
     for (const entry of entries) {
       if (!isObject(entry)) continue
       const when = dateOf(entry.date)
@@ -219,6 +271,7 @@ export function fromHealthAutoExport(payload: unknown): HealthBatch | null {
     daily: mergeDaily(dailyValues),
     nights: [...nights.values()],
     workouts: [...workoutsById.values()],
+    weighIns: [...weighIns.values()].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt)),
     ignored: [...ignored].sort().slice(0, MAX_IGNORED).map((name) => name.slice(0, MAX_IGNORED_LENGTH)),
   }
 }

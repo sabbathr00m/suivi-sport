@@ -15,11 +15,14 @@ type Props = {
   summary: string
   /** Ligne de l'habitude, nommée dans la légende. */
   baseline?: { value: number; label: string }
-  /** Un marqueur par mesure (poids, tour de taille). */
+  /** Un marqueur par mesure, pour des mesures espacées (tour de taille, pesées hebdomadaires). */
   markers?: boolean
   /** Des points seuls, sans trait, même entre deux jours qui se suivent : une mesure espacée (VO2 max). */
   pointsOnly?: boolean
-  /** Un trait par-dessus les jours sans mesure : une pesée par semaine fait une courbe. */
+  /**
+   * Un trait par-dessus les jours sans mesure : un tour de taille par semaine, ou des jours sans
+   * pesée, font une seule courbe.
+   */
   joinGaps?: boolean
   /** Étiquette du dernier point : « 58 bpm ». */
   endLabel?: string

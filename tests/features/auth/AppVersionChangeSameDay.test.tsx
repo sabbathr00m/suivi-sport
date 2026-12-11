@@ -103,7 +103,12 @@ const nutri = vi.hoisted(() => ({
   saveQuickMeals: vi.fn(),
   declareDeviation: vi.fn(),
 }))
-const measures = vi.hoisted(() => ({ fetchMeasurements: vi.fn(), saveMeasurement: vi.fn() }))
+const measures = vi.hoisted(() => ({
+  fetchMeasurements: vi.fn(),
+  fetchWeighIns: vi.fn(),
+  saveWeighIn: vi.fn(),
+  saveTapeMeasurement: vi.fn(),
+}))
 const review = vi.hoisted(() => ({ fetchProposals: vi.fn(), fetchReview: vi.fn() }))
 
 vi.mock('../../../src/features/session/sessionApi', () => api)
@@ -229,6 +234,7 @@ beforeEach(async () => {
   nutri.fetchNutritionRange.mockResolvedValue([])
   nutri.fetchFirstNutritionDay.mockResolvedValue(null)
   measures.fetchMeasurements.mockResolvedValue([])
+  measures.fetchWeighIns.mockResolvedValue([])
   review.fetchProposals.mockResolvedValue({ pending: [], history: [] })
   review.fetchReview.mockResolvedValue(null)
   return () => vi.useRealTimers()

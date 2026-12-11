@@ -20,6 +20,7 @@ export type WeekStats = {
   to: string
   sessions: { done: number; planned: number }
   protein: { daysMet: number; daysLogged: number; targetG: number }
+  /** Moyenne et tendance des poids du matin (11/12/2026). */
   weight: { averageKg: number | null; trendKgPerWeek: number | null }
   waist: { lastCm: number | null; deltaCm4Weeks: number | null }
   /** `null` tant que la montre n'a jamais synchronisé. */
@@ -78,6 +79,8 @@ export function weekStats(data: ReviewData): WeekStats {
     (record) => record.day >= from && record.day <= to && (record.proteinG > 0 || record.targetMet),
   )
 
+  // data.weighIns est la série du matin, une par jour, anciennes pesées hebdomadaires comprises :
+  // la moyenne de la semaine porte sur ses matins (11/12/2026).
   const weighIns = latestPerDay(data.weighIns.filter((point) => point.day <= to))
   const periodWeighIns = weighIns.filter((point) => point.day >= from)
   const averageKg =

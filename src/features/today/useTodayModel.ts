@@ -17,9 +17,10 @@ import {
   sleepComparison,
   startSteps as startStepsOf,
   syncLineOf,
-  weighInDue as weighInDueOf,
+  weeklyMeasureDue,
   type SessionStatus,
   type TodayInput,
+  type WeeklyMeasure,
 } from '../../lib/domain/today'
 import { sessionProgress, weekProgress, type WeekDayState } from '../../lib/domain/training'
 import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
@@ -91,7 +92,10 @@ export type TodayModel = {
   startSteps: { id: 'repas' | 'pesee' | 'seance'; done: boolean }[] | null
   /** Aide de l'étape « Faire votre première séance » : « Bas du corps A, 5 exercices ». */
   nextSessionHint: string | null
+  /** Le rappel de la semaine est affiché. */
   weighInDue: boolean
+  /** La pesée, ou le tour de taille seul quand la balance envoie déjà le poids (11/12/2026). */
+  weighInKind: WeeklyMeasure
   reviewCard: ReturnType<typeof reviewCardOf>
   /** « Montre synchronisée aujourd’hui à 8 h 12 ». */
   syncLine: string
@@ -116,7 +120,18 @@ export type TodaySources = {
   health: HealthData | null
   /** `loaded` absent : la journée est lue. */
   nutrition: { total: number; target: number; met: boolean; quickMeals: Meal[]; saveFailed?: boolean; loaded?: boolean }
-  measurements: { count: number; lastWeighIn: DayPoint | null; firstDay?: string | null }
+  /**
+   * `lastWeighIn` : dernière pesée du matin. Facultatifs (11/12/2026) : jour de la dernière pesée,
+   * matin ou soir ; du dernier tour de taille ; de la dernière pesée venue de la balance.
+   */
+  measurements: {
+    count: number
+    lastWeighIn: DayPoint | null
+    firstDay?: string | null
+    lastWeighInDay?: string | null
+    lastWaistDay?: string | null
+    lastScaleDay?: string | null
+  }
   review: { established: boolean; pendingProposals: number; error: boolean }
   firstNutritionDay: string | null
   incomplete?: boolean
@@ -297,6 +312,16 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
   const startSteps = steps.every((step) => step.done) ? null : steps
   const pendingWeighInStep = startSteps?.some((step) => step.id === 'pesee' && !step.done) ?? false
 
+  // La pesée de la semaine, ou le tour de taille seul quand la balance envoie déjà le poids
+  // (11/12/2026). Jours absents : le tour de taille venait avec le poids, chaque semaine.
+  const lastWeighInDay = measurements.lastWeighInDay ?? measurements.lastWeighIn?.day ?? null
+  const weeklyMeasure = weeklyMeasureDue({
+    today,
+    lastWeighIn: lastWeighInDay,
+    lastWaist: measurements.lastWaistDay === undefined ? lastWeighInDay : measurements.lastWaistDay,
+    lastScaleDay: measurements.lastScaleDay ?? null,
+  })
+
   const firstEntry =
     [programStart(sessions), sources.firstNutritionDay, measurements.firstDay ?? measurements.lastWeighIn?.day ?? null]
       .filter((day): day is string => day !== null)
@@ -337,7 +362,8 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
       ? `${current.name}, ${current.exerciseCount} ${current.exerciseCount > 1 ? 'exercices' : 'exercice'}`
       : null,
     // La carte « Pour bien démarrer » propose déjà la première pesée.
-    weighInDue: weighInDueOf(measurements.lastWeighIn?.day ?? null, today) && !pendingWeighInStep,
+    weighInDue: weeklyMeasure !== null && !pendingWeighInStep,
+    weighInKind: weeklyMeasure ?? 'pesee',
     reviewCard: review.error
       ? null
       : reviewCardOf({
@@ -375,7 +401,7 @@ export function useTodayModel(date: Date, visible = true): TodayState {
   const log = useSessionLog(date)
   const health = useHealth(date, visible)
   const nutrition = useNutritionDay(date)
-  const measurements = useMeasurements(date)
+  const measurements = useMeasurements(date, visible)
   const program = useProgram()
   const review = useReviewStatus(date)
 
@@ -456,9 +482,12 @@ export function useTodayModel(date: Date, visible = true): TodayState {
             loaded: nutrition.loaded,
           },
           measurements: {
-            count: measurements.measurements.length,
+            count: measurements.count,
             lastWeighIn: measurements.lastWeighIn,
-            firstDay: measurements.weighIns[0]?.day ?? null,
+            firstDay: measurements.firstDay,
+            lastWeighInDay: measurements.lastWeighInDay,
+            lastWaistDay: measurements.lastWaistDay,
+            lastScaleDay: measurements.lastScaleDay,
           },
           review: { established: review.established, pendingProposals: review.pendingProposals, error: review.error },
           firstNutritionDay: first.day,

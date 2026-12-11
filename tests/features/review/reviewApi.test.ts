@@ -48,8 +48,11 @@ beforeEach(() => {
     session_sets: sixWeeksOfSets,
     nutrition_days: [],
     measurements: [],
+    weigh_ins: [],
+    tape_measurements: [],
     exercises: program.flatMap((row) => row.program_exercises.map(({ exercises }) => exercises)),
   })
+  backend.requests.length = 0
 })
 
 test('au-delà de 1000 séries sur six semaines, le bilan voit les séances les plus récentes', async () => {
@@ -75,4 +78,56 @@ test('les données de la montre et la dernière synchronisation non vide sont lu
     workouts: [{ kind: 'Outdoor Walk', startedAt: '2026-12-20T10:00:00+00:00', durationS: 3600 }],
     lastSyncAt: '2026-12-21T05:12:00.000Z',
   })
+})
+
+// Deux pesées par jour (11/12/2026) : le bilan lit le poids du matin de chaque jour.
+test('le bilan lit le poids du matin, anciennes pesées hebdomadaires comprises ; un soir n’y entre pas', async () => {
+  Object.assign(backend.tables, {
+    measurements: [{ measured_on: '2026-12-07', weight_kg: 92, waist_cm: 100 }],
+    weigh_ins: [
+      { measured_at: '2026-12-14T06:05:00+00:00', weight_kg: 91.4, source: 'sante' },
+      { measured_at: '2026-12-14T06:40:00+00:00', weight_kg: 91.1, source: 'sante' },
+      { measured_at: '2026-12-14T18:30:00+00:00', weight_kg: 92.3, source: 'sante' },
+      // Une saisie à la main l'emporte sur la balance dans sa demi-journée.
+      { measured_at: '2026-12-15T06:10:00+00:00', weight_kg: 91.2, source: 'sante' },
+      { measured_at: '2026-12-15T07:30:00+00:00', weight_kg: 91, source: 'manuel' },
+    ],
+  })
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.weighIns).toEqual([
+    { day: '2026-12-07', value: 92 },
+    { day: '2026-12-14', value: 91.4 },
+    { day: '2026-12-15', value: 91 },
+  ])
+  // Six semaines, depuis minuit à Paris, les plus récentes d'abord.
+  const read = backend.requests.find((url) => url.pathname.endsWith('/weigh_ins'))
+  expect(read?.searchParams.get('measured_at')).toBe('gte.2026-11-08T23:00:00.000Z')
+  expect(read?.searchParams.get('order')).toBe('measured_at.desc')
+})
+
+test('les tours de taille saisis sans poids complètent les anciens ; le même jour, la saisie l’emporte', async () => {
+  Object.assign(backend.tables, {
+    measurements: [
+      { measured_on: '2026-12-07', weight_kg: 92, waist_cm: 100 },
+      { measured_on: '2026-12-14', weight_kg: 91.5, waist_cm: 99.5 },
+    ],
+    tape_measurements: [
+      { measured_on: '2026-12-14', waist_cm: 99 },
+      { measured_on: '2026-12-18', waist_cm: 98.5 },
+    ],
+  })
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.waists).toEqual([
+    { day: '2026-12-07', value: 100 },
+    { day: '2026-12-14', value: 99 },
+    { day: '2026-12-18', value: 98.5 },
+  ])
+  expect(data.weighIns).toEqual([
+    { day: '2026-12-07', value: 92 },
+    { day: '2026-12-14', value: 91.5 },
+  ])
 })

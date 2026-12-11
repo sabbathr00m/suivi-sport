@@ -24,7 +24,21 @@ function parseOptional(text: string): number | null {
   return value > 0 ? value : Number.NaN
 }
 
-/** Feuille « Nouvelle mesure » (conception, §8.4 ; maquette 13:722) : validation et messages d'avant. */
+/**
+ * Poids ou tour de taille : vide → `null`, sinon un nombre entre `min` et `max`, sinon `NaN`.
+ * Les bornes arrêtent une faute de frappe (« 845 » pour 84,5), qui deviendrait sinon la pesée de
+ * référence de la demi-journée (11/12/2026).
+ */
+function parseBounded(text: string, min: number, max: number): number | null {
+  if (text.trim() === '') return null
+  const value = parseDecimal(text)
+  return value >= min && value <= max ? value : Number.NaN
+}
+
+/**
+ * Feuille « Nouvelle mesure » (conception, §8.4 ; maquette 13:722). Depuis le 11/12/2026, le poids,
+ * le tour de taille, ou les deux : le poids arrive aussi de la balance par Apple Santé.
+ */
 export function NewMeasurementSheet({ date, onSave, onClose }: Props) {
   const formId = useId()
   const [form, setForm] = useState(EMPTY)
@@ -40,14 +54,18 @@ export function NewMeasurementSheet({ date, onSave, onClose }: Props) {
     event.preventDefault()
     if (state === 'envoi') return
 
-    const weightKg = parseDecimal(form.weight)
-    if (!(weightKg > 0)) {
-      setError('Indiquez votre poids en kg, supérieur à 0.')
+    const weightKg = parseBounded(form.weight, 30, 250)
+    if (Number.isNaN(weightKg)) {
+      setError('Indiquez un poids entre 30 et 250 kg.')
       return
     }
-    const waistCm = parseDecimal(form.waist)
-    if (!(waistCm > 0)) {
-      setError('Indiquez votre tour de taille en cm, supérieur à 0.')
+    const waistCm = parseBounded(form.waist, 40, 200)
+    if (Number.isNaN(waistCm)) {
+      setError('Indiquez un tour de taille entre 40 et 200 cm.')
+      return
+    }
+    if (weightKg === null && waistCm === null) {
+      setError('Indiquez votre poids, votre tour de taille, ou les deux.')
       return
     }
     const armCm = parseOptional(form.arm)
@@ -95,7 +113,11 @@ export function NewMeasurementSheet({ date, onSave, onClose }: Props) {
             <TextField label="Cuisse" accessibleLabel="Cuisse (cm)" unit="cm" placeholder="—" {...field('thigh')} />
             <TextField label="Poitrine" accessibleLabel="Poitrine (cm)" unit="cm" placeholder="—" {...field('chest')} />
           </div>
-          <p className="mesure-du-jour__note">Une mesure par jour : une nouvelle saisie aujourd’hui remplace la précédente.</p>
+          <p className="mesure-du-jour__note">
+            Poids, tour de taille ou les deux. Avant midi, le poids compte comme pesée du matin, après comme pesée du
+            soir, et remplace celui de la balance pour cette demi-journée. Une nouvelle saisie de mensurations remplace
+            celle du jour.
+          </p>
           {error && (
             <p role="alert" className="message-erreur">
               {error}

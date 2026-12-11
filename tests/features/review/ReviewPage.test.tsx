@@ -119,8 +119,8 @@ test('affiche séances réalisées, jours de cible protéines, pesée de la sema
   expect(tile('Séances')).toHaveTextContent('3 sur 4')
   expect(tile('Protéines')).toHaveTextContent('4 sur 5')
   expect(tile('Protéines')).toHaveTextContent('jours à la cible')
-  expect(tile('Pesée de la semaine')).toHaveTextContent('90,2 kg')
-  expect(tile('Pesée de la semaine')).toHaveTextContent('−0,26 kg par semaine')
+  expect(tile('Poids du matin')).toHaveTextContent('90,2 kg')
+  expect(tile('Poids du matin')).toHaveTextContent('−0,26 kg par semaine')
   expect(tile('Tour de taille')).toHaveTextContent('95 cm')
   expect(tile('Tour de taille')).toHaveTextContent('−1 cm en 4 semaines')
 })
@@ -130,7 +130,7 @@ test('sans pesée cette semaine, la tuile le dit', () => {
 
   show()
 
-  expect(tile('Pesée de la semaine')).toHaveTextContent('Pas de pesée')
+  expect(tile('Poids du matin')).toHaveTextContent('Pas de pesée')
 })
 
 test('un historique vide affiche un état initial sans proposition', () => {
@@ -162,6 +162,19 @@ test('les signaux de la semaine sont traduits en points d’attention', () => {
 
   const points = screen.getByRole('region', { name: 'Points d’attention' })
   expect(within(points).getByText('Presse à cuisses : 3 séances de suite à 40 kg sans valider')).toBeInTheDocument()
+})
+
+test('un poids du matin qui ne baisse plus marque sa tuile', () => {
+  const plateau: Signal = {
+    kind: 'weight_plateau',
+    detail: { slopeKgPerWeek: 0.05, weighIns: 18, from: '2026-11-23', to: '2026-12-20' },
+  }
+  setHook({ signals: [stagnation, plateau] })
+
+  show()
+
+  expect(within(tile('Poids du matin')).getByLabelText('À surveiller')).toBeInTheDocument()
+  expect(within(tile('Tour de taille')).queryByLabelText('À surveiller')).not.toBeInTheDocument()
 })
 
 test('les signaux santé rejoignent les points d’attention', () => {
@@ -486,8 +499,8 @@ test('la tuile de la pesée montre la pesée de la semaine, pas une moyenne', ()
 
   show()
 
-  expect(tile('Pesée de la semaine')).toHaveTextContent('84,2 kg')
-  expect(tile('Pesée de la semaine')).not.toHaveTextContent('84,4')
+  expect(tile('Poids du matin')).toHaveTextContent('84,2 kg')
+  expect(tile('Poids du matin')).not.toHaveTextContent('84,4')
 })
 
 test('de retour sur l’onglet, le bilan se relit : une première pesée faite ailleurs s’y voit', () => {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
 import { fromHealthAutoExport, haeDate, HAE_METRIC_NAMES } from '../../api/_lib/healthAutoExport'
-import { metricsPayload, workoutsPayload } from './healthAutoExportFixtures'
+import { metricsPayload, weighInsPayload, workoutsPayload } from './healthAutoExportFixtures'
 
 const metricsOf = (...metrics: unknown[]) => ({ data: { metrics } })
 
@@ -196,4 +196,82 @@ test('les noms ignorés sont bornés à 50 noms de 80 caractères', () => {
   const batch = fromHealthAutoExport(metricsOf(...many))!
   expect(batch.ignored).toHaveLength(50)
   expect(batch.ignored.every((name) => name.length <= 80)).toBe(true)
+})
+
+// Pesées horodatées (11/12/2026) : le poids arrive pesée par pesée, « Summarize Data » désactivé.
+const weightOf = (units: unknown, ...data: unknown[]) => metricsOf({ name: 'weight_body_mass', units, data })
+
+test('une pesée horodatée en kg devient une pesée à l’instant UTC, jamais une journée', () => {
+  const batch = fromHealthAutoExport(weightOf('kg', { date: '2026-12-11 07:02:13 +0100', qty: 84.2 }))!
+  expect(batch.weighIns).toEqual([{ measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.2 }])
+  expect(batch.daily).toEqual([])
+  expect(batch.ignored).toEqual([])
+})
+
+test('body_mass est accepté comme weight_body_mass', () => {
+  const batch = fromHealthAutoExport(metricsOf(
+    { name: 'body_mass', units: 'kg', data: [{ date: '2026-12-11 07:02:13 +0100', qty: 84.2 }] }))!
+  expect(batch.weighIns).toEqual([{ measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.2 }])
+  expect(batch.ignored).toEqual([])
+})
+
+test('des livres deviennent des kilos, au centième', () => {
+  const batch = fromHealthAutoExport(weightOf('lb', { date: '2026-12-11 07:02:13 +0100', qty: 185.6 }))!
+  expect(batch.weighIns).toEqual([{ measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.19 }])
+})
+
+test('un poids résumé par jour (daté 00:00:00) est écarté et signalé', () => {
+  const batch = fromHealthAutoExport(weightOf('kg', { date: '2026-12-10 00:00:00 +0100', qty: 84.6 }))!
+  expect(batch.weighIns).toEqual([])
+  expect(batch.ignored).toEqual(['weight_body_mass (résumé par jour)'])
+})
+
+test('une unité de poids inconnue est écartée et signalée', () => {
+  const batch = fromHealthAutoExport(weightOf('st', { date: '2026-12-11 07:02:13 +0100', qty: 13 }))!
+  expect(batch.weighIns).toEqual([])
+  expect(batch.ignored).toEqual(['weight_body_mass (st)'])
+})
+
+test('une unité de poids qui est une clé de prototype ne donne jamais de pesée', () => {
+  for (const units of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const batch = fromHealthAutoExport(weightOf(units, { date: '2026-12-11 07:02:13 +0100', qty: 84.2 }))!
+    expect(batch.weighIns).toEqual([])
+    expect(batch.ignored).toEqual([`weight_body_mass (${units})`])
+  }
+})
+
+test('un poids nul ou au-delà de 500 kg est sauté sans casser le reste de l’envoi', () => {
+  const batch = fromHealthAutoExport(weightOf('kg',
+    { date: '2026-12-11 07:00:00 +0100', qty: 0 },
+    { date: '2026-12-11 07:01:00 +0100', qty: 500.01 },
+    { date: '2026-12-11 07:02:00 +0100', qty: -84 },
+    { date: '2026-12-11 07:03:00 +0100', qty: '84' },
+    { date: '2026-12-11 07:04:00 +0100', qty: 500 },
+    { date: '2026-12-11 07:05:00 +0100', qty: 84.2 }))!
+  expect(batch.weighIns).toEqual([
+    { measuredAt: '2026-12-11T06:04:00.000Z', weightKg: 500 },
+    { measuredAt: '2026-12-11T06:05:00.000Z', weightKg: 84.2 },
+  ])
+})
+
+test('la même pesée deux fois dans un envoi donne une seule ligne : la dernière l’emporte', () => {
+  const batch = fromHealthAutoExport(weightOf('kg',
+    { date: '2026-12-11 07:02:13 +0100', qty: 84.2 },
+    { date: '2026-12-11 06:02:13 +0000', qty: 84.3 }))!
+  expect(batch.weighIns).toEqual([{ measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.3 }])
+})
+
+test('les pesées sont triées par instant, et le résumé du jour est écarté', () => {
+  const batch = fromHealthAutoExport(weighInsPayload)!
+  expect(batch.weighIns).toEqual([
+    { measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.2 },
+    { measuredAt: '2026-12-11T18:40:00.000Z', weightKg: 85.1 },
+  ])
+  expect(batch.daily).toEqual([])
+  expect(batch.ignored).toEqual(['weight_body_mass (résumé par jour)'])
+})
+
+test('un envoi sans pesée a une liste de pesées vide', () => {
+  expect(fromHealthAutoExport(metricsPayload)!.weighIns).toEqual([])
+  expect(fromHealthAutoExport(workoutsPayload)!.weighIns).toEqual([])
 })

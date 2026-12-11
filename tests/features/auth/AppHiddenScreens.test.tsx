@@ -34,7 +34,12 @@ const nutri = vi.hoisted(() => ({
   saveQuickMeals: vi.fn(),
   declareDeviation: vi.fn(),
 }))
-const measures = vi.hoisted(() => ({ fetchMeasurements: vi.fn(), saveMeasurement: vi.fn() }))
+const measures = vi.hoisted(() => ({
+  fetchMeasurements: vi.fn(),
+  fetchWeighIns: vi.fn(),
+  saveWeighIn: vi.fn(),
+  saveTapeMeasurement: vi.fn(),
+}))
 const review = vi.hoisted(() => ({ fetchProposals: vi.fn(), fetchReview: vi.fn() }))
 
 vi.mock('../../../src/features/session/sessionApi', () => api)
@@ -113,6 +118,7 @@ beforeEach(() => {
   nutri.fetchNutritionRange.mockResolvedValue([])
   nutri.fetchFirstNutritionDay.mockResolvedValue(null)
   measures.fetchMeasurements.mockResolvedValue([])
+  measures.fetchWeighIns.mockResolvedValue([])
   review.fetchProposals.mockResolvedValue({ pending: [], history: [] })
   review.fetchReview.mockResolvedValue(null)
   return () => vi.useRealTimers()
@@ -179,6 +185,47 @@ test('X1 : même en mode strict (effets lancés deux fois), les mêmes lectures 
   const counts = await scenario()
 
   expect(counts).toEqual({ duringSession: 0, onLeaving: [{ fresh: true }], resumeOnToday: 1, onBrowseReturn: 1, resumeOnBrowse: 1 })
+})
+
+// Les pesées arrivent d'Apple Santé pendant que l'app dort (11/12/2026) : Aujourd'hui et Parcourir
+// les relisent au retour dans l'app, mais seulement affichés, comme la montre.
+test('X1 : les pesées suivent la même règle, cachés Aujourd’hui et Parcourir ne les relisent pas au retour dans l’app ; chacun les relit une fois en redevenant visible', async () => {
+  render(<App />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Commencer la séance' }))
+  await screen.findByRole('button', { name: 'Valider la série 1' })
+  await waitFor(() => expect(measures.fetchWeighIns).toHaveBeenCalled())
+  measures.fetchWeighIns.mockClear()
+  const reads = () => measures.fetchWeighIns.mock.calls.length
+
+  // Trois déverrouillages entre deux séries.
+  for (let i = 0; i < 3; i++) await resume()
+  const duringSession = reads()
+
+  await user.click(screen.getByRole('button', { name: 'Retour : Aujourd’hui' }))
+  await screen.findByRole('button', { name: 'Créer mes repas' })
+  await act(async () => {})
+  const onLeaving = reads()
+  measures.fetchWeighIns.mockClear()
+
+  await resume()
+  const resumeOnToday = reads()
+  measures.fetchWeighIns.mockClear()
+
+  await user.click(screen.getByRole('button', { name: 'Parcourir' }))
+  await act(async () => {})
+  const onBrowseReturn = reads()
+  measures.fetchWeighIns.mockClear()
+  await resume()
+  const resumeOnBrowse = reads()
+
+  expect({ duringSession, onLeaving, resumeOnToday, onBrowseReturn, resumeOnBrowse }).toEqual({
+    duringSession: 0,
+    onLeaving: 1,
+    resumeOnToday: 1,
+    onBrowseReturn: 1,
+    resumeOnBrowse: 1,
+  })
 })
 
 test('F1 : en mode strict, la feuille ouverte d’Aujourd’hui se ferme quand le geste avant rouvre le mode séance, et ne revient pas au retour', async () => {

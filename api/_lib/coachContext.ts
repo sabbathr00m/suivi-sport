@@ -1,7 +1,9 @@
 import { formatNumber, formatSigned, formatTimeOfDay } from '../../src/lib/format.js'
 import type { HealthMetric } from '../../src/lib/domain/healthMetrics.js'
 import { mondayOf, programWeekOf, weekTarget } from '../../src/lib/domain/schedule.js'
+import { PLATEAU_WEEKS } from '../../src/lib/domain/signals.js'
 import { addDays, daysBetween, parisDay } from '../../src/lib/domain/week.js'
+import { trendPoints, weightTrend } from '../../src/lib/domain/weight.js'
 import type { Proposal } from './schemas.js'
 
 export type Meal = { label: string; grams: number }
@@ -26,8 +28,16 @@ export type CoachSnapshot = {
   }
   /** Journées de protéines des 7 jours précédents et d'aujourd'hui, dans l'ordre des jours. */
   nutrition: { day: string; proteinG: number; targetMet: boolean; deviation: boolean; entries: Meal[] }[]
-  /** Dernières pesées, de la plus récente à la plus ancienne. */
-  measurements: { day: string; weightKg: number; waistCm: number }[]
+  /**
+   * Poids du matin des 6 dernières semaines, du plus récent au plus ancien (deux pesées par jour,
+   * 11/12/2026) : la première pesée de la balance avant midi, ou la dernière saisie à la main de la
+   * matinée. Les pesées hebdomadaires d'avant, sans heure, comptent comme pesées du matin.
+   */
+  morningWeights: { day: string; kg: number }[]
+  /** Poids du soir des 7 derniers jours, du plus récent au plus ancien : pour information. */
+  eveningWeights: { day: string; kg: number }[]
+  /** Derniers tours de taille des 6 dernières semaines, du plus récent au plus ancien. */
+  waists: { day: string; cm: number }[]
   /** Dernières séances de programme, de la plus récente à la plus ancienne. */
   sessions: { day: string; name: string | null; status: 'done' | 'partial' | 'skipped' }[]
   /** Première séance de programme : elle fixe la semaine du programme, donc l'objectif de séances. */
@@ -71,6 +81,12 @@ export type CoachSnapshot = {
 
 /** Jours précédant la question que le coach voit en détail. */
 export const COACH_WINDOW_DAYS = 7
+
+/** Six semaines de pesées : de quoi lisser 7 jours et tenir une tendance de 3 semaines (11/12/2026). */
+export const WEIGHT_WINDOW_DAYS = 42
+
+/** Poids du matin listés au coach, les plus récents : la tendance, elle, lit toute la fenêtre. */
+const LISTED_MORNINGS = 14
 
 /** Mesures de la journée en cours données au coach, dans l'ordre de sa ligne. */
 export const WATCH_TODAY_METRICS = [
@@ -159,23 +175,43 @@ function describePreviousDays({ today, nutrition }: CoachSnapshot): string {
   return `${head}${summary} Détail : ${detail.join(' ; ')}.`
 }
 
-function describeMeasurements({ measurements }: CoachSnapshot): string[] {
-  if (measurements.length === 0) return ['- Pesées : aucune enregistrée.']
-  const items = measurements.map(
-    (measurement, index) =>
-      `${shortDay(measurement.day)} ${fr(measurement.weightKg)} kg et ${fr(measurement.waistCm)} cm${
-        index === 0 ? ' de tour de taille' : ''
-      }`,
-  )
-  const lines = [`- Pesées, la plus récente d’abord : ${items.join(' ; ')}.`]
-  if (measurements.length > 1) {
-    const latest = measurements[0]
-    const oldest = measurements[measurements.length - 1]
+/**
+ * Le poids du matin fait foi (deux pesées par jour, 11/12/2026) ; sa tendance se lit sur la moyenne
+ * glissante de 7 jours, comme dans l'app et le bilan, et aucun écart brut d'un jour à l'autre n'est
+ * donné. Le soir n'est là que pour information : il n'entre jamais dans la tendance.
+ */
+function describeWeight({ morningWeights, eveningWeights }: CoachSnapshot): string[] {
+  if (morningWeights.length === 0 && eveningWeights.length === 0) {
+    return [`- Pesées : aucune sur les ${WEIGHT_WINDOW_DAYS / 7} dernières semaines.`]
+  }
+  const listed = (weights: { day: string; kg: number }[]) =>
+    weights.map((weight) => `${shortDay(weight.day)} ${fr(weight.kg)} kg`).join(' ; ')
+  const lines = [
+    morningWeights.length === 0
+      ? '- Poids du matin : aucun sur la période.'
+      : `- Poids du matin (la première pesée de la balance avant midi, ou la dernière saisie à la main de la matinée), le plus récent d’abord : ${listed(morningWeights.slice(0, LISTED_MORNINGS))}.`,
+  ]
+  const series = morningWeights.map((weight) => ({ day: weight.day, value: weight.kg }))
+  if (trendPoints(series, PLATEAU_WEEKS).length >= 2) {
     lines.push(
-      `- Évolution : ${formatSigned(latest.weightKg - oldest.weightKg, 1)} kg et ${formatSigned(
-        latest.waistCm - oldest.waistCm,
-        1,
-      )} cm en ${daysBetween(oldest.day, latest.day)} jours.`,
+      `- Tendance du poids du matin : ${formatSigned(weightTrend(series, PLATEAU_WEEKS), 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines (moyenne glissante sur 7 jours).`,
+    )
+  }
+  if (eveningWeights.length > 0) {
+    lines.push(`- Poids du soir, pour information (il varie avec les repas et la journée) : ${listed(eveningWeights)}.`)
+  }
+  return lines
+}
+
+function describeWaists({ waists }: CoachSnapshot): string[] {
+  if (waists.length === 0) return [`- Tour de taille : aucun sur les ${WEIGHT_WINDOW_DAYS / 7} dernières semaines.`]
+  const items = waists.map((waist) => `${shortDay(waist.day)} ${fr(waist.cm)} cm`)
+  const lines = [`- Tour de taille, le plus récent d’abord : ${items.join(' ; ')}.`]
+  if (waists.length > 1) {
+    const latest = waists[0]
+    const oldest = waists[waists.length - 1]
+    lines.push(
+      `- Évolution du tour de taille : ${formatSigned(latest.cm - oldest.cm, 1)} cm en ${daysBetween(oldest.day, latest.day)} jours.`,
     )
   }
   return lines
@@ -345,7 +381,8 @@ export function describeCoach(snapshot: CoachSnapshot): string {
     ...describeProfile(snapshot),
     describeToday(snapshot),
     describePreviousDays(snapshot),
-    ...describeMeasurements(snapshot),
+    ...describeWeight(snapshot),
+    ...describeWaists(snapshot),
     ...describeSessions(snapshot),
     describeTodaySets(snapshot),
     ...describeProgram(snapshot),

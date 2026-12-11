@@ -6,6 +6,7 @@ import {
   type SessionRecord,
   type SignalInput,
 } from '../../src/lib/domain/signals'
+import { addDays } from '../../src/lib/domain/week'
 
 // Lundi 21 décembre 2026. Les fenêtres se terminent la veille, dimanche 20.
 const TODAY = '2026-12-21'
@@ -240,6 +241,28 @@ test('pas de plateau si la dernière pesée est trop ancienne', () => {
   const old = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'].map((day) => ({ day, value: 90 }))
 
   expect(kinds({ weighIns: old })).toEqual([])
+})
+
+// Une pesée du matin par jour (11/12/2026) : même règle, sur la moyenne glissante de 7 jours.
+const daily = (count: number, valueOf: (i: number) => number) =>
+  Array.from({ length: count }, (_, i) => ({ day: addDays('2026-11-21', i), value: valueOf(i) }))
+
+test('une pesée du matin par jour, stable sur trois semaines : plateau, sur une vingtaine de points', () => {
+  // Du 21 novembre au 20 décembre, 90 kg à 0,3 kg près d'un jour à l'autre.
+  const signals = detectSignals(input({ weighIns: daily(30, (i) => (i % 2 === 0 ? 90.3 : 89.7)) }))
+
+  expect(signals).toEqual([
+    {
+      kind: 'weight_plateau',
+      detail: { slopeKgPerWeek: expect.any(Number), weighIns: 25, from: '2026-11-26', to: '2026-12-20' },
+    },
+  ])
+})
+
+test('une pesée du matin par jour, en baisse de 0,5 kg par semaine : pas de plateau', () => {
+  const losing = daily(30, (i) => 92 - (i * 0.5) / 7 + (i % 2 === 0 ? 0.3 : -0.3))
+
+  expect(kinds({ weighIns: losing })).toEqual([])
 })
 
 // --- Ensemble ---

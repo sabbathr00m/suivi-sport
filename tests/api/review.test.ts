@@ -218,6 +218,31 @@ test('un signal santé est décrit au modèle avec ses chiffres', async () => {
   )
 })
 
+// Deux pesées par jour (11/12/2026) : le bilan lit le poids du matin, le soir n'y entre pas.
+test.each([
+  ['avec ses pesées', summary.weight, '90,2 kg ; tendance -0,3 kg par semaine.'],
+  ['sans pesée', { averageKg: null, trendKgPerWeek: null }, 'pas de pesée du matin ; tendance inconnue.'],
+])('les chiffres de la période nomment le poids du matin, %s', async (_label, weight, expected) => {
+  await review({ signals: [stagnation], summary: { ...summary, weight } })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages[0].content).toContain(`- Poids du matin, moyenne de la période : ${expected}`)
+})
+
+test('le signal de plateau parle de pesées du matin', async () => {
+  const plateau: Signal = {
+    kind: 'weight_plateau',
+    detail: { slopeKgPerWeek: 0.05, weighIns: 18, from: '2026-11-16', to: '2026-12-09' },
+  }
+
+  await review({ signals: [stagnation, plateau], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages[0].content).toContain(
+    'Poids du matin qui ne baisse plus : pente de 0,05 kg par semaine sur 18 pesées du matin, du 16 novembre 2026 au 9 décembre 2026.',
+  )
+})
+
 test('un résumé santé hors bornes est refusé', async () => {
   const health = {
     steps: { averagePerDay: 1_000_000, daysMeasured: 5, daysAtTarget: 0, target: 8000 },

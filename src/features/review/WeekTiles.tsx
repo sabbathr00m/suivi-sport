@@ -118,7 +118,7 @@ export function WeekTiles({ stats, weighIn, signals, watch }: Props) {
       <StatTile
         icon="corps"
         tone="corps"
-        label="Pesée de la semaine"
+        label="Poids du matin"
         value={weighIn === null ? DASH : `${formatNumber(weighIn, 1)}${NBSP}kg`}
         sub={
           weighIn === null

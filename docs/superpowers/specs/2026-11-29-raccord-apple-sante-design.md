@@ -29,7 +29,7 @@ Le raccord prolonge l'intention de la spec (§1) : la valeur est dans le croisem
 
 - **Pas de calories :** ni énergie active (l'anneau Bouger), ni énergie au repos, ni calories des entraînements (spec §3 et §7.3).
 - **Pas de données médicales :** ECG, notifications de rythme irrégulier, oxygène sanguin, température du poignet, fréquence respiratoire, perturbations respiratoires. L'app ne donne aucun avis médical (spec §10), et ces mesures ne disent rien de l'entraînement.
-- **Pas de poids venu d'Apple Santé :** sans balance connectée, la pesée hebdomadaire reste manuelle.
+- **Pas de poids venu d'Apple Santé :** sans balance connectée, la pesée hebdomadaire reste manuelle. *Révisé le 11 décembre 2026 : Brayan a maintenant une balance qui écrit dans Apple Santé. Le poids arrive pesée par pesée, avec son heure, par une automatisation « Pesées » de Health Auto Export (données non résumées, plage « Default », un envoi toutes les heures, seule la mesure du poids) ; la saisie à la main reste possible. Le poids du matin fait foi (spec du 16 novembre 2026, §7, décision 7).*
 - **Pas d'écriture vers Apple Santé :** les données vont de la montre vers l'app, jamais dans l'autre sens.
 - **Pas de nouvelle sorte de proposition.** Un objectif de pas réglable par le bilan a été envisagé puis remis à plus tard (§6.2).
 - **Pas d'écran de courbes santé :** l'app Santé les affiche déjà. L'app de suivi, elle, croise les données.
@@ -92,7 +92,7 @@ Prises avec Brayan :
 3. **Transport : Health Auto Export**, offre Premium.
 4. **Bilan : chiffres, contexte et commentaire hebdomadaire.** Pas d'objectif de pas réglable pour l'instant.
 5. **Sommeil : oui**, Brayan porte sa montre la nuit. **Entraînements de la montre : prévus sans en dépendre**, il n'en a jamais enregistré.
-6. **Poids : manuel**, il n'a pas de balance connectée.
+6. **Poids : manuel**, il n'a pas de balance connectée. *Révisé le 11 décembre 2026 : il en a une ; le poids arrive d'Apple Santé, deux pesées par jour (§3).*
 
 ### 7.1 Le tri des mesures
 
@@ -290,7 +290,7 @@ Laissés entièrement au builder : la formulation exacte des ajouts au prompt, l
 
 - **`sessions.status` à `done` :** la montre n'y aide pas tant que Brayan n'enregistre pas d'entraînements, et l'assiduité compte déjà une séance partielle comme faite. La lacune reste en l'état.
 - **Objectif de pas réglable** (option 3 du §6.2).
-- **Poids venu d'une balance connectée**, si Brayan en achète une.
+- **Poids venu d'une balance connectée**, si Brayan en achète une. *Fait le 11 décembre 2026 (§3).*
 - **Repli B**, le raccourci fait main, si Health Auto Export disparaît.
 
 ## 14. Séquencement suggéré

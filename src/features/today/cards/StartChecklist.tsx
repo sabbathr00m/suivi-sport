@@ -15,7 +15,7 @@ const STEPS: Record<StepId, { title: string; hint: string; icon: IconName; tone:
   },
   pesee: {
     title: 'Faire votre première pesée',
-    hint: 'Poids et tour de taille, une fois par semaine',
+    hint: 'Le poids par la balance ou à la main, le tour de taille chaque semaine',
     icon: 'corps',
     tone: 'corps',
   },

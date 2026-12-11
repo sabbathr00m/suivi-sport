@@ -2,8 +2,9 @@ import type { Json } from '../../lib/database.types'
 import type { ProposalContent, ProposalRecord, ProposalStatus } from '../../lib/domain/proposals'
 import type { Signal } from '../../lib/domain/signals'
 import { HEALTH_METRICS, type HealthMetric } from '../../lib/domain/healthMetrics'
-import { addDays, parisDay } from '../../lib/domain/week'
+import { addDays, parisDay, parisInstant } from '../../lib/domain/week'
 import { reviewPeriod, type ReviewData, type WeekStats } from '../../lib/domain/weeklyReview'
+import { mergeByDay, morningWeighIns, weighInOf } from '../../lib/domain/weight'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory } from '../session/history'
 
@@ -55,7 +56,7 @@ export async function fetchReviewData(
       .order('received_at', { ascending: false })
       .limit(1),
   ])
-  const [profile, program, sessions, sets, nutrition, measurements, catalogue] = await Promise.all([
+  const [profile, program, sessions, sets, nutrition, measurements, weighIns, tapes, catalogue] = await Promise.all([
     supabase.from('profile').select('protein_target_g').single(),
     supabase
       .from('program_days')
@@ -78,6 +79,14 @@ export async function fetchReviewData(
       .select('day, protein_g, target_met, deviation_declared')
       .gte('day', since),
     supabase.from('measurements').select('measured_on, weight_kg, waist_cm').gte('measured_on', since),
+    // Pesées horodatées et tours de taille saisis sans poids (11/12/2026). Six semaines font moins
+    // de 1 000 pesées ; au-delà, ce sont les plus anciennes qui tomberaient.
+    supabase
+      .from('weigh_ins')
+      .select('measured_at, weight_kg, source')
+      .gte('measured_at', parisInstant(since))
+      .order('measured_at', { ascending: false }),
+    supabase.from('tape_measurements').select('measured_on, waist_cm').gte('measured_on', since),
     supabase.from('exercises').select('slug, name'),
   ])
   if (profile.error) throw profile.error
@@ -86,6 +95,8 @@ export async function fetchReviewData(
   if (sets.error) throw sets.error
   if (nutrition.error) throw nutrition.error
   if (measurements.error) throw measurements.error
+  if (weighIns.error) throw weighIns.error
+  if (tapes.error) throw tapes.error
   if (catalogue.error) throw catalogue.error
   const [daily, sleep, workouts, syncs] = await healthReads
   if (daily.error) throw daily.error
@@ -132,8 +143,16 @@ export async function fetchReviewData(
       targetMet: row.target_met,
       deviationDeclared: row.deviation_declared,
     })),
-    weighIns: measurements.data.map((row) => ({ day: row.measured_on, value: row.weight_kg })),
-    waists: measurements.data.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+    // Le poids du matin de chaque jour (11/12/2026) : la pesée qui fait foi avant midi, et les
+    // anciennes pesées hebdomadaires ; une saisie de mensurations remplace le tour de taille du jour.
+    weighIns: morningWeighIns(
+      weighIns.data.map((row) => weighInOf({ at: row.measured_at, kg: row.weight_kg, source: row.source })),
+      measurements.data.map((row) => ({ day: row.measured_on, value: row.weight_kg })),
+    ),
+    waists: mergeByDay(
+      tapes.data.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+      measurements.data.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+    ),
     health: {
       daily: daily.data.flatMap((row) =>
         isHealthMetric(row.metric) ? [{ day: row.day, metric: row.metric, value: row.value }] : [],

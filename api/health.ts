@@ -36,17 +36,20 @@ export async function POST(request: Request): Promise<Response> {
   const batch = fromHealthAutoExport(payload)
   if (!batch) return Response.json({ error: 'Envoi invalide.' }, { status: 400 })
 
-  const { daily, nights, workouts, ignored } = batch
+  const { daily, nights, workouts, weighIns, ignored } = batch
   try {
     const store = supabaseHealthStore()
     if (daily.length > 0) await store.upsertDaily(daily)
     if (nights.length > 0) await store.upsertNights(nights)
     if (workouts.length > 0) await store.upsertWorkouts(workouts)
+    if (weighIns.length > 0) await store.upsertWeighIns(weighIns)
+    // Un envoi de pesées seules garde days = 0 : il ne compte pas comme synchro de la montre.
     await store.recordSync({
       automation: request.headers.get('automation-name'),
       days: daily.length,
       nights: nights.length,
       workouts: workouts.length,
+      weighIns: weighIns.length,
       ignored,
     })
   } catch (error) {
@@ -55,9 +58,8 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: 'Réception indisponible pour le moment.' }, { status: 502 })
   }
 
-  console.info('Envoi santé reçu', { days: daily.length, nights: nights.length, workouts: workouts.length, ignored })
-  return Response.json({
-    received: { days: daily.length, nights: nights.length, workouts: workouts.length },
-    ignored,
-  })
+  // Des nombres et des noms, jamais une valeur mesurée.
+  const received = { days: daily.length, nights: nights.length, workouts: workouts.length, weighIns: weighIns.length }
+  console.info('Envoi santé reçu', { ...received, ignored })
+  return Response.json({ received, ignored })
 }

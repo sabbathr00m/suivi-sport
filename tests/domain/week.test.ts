@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest'
-import { isInWeek, isoWeekday, parisDay, parisWeekday, weekBounds } from '../../src/lib/domain/week'
+import {
+  isInWeek,
+  isoWeekday,
+  parisDay,
+  parisHour,
+  parisInstant,
+  parisWeekday,
+  weekBounds,
+} from '../../src/lib/domain/week'
 
 // Novembre 2026 : heure d'hiver (UTC+1). Lundi 16 → dimanche 22.
 const sunday2350Paris = new Date('2026-11-22T22:50:00Z')
@@ -42,4 +50,15 @@ test('isoWeekday donne le jour de la semaine d un jour calendaire, 1 = lundi …
   expect(isoWeekday('2026-11-16')).toBe(1)
   expect(isoWeekday('2026-11-19')).toBe(4)
   expect(isoWeekday('2026-11-22')).toBe(7)
+})
+
+test('parisHour donne l heure de Paris, en hiver comme en été', () => {
+  expect(parisHour(new Date('2026-12-11T10:59:59Z'))).toBe(11)
+  expect(parisHour(new Date('2026-12-10T23:30:00Z'))).toBe(0)
+  expect(parisHour(new Date('2026-07-01T10:00:00Z'))).toBe(12)
+})
+
+test('parisInstant donne minuit à Paris d un jour, en instant UTC', () => {
+  expect(parisInstant('2026-12-11')).toBe('2026-12-10T23:00:00.000Z')
+  expect(parisInstant('2026-07-01')).toBe('2026-06-30T22:00:00.000Z')
 })

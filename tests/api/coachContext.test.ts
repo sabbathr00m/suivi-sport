@@ -32,11 +32,18 @@ const snapshot: CoachSnapshot = {
       ],
     },
   ],
-  measurements: [
-    { day: '2026-11-30', weightKg: 92.4, waistCm: 101 },
-    { day: '2026-11-23', weightKg: 93, waistCm: 102 },
-    { day: '2026-11-16', weightKg: 93.4, waistCm: 102.5 },
-    { day: '2026-11-09', weightKg: 94.1, waistCm: 103 },
+  morningWeights: [
+    { day: '2026-11-30', kg: 92.4 },
+    { day: '2026-11-23', kg: 93 },
+    { day: '2026-11-16', kg: 93.4 },
+    { day: '2026-11-09', kg: 94.1 },
+  ],
+  eveningWeights: [],
+  waists: [
+    { day: '2026-11-30', cm: 101 },
+    { day: '2026-11-23', cm: 102 },
+    { day: '2026-11-16', cm: 102.5 },
+    { day: '2026-11-09', cm: 103 },
   ],
   sessions: [
     { day: '2026-11-30', name: 'Bas du corps A', status: 'done' },
@@ -87,7 +94,9 @@ const empty: CoachSnapshot = {
   today: '2026-12-02',
   profile: { heightCm: null, proteinTargetG: 120, weeklyLossTargetKg: null, quickMeals: [] },
   nutrition: [],
-  measurements: [],
+  morningWeights: [],
+  eveningWeights: [],
+  waists: [],
   sessions: [],
   firstSessionDay: null,
   todaySets: [],
@@ -113,13 +122,69 @@ test('le jour en cours est donné à part, avec ses repas', () => {
   expect(describeCoach(snapshot)).toContain('Protéines aujourd’hui : 65 g sur 120 g (Skyr 20 g, Poulet 45 g).')
 })
 
-test('les pesées vont de la plus récente à la plus ancienne, avec l évolution sur la période', () => {
+// Deux pesées par jour (11/12/2026) : le poids du matin fait foi, sa tendance se lit sur la moyenne
+// glissante de 7 jours ; deux pesées brutes ne font pas une évolution, le poids varie d'un jour à l'autre.
+test('le poids du matin et le tour de taille vont du plus récent au plus ancien, avec la tendance lissée', () => {
   const text = describeCoach(snapshot)
 
   expect(text).toContain(
-    'Pesées, la plus récente d’abord : lun. 30 nov. 92,4 kg et 101 cm de tour de taille ; lun. 23 nov. 93 kg et 102 cm ; lun. 16 nov. 93,4 kg et 102,5 cm ; lun. 9 nov. 94,1 kg et 103 cm.',
+    '- Poids du matin (la première pesée de la balance avant midi, ou la dernière saisie à la main de la matinée), le plus récent d’abord : lun. 30 nov. 92,4 kg ; lun. 23 nov. 93 kg ; lun. 16 nov. 93,4 kg ; lun. 9 nov. 94,1 kg.',
   )
-  expect(text).toContain('Évolution : −1,7 kg et −2 cm en 21 jours.')
+  expect(text).toContain('- Tendance du poids du matin : −0,5 kg par semaine sur 3 semaines (moyenne glissante sur 7 jours).')
+  expect(text).not.toContain('Évolution du poids')
+  expect(text).not.toContain('Poids du soir')
+  expect(text).toContain(
+    '- Tour de taille, le plus récent d’abord : lun. 30 nov. 101 cm ; lun. 23 nov. 102 cm ; lun. 16 nov. 102,5 cm ; lun. 9 nov. 103 cm.',
+  )
+  expect(text).toContain('- Évolution du tour de taille : −2 cm en 21 jours.')
+})
+
+test('le poids du soir est donné pour information, et n’entre jamais dans la tendance', () => {
+  const text = describeCoach({
+    ...snapshot,
+    eveningWeights: [
+      { day: '2026-12-01', kg: 95.5 },
+      { day: '2026-11-30', kg: 93.2 },
+    ],
+  })
+
+  expect(text).toContain(
+    '- Poids du soir, pour information (il varie avec les repas et la journée) : mar. 1 déc. 95,5 kg ; lun. 30 nov. 93,2 kg.',
+  )
+  expect(text).toContain('- Tendance du poids du matin : −0,5 kg par semaine sur 3 semaines')
+})
+
+/** Quarante matins, du ven. 23 octobre au mar. 1er décembre : 100 g de moins chaque jour. */
+const mornings = Array.from({ length: 40 }, (_, index) => ({
+  day: new Date(Date.UTC(2026, 11, 1 - index)).toISOString().slice(0, 10),
+  kg: Math.round((92.1 + index / 10) * 10) / 10,
+}))
+
+test('quatorze matins sont listés au plus, et la tendance lit toute la fenêtre', () => {
+  const text = describeCoach({ ...snapshot, morningWeights: mornings })
+  const line = text.split('\n').find((candidate) => candidate.startsWith('- Poids du matin (')) ?? ''
+
+  expect(line.split(' ; ')).toHaveLength(14)
+  expect(line).toContain('le plus récent d’abord : mar. 1 déc. 92,1 kg ; lun. 30 nov. 92,2 kg ;')
+  expect(line).toMatch(/ ; mer\. 18 nov\. 93,4 kg\.$/)
+  // Sur les seuls matins listés, la moyenne glissante, incomplète au début, donnerait −0,5.
+  expect(text).toContain('- Tendance du poids du matin : −0,7 kg par semaine sur 3 semaines (moyenne glissante sur 7 jours).')
+})
+
+test('une seule pesée du matin ne fait pas une tendance', () => {
+  const text = describeCoach({ ...snapshot, morningWeights: [{ day: '2026-11-30', kg: 92.4 }] })
+
+  expect(text).toContain('le plus récent d’abord : lun. 30 nov. 92,4 kg.')
+  expect(text).not.toContain('Tendance du poids')
+})
+
+test('sans pesée du matin, les soirs sont donnés seuls, sans tendance', () => {
+  const text = describeCoach({ ...snapshot, morningWeights: [], eveningWeights: [{ day: '2026-12-01', kg: 93.5 }] })
+
+  expect(text).toContain('- Poids du matin : aucun sur la période.')
+  expect(text).toContain('- Poids du soir, pour information (il varie avec les repas et la journée) : mar. 1 déc. 93,5 kg.')
+  expect(text).not.toContain('Tendance du poids')
+  expect(text).not.toContain('Pesées : aucune')
 })
 
 test('les séances de la semaine se comptent depuis lundi, face à l objectif de la semaine du programme', () => {
@@ -198,7 +263,8 @@ test('sans aucune donnée, chaque rubrique le dit, sans chiffre inventé', () =>
 
   expect(text).toContain('Protéines aujourd’hui : rien de saisi, pour une cible de 120 g.')
   expect(text).toContain('Protéines des 7 jours précédents : aucun jour saisi.')
-  expect(text).toContain('Pesées : aucune enregistrée.')
+  expect(text).toContain('Pesées : aucune sur les 6 dernières semaines.')
+  expect(text).toContain('Tour de taille : aucun sur les 6 dernières semaines.')
   expect(text).toContain('Séances de programme : aucune enregistrée.')
   expect(text).toContain('Montre : aucune donnée sur les 7 jours précédents.')
   expect(text).toContain('Montre, aujourd’hui : rien reçu, aucun envoi de la montre pour l’instant.')

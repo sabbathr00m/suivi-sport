@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { NewMeasurementSheet } from '../../../src/features/measurements/NewMeasurementSheet'
@@ -23,22 +23,81 @@ test('la feuille du jour : poids, tour de taille, mensurations facultatives', ()
     expect(screen.getByLabelText(label)).toBeInTheDocument()
   }
   expect(screen.getByText('Mensurations · facultatif')).toBeInTheDocument()
-  expect(screen.getByText('Une mesure par jour : une nouvelle saisie aujourd’hui remplace la précédente.')).toBeInTheDocument()
+  // Deux pesées par jour (11/12/2026) : la note dit où va le poids, et ce que remplace une saisie.
+  expect(
+    screen.getByText(
+      'Poids, tour de taille ou les deux. Avant midi, le poids compte comme pesée du matin, après comme pesée du soir, et remplace celui de la balance pour cette demi-journée. Une nouvelle saisie de mensurations remplace celle du jour.',
+    ),
+  ).toBeInTheDocument()
 })
 
-test('mesure : poids et tour de taille obligatoires', async () => {
+test('mesure : poids, tour de taille, ou les deux, dans des bornes plausibles', async () => {
+  const { user, onSave } = show()
+
+  await user.click(save())
+  expect(screen.getByRole('alert')).toHaveTextContent('Indiquez votre poids, votre tour de taille, ou les deux.')
+
+  // Les mensurations seules ne suffisent pas.
+  await user.type(screen.getByLabelText('Bras (cm)'), '36,5')
+  await user.click(save())
+  expect(screen.getByRole('alert')).toHaveTextContent('Indiquez votre poids, votre tour de taille, ou les deux.')
+
+  // « 845 » pour 84,5 : refusé, comme un poids nul.
+  for (const typo of ['845', '0', 'abc', '29,9']) {
+    await user.clear(screen.getByLabelText('Poids (kg)'))
+    await user.type(screen.getByLabelText('Poids (kg)'), typo)
+    await user.click(save())
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez un poids entre 30 et 250 kg.')
+  }
+
+  await user.clear(screen.getByLabelText('Poids (kg)'))
+  for (const typo of ['915', '0', 'abc']) {
+    await user.clear(screen.getByLabelText('Tour de taille (cm)'))
+    await user.type(screen.getByLabelText('Tour de taille (cm)'), typo)
+    await user.click(save())
+    expect(screen.getByRole('alert')).toHaveTextContent('Indiquez un tour de taille entre 40 et 200 cm.')
+  }
+
+  expect(onSave).not.toHaveBeenCalled()
+})
+
+test('mesure : le poids seul', async () => {
   const { user, onSave } = show()
 
   await user.type(screen.getByLabelText('Poids (kg)'), '84')
   await user.click(save())
-  expect(screen.getByRole('alert')).toHaveTextContent('Indiquez votre tour de taille en cm, supérieur à 0.')
 
-  await user.clear(screen.getByLabelText('Poids (kg)'))
+  expect(onSave).toHaveBeenCalledWith({ weightKg: 84, waistCm: null, armCm: null, thighCm: null, chestCm: null })
+})
+
+test('mesure : le tour de taille seul', async () => {
+  const { user, onSave } = show()
+
   await user.type(screen.getByLabelText('Tour de taille (cm)'), '91,5')
   await user.click(save())
-  expect(screen.getByRole('alert')).toHaveTextContent('Indiquez votre poids en kg, supérieur à 0.')
 
-  expect(onSave).not.toHaveBeenCalled()
+  expect(onSave).toHaveBeenCalledWith({ weightKg: null, waistCm: 91.5, armCm: null, thighCm: null, chestCm: null })
+  expect(await screen.findByRole('status')).toHaveTextContent('Mesure enregistrée.')
+})
+
+test('mesure : les bornes de 30 à 250 kg et de 40 à 200 cm sont acceptées', async () => {
+  for (const [weight, waist] of [
+    ['30', '40'],
+    ['250', '200'],
+  ]) {
+    const { user, onSave } = show()
+    await user.type(screen.getByLabelText('Poids (kg)'), weight)
+    await user.type(screen.getByLabelText('Tour de taille (cm)'), waist)
+    await user.click(save())
+    expect(onSave).toHaveBeenCalledWith({
+      weightKg: Number(weight),
+      waistCm: Number(waist),
+      armCm: null,
+      thighCm: null,
+      chestCm: null,
+    })
+    cleanup()
+  }
 })
 
 test('mesure : facultatives vides ou positives', async () => {

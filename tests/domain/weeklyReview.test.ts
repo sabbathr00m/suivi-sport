@@ -88,6 +88,14 @@ test('sans pesée ni mesure, poids et tour de taille restent inconnus', () => {
   expect(stats.waist).toEqual({ lastCm: null, deltaCm4Weeks: null })
 })
 
+test('avec une pesée du matin par jour, le poids moyen de la semaine est la moyenne de ses matins', () => {
+  // Du lundi 14 au dimanche 20 : 90,6 kg à 90 kg, 0,1 kg de moins chaque matin ; le 21 n'est pas de la période.
+  const mornings = Array.from({ length: 7 }, (_, i) => ({ day: `2026-12-${14 + i}`, value: 90.6 - i * 0.1 }))
+  const stats = weekStats(data({ weighIns: [{ day: '2026-12-13', value: 91 }, ...mornings, { day: '2026-12-21', value: 89 }] }))
+
+  expect(stats.weight.averageKg).toBe(90.3)
+})
+
 test('sans mesure quatre semaines plus tôt, l évolution du tour de taille est inconnue', () => {
   const stats = weekStats(data({ waists: [{ day: '2026-12-20', value: 95 }] }))
 

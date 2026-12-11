@@ -149,7 +149,7 @@ export function useBrowseModel(date: Date, visible = true): { model: BrowseModel
   const health = useHealth(date, visible)
   const program = useProgram()
   const nutrition = useNutritionDay(date)
-  const measurements = useMeasurements(date)
+  const measurements = useMeasurements(date, visible)
 
   const { reload: reloadHealth } = health
   const { reload: reloadProgram } = program

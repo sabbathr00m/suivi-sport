@@ -116,7 +116,7 @@ function describeSignal(signal: Signal): string {
     }
     case 'weight_plateau': {
       const { slopeKgPerWeek, weighIns, from, to } = signal.detail
-      return `Poids qui ne baisse plus : pente de ${fr(slopeKgPerWeek, 2)} kg par semaine sur ${weighIns} pesées, du ${longDay(from)} au ${longDay(to)}.`
+      return `Poids du matin qui ne baisse plus : pente de ${fr(slopeKgPerWeek, 2)} kg par semaine sur ${weighIns} pesées du matin, du ${longDay(from)} au ${longDay(to)}.`
     }
     case 'low_steps': {
       const { averagePerDay, daysMeasured, target } = signal.detail
@@ -170,7 +170,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
     'Chiffres de la période :',
     `- Séances : ${sessions.done} faites pour un objectif de ${sessions.planned} cette semaine.`,
     `- Protéines : cible de ${protein.targetG} g atteinte ${protein.daysMet} jours sur ${protein.daysLogged} saisis.`,
-    `- Poids moyen : ${weight.averageKg === null ? 'pas de pesée' : `${fr(weight.averageKg)} kg`} ; tendance ${
+    `- Poids du matin, moyenne de la période : ${weight.averageKg === null ? 'pas de pesée du matin' : `${fr(weight.averageKg)} kg`} ; tendance ${
       weight.trendKgPerWeek === null ? 'inconnue' : `${fr(weight.trendKgPerWeek, 2)} kg par semaine`
     }.`,
     `- Tour de taille : ${waist.lastCm === null ? 'non mesuré' : `${fr(waist.lastCm)} cm`}${

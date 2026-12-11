@@ -1,8 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json } from '../../src/lib/database.types.js'
 import { isExpired } from '../../src/lib/domain/proposals.js'
-import { addDays, parisDay } from '../../src/lib/domain/week.js'
-import { COACH_WINDOW_DAYS, WATCH_TODAY_METRICS, type CoachSnapshot, type Meal, type PendingProposal, type WatchTodayMetric } from './coachContext.js'
+import { addDays, parisDay, parisInstant } from '../../src/lib/domain/week.js'
+import { dailyWeighIns, mergeByDay, morningWeighIns, weighInOf } from '../../src/lib/domain/weight.js'
+import { COACH_WINDOW_DAYS, WATCH_TODAY_METRICS, WEIGHT_WINDOW_DAYS, type CoachSnapshot, type Meal, type PendingProposal, type WatchTodayMetric } from './coachContext.js'
 import { lastLoads } from './loads.js'
 import { ProposalSchema } from './schemas.js'
 
@@ -11,8 +12,10 @@ export interface CoachStore {
   loadSnapshot(today: string): Promise<CoachSnapshot>
 }
 
-/** Pesées hebdomadaires : six, soit un mois et demi de tendance. */
+/** Pesées hebdomadaires d'avant le 11/12/2026, et tours de taille : six au plus, sur six semaines. */
 const MEASUREMENTS = 6
+/** Poids du soir : les 7 derniers jours, aujourd'hui compris, pour information. */
+const EVENING_DAYS = 7
 /** Séances récentes : deux semaines au rythme visé. */
 const SESSIONS = 8
 /** Mesures des 7 jours précédents : toutes sont aussi lues pour la journée en cours. */
@@ -40,7 +43,8 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
   return {
     async loadSnapshot(today) {
       const from = addDays(today, -COACH_WINDOW_DAYS)
-      const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs] =
+      const since = addDays(today, -WEIGHT_WINDOW_DAYS)
+      const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs, weighIns, tapes] =
         await Promise.all([
           db.from('profile').select('height_cm, protein_target_g, weekly_loss_target_kg, quick_meals').single(),
           db
@@ -52,6 +56,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           db
             .from('measurements')
             .select('measured_on, weight_kg, waist_cm')
+            .gte('measured_on', since)
             .lte('measured_on', today)
             .order('measured_on', { ascending: false })
             .limit(MEASUREMENTS),
@@ -113,8 +118,21 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             .gt('days', 0)
             .order('received_at', { ascending: false })
             .limit(1),
+          // Deux pesées par jour depuis le 11/12/2026 : six semaines, les plus récentes d'abord.
+          db
+            .from('weigh_ins')
+            .select('measured_at, weight_kg, source')
+            .gte('measured_at', parisInstant(since))
+            .lt('measured_at', parisInstant(addDays(today, 1)))
+            .order('measured_at', { ascending: false }),
+          db
+            .from('tape_measurements')
+            .select('measured_on, waist_cm')
+            .gte('measured_on', since)
+            .lte('measured_on', today)
+            .order('measured_on', { ascending: false }),
         ])
-      for (const result of [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs]) {
+      for (const result of [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs, weighIns, tapes]) {
         if (result.error) throw result.error
       }
       if (!profile.data) throw new Error('Profil introuvable.')
@@ -159,6 +177,23 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
         return [pending]
       })
 
+      // Le poids du matin fait foi (deux pesées par jour, 11/12/2026) : les pesées hebdomadaires
+      // d'avant, sans heure, comptent comme pesées du matin. Une saisie de mensurations remplace
+      // le tour de taille du jour, même laissé vide, comme dans l'app.
+      const timed = (weighIns.data ?? []).map((row) =>
+        weighInOf({ at: row.measured_at, kg: row.weight_kg, source: row.source }),
+      )
+      const weekly = measurements.data ?? []
+      const mornings = morningWeighIns(
+        timed,
+        weekly.map((row) => ({ day: row.measured_on, value: row.weight_kg })),
+      )
+      const evenings = dailyWeighIns(timed, 'soir').filter((point) => point.day > addDays(today, -EVENING_DAYS))
+      const waists = mergeByDay(
+        (tapes.data ?? []).map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+        weekly.map((row) => ({ day: row.measured_on, value: row.waist_cm })),
+      )
+
       return {
         today,
         profile: {
@@ -174,11 +209,12 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           deviation: row.deviation_declared,
           entries: toMeals(row.entries),
         })),
-        measurements: (measurements.data ?? []).map((row) => ({
-          day: row.measured_on,
-          weightKg: row.weight_kg,
-          waistCm: row.waist_cm,
-        })),
+        morningWeights: mornings.reverse().map((point) => ({ day: point.day, kg: point.value })),
+        eveningWeights: evenings.reverse().map((point) => ({ day: point.day, kg: point.value })),
+        waists: waists
+          .reverse()
+          .slice(0, MEASUREMENTS)
+          .map((point) => ({ day: point.day, cm: point.value })),
         sessions: (sessions.data ?? []).map((row) => ({
           day: row.session_date,
           name: row.program_days?.name ?? null,

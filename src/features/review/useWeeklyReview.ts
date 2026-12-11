@@ -21,7 +21,10 @@ export type ReviewState = {
   /** Jour du premier bilan possible, pendant la première semaine ; `null` sinon. */
   firstReviewOn: string | null
   stats: WeekStats | null
-  /** Dernière pesée de la période (conception, §8.5 : la pesée de la semaine, pas un poids moyen). */
+  /**
+   * Dernière pesée du matin de la période (conception, §8.5 : une pesée, pas un poids moyen ;
+   * 11/12/2026).
+   */
   weekWeighIn: number | null
   signals: Signal[]
   /** Nom des exercices par identifiant, pour lire les propositions. */
@@ -141,7 +144,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       setEmpty(nothingYet)
       setFirstReviewOn(nothingYet ? firstDay : null)
       setStats(figures)
-      // La moyenne des pesées reste dans le résumé envoyé à l'analyse ; l'écran montre la dernière.
+      // La moyenne des matins reste dans le résumé envoyé à l'analyse ; l'écran montre le dernier.
       const periodWeighIns = latestPerDay(data.weighIns.filter((point) => point.day >= figures.from && point.day <= figures.to))
       setWeekWeighIn(periodWeighIns.at(-1)?.value ?? null)
       setSignals(detected)

@@ -405,6 +405,59 @@ test('la pesée de la semaine après 7 jours sans pesée', () => {
   ).toBe(true)
 })
 
+// Deux pesées par jour (11/12/2026) : quand la balance envoie le poids, il ne reste que le tour de taille.
+const measured = (more: Partial<TodaySources['measurements']>): TodaySources['measurements'] => ({
+  count: 12,
+  lastWeighIn: { day: '2026-11-30', value: 91.8 },
+  lastWeighInDay: '2026-11-30',
+  lastScaleDay: '2026-11-30',
+  lastWaistDay: '2026-11-23',
+  ...more,
+})
+
+test('la balance envoie le poids : la carte rappelle le tour de taille', () => {
+  const model = buildTodayModel({ ...monday(), measurements: measured({}) })
+
+  expect(model.weighInDue).toBe(true)
+  expect(model.weighInKind).toBe('tour-de-taille')
+})
+
+test('tour de taille déjà mesuré cette semaine : pas de carte', () => {
+  const model = buildTodayModel({ ...monday(), measurements: measured({ lastWaistDay: '2026-11-27' }) })
+
+  expect(model.weighInDue).toBe(false)
+})
+
+test('balance muette depuis 7 jours : la pesée de la semaine revient', () => {
+  const model = buildTodayModel({
+    ...monday(),
+    measurements: measured({
+      lastWeighIn: { day: '2026-11-23', value: 92 },
+      lastWeighInDay: '2026-11-23',
+      lastScaleDay: '2026-11-23',
+      lastWaistDay: '2026-11-27',
+    }),
+  })
+
+  expect(model.weighInDue).toBe(true)
+  expect(model.weighInKind).toBe('pesee')
+})
+
+test('sans balance, une pesée saisie le soir compte pour la semaine', () => {
+  // Dernière pesée du matin il y a 7 jours, mais une pesée du soir et un tour de taille hier.
+  const model = buildTodayModel({
+    ...monday(),
+    measurements: measured({
+      lastWeighIn: { day: '2026-11-23', value: 92 },
+      lastWeighInDay: '2026-11-29',
+      lastScaleDay: null,
+      lastWaistDay: '2026-11-29',
+    }),
+  })
+
+  expect(model.weighInDue).toBe(false)
+})
+
 // Hook complet, sources simulées : programme du lundi au jeudi, première séance le 30/11, nous sommes le 01/12.
 const tuesday = new Date('2026-12-01T09:00:00Z')
 
@@ -432,6 +485,29 @@ beforeEach(() => {
   })
   hooks.useReviewStatus.mockReturnValue({ loading: false, error: false, established: false, pendingProposals: 0, reload: vi.fn() })
   hooks.fetchFirstNutritionDay.mockResolvedValue(null)
+})
+
+test('le hook transmet les jours repères des mesures : la carte devient le rappel du tour de taille', async () => {
+  hooks.useMeasurements.mockReturnValue({
+    loading: false,
+    error: null,
+    measurements: [],
+    weighIns: [{ day: '2026-12-01', value: 91.8 }],
+    lastWeighIn: { day: '2026-12-01', value: 91.8 },
+    lastWeighInDay: '2026-12-01',
+    lastWaistDay: '2026-11-20',
+    lastScaleDay: '2026-12-01',
+    firstDay: '2026-11-20',
+    count: 9,
+  })
+
+  const { result } = renderHook(() => useTodayModel(tuesday, false))
+
+  await waitFor(() => expect(result.current.model).not.toBeNull())
+  expect(result.current.model?.weighInDue).toBe(true)
+  expect(result.current.model?.weighInKind).toBe('tour-de-taille')
+  // Caché, l'écran ne relit pas les mesures au retour dans l'app (contrat X1).
+  expect(hooks.useMeasurements).toHaveBeenLastCalledWith(tuesday, false)
 })
 
 test('le modèle suit l’ordre du programme et l’objectif de la semaine', async () => {

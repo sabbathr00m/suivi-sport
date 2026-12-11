@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { DailyRow, SleepRow, WorkoutRow } from '../../api/_lib/healthAutoExport'
+import type { DailyRow, SleepRow, WeighInSample, WorkoutRow } from '../../api/_lib/healthAutoExport'
 import type { HealthStore, SyncRecord } from '../../api/_lib/healthStore'
-import { metricsPayload, workoutsPayload } from './healthAutoExportFixtures'
+import { metricsPayload, weighInsPayload, workoutsPayload } from './healthAutoExportFixtures'
 import { post } from './fakeSupabaseAuth'
 
 const stores = vi.hoisted(() => ({ supabaseHealthStore: vi.fn() }))
@@ -22,6 +22,7 @@ function memoryStore() {
   const daily = new Map<string, DailyRow>()
   const nights = new Map<string, SleepRow>()
   const workouts = new Map<string, WorkoutRow>()
+  const weighIns = new Map<string, WeighInSample>()
   const syncs: SyncRecord[] = []
   const store: HealthStore = {
     upsertDaily: vi.fn(async (rows) => {
@@ -33,11 +34,14 @@ function memoryStore() {
     upsertWorkouts: vi.fn(async (rows) => {
       for (const row of rows) workouts.set(row.externalId, row)
     }),
+    upsertWeighIns: vi.fn(async (rows) => {
+      for (const row of rows) weighIns.set(row.measuredAt, row)
+    }),
     recordSync: vi.fn(async (sync) => {
       syncs.push(sync)
     }),
   }
-  return { store, daily, nights, workouts, syncs }
+  return { store, daily, nights, workouts, weighIns, syncs }
 }
 
 function spyLogs() {
@@ -122,13 +126,21 @@ test('un envoi valide est traduit, écrit et journalisé', async () => {
   const response = await POST(request)
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({
-    received: { days: 5, nights: 1, workouts: 0 },
+    received: { days: 5, nights: 1, workouts: 0, weighIns: 0 },
     ignored: ['active_energy', 'blood_oxygen_saturation'],
   })
   expect(daily.size).toBe(5)
   expect(nights.size).toBe(1)
+  expect(store.upsertWeighIns).not.toHaveBeenCalled()
   expect(syncs).toEqual([
-    { automation: 'Mesures', days: 5, nights: 1, workouts: 0, ignored: ['active_energy', 'blood_oxygen_saturation'] },
+    {
+      automation: 'Mesures',
+      days: 5,
+      nights: 1,
+      workouts: 0,
+      weighIns: 0,
+      ignored: ['active_energy', 'blood_oxygen_saturation'],
+    },
   ])
 })
 
@@ -162,9 +174,60 @@ test('une journée en cours envoyée toutes les heures remplace la précédente,
   expect(daily.get('2026-12-11|steps')?.value).toBe(5630)
   expect(daily.get('2026-12-10|steps')?.value).toBe(9120)
   expect(syncs).toEqual([
-    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, ignored: [] },
-    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, ignored: [] },
+    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, weighIns: 0, ignored: [] },
+    { automation: 'Mesures du jour', days: 2, nights: 0, workouts: 0, weighIns: 0, ignored: [] },
   ])
+})
+
+test('un envoi de pesées est écrit et compté, sans compter comme une journée', async () => {
+  const { store, weighIns, syncs } = memoryStore()
+  stores.supabaseHealthStore.mockReturnValue(store)
+  const request = post('/api/health', weighInsPayload, auth)
+  request.headers.set('automation-name', 'Pesées')
+
+  const response = await POST(request)
+
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({
+    received: { days: 0, nights: 0, workouts: 0, weighIns: 2 },
+    ignored: ['weight_body_mass (résumé par jour)'],
+  })
+  expect(store.upsertWeighIns).toHaveBeenCalledTimes(1)
+  expect(store.upsertDaily).not.toHaveBeenCalled()
+  expect([...weighIns.values()]).toEqual([
+    { measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.2 },
+    { measuredAt: '2026-12-11T18:40:00.000Z', weightKg: 85.1 },
+  ])
+  // days = 0 : un envoi de pesées seules ne compte pas comme synchronisation de la montre.
+  expect(syncs).toEqual([
+    { automation: 'Pesées', days: 0, nights: 0, workouts: 0, weighIns: 2, ignored: ['weight_body_mass (résumé par jour)'] },
+  ])
+})
+
+test('aucune pesée n’apparaît dans les journaux, seulement leur nombre', async () => {
+  const logs = spyLogs()
+  const { store } = memoryStore()
+  stores.supabaseHealthStore.mockReturnValue(store)
+
+  expect((await POST(post('/api/health', weighInsPayload, auth))).status).toBe(200)
+
+  const printed = JSON.stringify(logs.flatMap((spy) => spy.mock.calls))
+  for (const value of ['84.2', '84,2', '85.1', '85,1', '84.6', '84,6']) expect(printed).not.toContain(value)
+  expect(logs[1]).toHaveBeenCalledWith('Envoi santé reçu', expect.objectContaining({ weighIns: 2 }))
+})
+
+test('une écriture de pesées en échec répond 502 et ne journalise que le code', async () => {
+  const logs = spyLogs()
+  const { store, syncs } = memoryStore()
+  store.upsertWeighIns = vi.fn().mockRejectedValue({ code: '23514', message: 'Failing row contains (… 84.2 …)' })
+  stores.supabaseHealthStore.mockReturnValue(store)
+
+  const response = await POST(post('/api/health', weighInsPayload, auth))
+
+  expect(response.status).toBe(502)
+  expect(syncs).toEqual([])
+  expect(logs[3]).toHaveBeenCalledWith('Réception santé en échec', { code: '23514' })
+  expect(JSON.stringify(logs.flatMap((spy) => spy.mock.calls))).not.toContain('84.2')
 })
 
 test('recevoir deux fois le même envoi laisse la base identique', async () => {

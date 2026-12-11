@@ -21,7 +21,10 @@ export const PROTEIN_MISSED_DAYS = 3
 export const ADHERENCE_WINDOW_DAYS = 14
 export const ADHERENCE_MIN_RATE = 0.75
 
-/** Tendance pondérale sur 3 semaines : avec une pesée par semaine, 4 pesées. */
+/**
+ * Tendance pondérale sur 3 semaines de poids du matin, lissés sur 7 jours : au moins 4 points (une
+ * pesée par semaine en donnait 4 ; une par jour en donne une vingtaine, 11/12/2026).
+ */
 export const PLATEAU_WEEKS = 3
 export const PLATEAU_MIN_WEIGH_INS = 4
 export const PLATEAU_MIN_SPAN_DAYS = PLATEAU_WEEKS * 7 - WEIGH_IN_TOLERANCE_DAYS
@@ -56,6 +59,7 @@ export type SignalInput = {
   sessions: SessionRecord[]
   exercises: ExerciseHistory[]
   nutrition: NutritionRecord[]
+  /** Poids du matin, un par jour, anciennes pesées hebdomadaires comprises (11/12/2026). */
   weighIns: DayPoint[]
   /** Données de la montre ; sans elles, aucun signal santé. */
   health?: HealthInput

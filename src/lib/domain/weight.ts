@@ -1,12 +1,100 @@
-import { addDays, daysBetween } from './week.js'
+import { addDays, daysBetween, parisDay, parisHour } from './week.js'
 
 export type DayPoint = { day: string; value: number }
 
 /**
- * Brayan se pèse une fois par semaine : une pesée décalée d'un jour ou deux doit rester
- * dans une fenêtre de N semaines. Trois jours de marge.
+ * Des pesées espacées (une par semaine jusqu'au 11/12/2026) : une pesée décalée d'un jour ou
+ * deux doit rester dans une fenêtre de N semaines. Trois jours de marge.
  */
 export const WEIGH_IN_TOLERANCE_DAYS = 3
+
+/** D'où vient une pesée horodatée : la balance, par Apple Santé, ou une saisie à la main. */
+export type WeighInSource = 'sante' | 'manuel'
+
+/** Demi-journée d'une pesée, à l'heure de Paris. */
+export type WeighInSlot = 'matin' | 'soir'
+
+/** Avant midi, heure de Paris : pesée du matin (décision du 11/12/2026). */
+export const MORNING_UNTIL_HOUR = 12
+
+/**
+ * Pesée horodatée (11/12/2026) : la balance via Apple Santé, ou une saisie à la main. `at` est un
+ * instant ISO (UTC) ; le jour et la demi-journée de Paris sont calculés une fois, par `weighInOf`.
+ */
+export type WeighIn = {
+  at: string
+  kg: number
+  source: WeighInSource
+  day: string
+  slot: WeighInSlot
+}
+
+/** Une pesée lue ou saisie, avec son jour et sa demi-journée de Paris. */
+export function weighInOf(sample: { at: string; kg: number; source: WeighInSource }): WeighIn {
+  const instant = new Date(sample.at)
+  return {
+    at: instant.toISOString(),
+    kg: sample.kg,
+    source: sample.source,
+    day: parisDay(instant),
+    slot: parisHour(instant) < MORNING_UNTIL_HOUR ? 'matin' : 'soir',
+  }
+}
+
+/**
+ * Vrai si `candidate` fait foi plutôt que `known`, dans la même demi-journée. Sans saisie, la
+ * première pesée de la balance (au lever, ou en rentrant), plus comparable d'un jour à l'autre.
+ * Une saisie à la main l'emporte, la dernière faisant foi, comme « une nouvelle saisie remplace
+ * la précédente » : elle corrige aussi une pesée d'invité de la même demi-journée ; après midi,
+ * une saisie compte comme pesée du soir.
+ */
+function preferred(candidate: WeighIn, known: WeighIn): boolean {
+  if (candidate.source !== known.source) return candidate.source === 'manuel'
+  if (candidate.source === 'manuel') return candidate.at > known.at
+  return candidate.at < known.at
+}
+
+/**
+ * La pesée qui fait foi de chaque jour pour une demi-journée : une valeur par jour, triée par
+ * jour croissant. L'ordre des pesées reçues ne compte pas.
+ */
+export function dailyWeighIns(weighIns: WeighIn[], slot: WeighInSlot): DayPoint[] {
+  const byDay = new Map<string, WeighIn>()
+  for (const weighIn of weighIns) {
+    if (weighIn.slot !== slot) continue
+    const known = byDay.get(weighIn.day)
+    if (known === undefined || preferred(weighIn, known)) byDay.set(weighIn.day, weighIn)
+  }
+  return [...byDay.values()]
+    .map((weighIn) => ({ day: weighIn.day, value: weighIn.kg }))
+    .sort((a, b) => a.day.localeCompare(b.day))
+}
+
+/**
+ * Une valeur par jour, triée par jour croissant : celle de `first` pour un jour qu'elle couvre,
+ * sinon la dernière de `fallback`. Un `null` de `first` efface le jour : une saisie de
+ * mensurations remplace celles du jour, même laissées vides (11/12/2026).
+ */
+export function mergeByDay(
+  first: { day: string; value: number | null }[],
+  fallback: DayPoint[],
+): DayPoint[] {
+  const byDay = new Map<string, number | null>()
+  for (const point of fallback) byDay.set(point.day, point.value)
+  for (const point of first) byDay.set(point.day, point.value)
+  return [...byDay.entries()]
+    .flatMap(([day, value]) => (value === null ? [] : [{ day, value }]))
+    .sort((a, b) => a.day.localeCompare(b.day))
+}
+
+/**
+ * Poids du matin de chaque jour : la série que lisent la tendance, le bilan, le plateau et le
+ * coach. Les anciennes pesées hebdomadaires sans heure (table measurements, jusqu'au 11/12/2026)
+ * comptent comme pesées du matin ; un jour qui a les deux garde la pesée horodatée.
+ */
+export function morningWeighIns(weighIns: WeighIn[], weekly: DayPoint[]): DayPoint[] {
+  return mergeByDay(dailyWeighIns(weighIns, 'matin'), weekly)
+}
 
 /** Une valeur par jour (la dernière fournie fait foi), triée par jour croissant. */
 export function latestPerDay(points: DayPoint[]): DayPoint[] {
@@ -33,8 +121,9 @@ export function movingAverage(points: DayPoint[], windowDays: number): DayPoint[
 
 /**
  * Points sur lesquels porte la tendance : la moyenne glissante 7 jours, limitée aux
- * `overWeeks` semaines qui précèdent la dernière pesée (marge comprise). Avec une pesée
- * par semaine, la moyenne est la pesée elle-même et 3 semaines donnent 4 pesées.
+ * `overWeeks` semaines qui précèdent la dernière pesée (marge comprise). Avec une pesée du
+ * matin par jour, la moyenne glissante lisse les écarts d'un jour à l'autre ; avec une pesée
+ * par semaine, elle est la pesée elle-même et 3 semaines donnent 4 pesées.
  */
 export function trendPoints(points: DayPoint[], overWeeks: number): DayPoint[] {
   const smoothed = movingAverage(points, 7)

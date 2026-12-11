@@ -68,11 +68,17 @@ test('les pesées et les séances partent de la plus récente', async () => {
     ],
   })
 
-  const { measurements, sessions, firstSessionDay } = await load()
+  const { morningWeights, eveningWeights, waists, sessions, firstSessionDay } = await load()
 
-  expect(measurements).toEqual([
-    { day: '2026-11-30', weightKg: 92.4, waistCm: 101 },
-    { day: '2026-11-23', weightKg: 93, waistCm: 102 },
+  // Les pesées hebdomadaires d'avant le 11/12/2026, sans heure, comptent comme pesées du matin.
+  expect(morningWeights).toEqual([
+    { day: '2026-11-30', kg: 92.4 },
+    { day: '2026-11-23', kg: 93 },
+  ])
+  expect(eveningWeights).toEqual([])
+  expect(waists).toEqual([
+    { day: '2026-11-30', cm: 101 },
+    { day: '2026-11-23', cm: 102 },
   ])
   expect(sessions).toEqual([
     { day: '2026-11-30', name: 'Bas du corps A', status: 'done' },
@@ -80,6 +86,91 @@ test('les pesées et les séances partent de la plus récente', async () => {
   ])
   // La première séance de programme fixe la semaine du programme, donc l'objectif de séances.
   expect(firstSessionDay).toBe('2026-11-27')
+})
+
+// Deux pesées par jour depuis le 11/12/2026 : la balance par Apple Santé, ou une saisie à la main.
+test('pesées horodatées : le matin fait foi, une saisie à la main l’emportant ; les soirs remontent 7 jours', async () => {
+  seed({
+    profile: [profile],
+    measurements: [{ measured_on: '2026-11-23', weight_kg: 93, waist_cm: 102 }],
+    weigh_ins: [
+      // Mercredi 2 : la balance à 7 h 10, puis une saisie à la main à 9 h.
+      { measured_at: '2026-12-02T06:10:00+00:00', weight_kg: 91.9, source: 'sante' },
+      { measured_at: '2026-12-02T08:00:00+00:00', weight_kg: 91.7, source: 'manuel' },
+      // Mardi 1er : la première pesée de la balance avant midi fait foi ; puis le soir.
+      { measured_at: '2026-12-01T06:05:00+00:00', weight_kg: 92, source: 'sante' },
+      { measured_at: '2026-12-01T07:30:00+00:00', weight_kg: 92.6, source: 'sante' },
+      { measured_at: '2026-12-01T19:40:00+00:00', weight_kg: 93.1, source: 'sante' },
+      { measured_at: '2026-11-26T19:00:00+00:00', weight_kg: 93.3, source: 'sante' },
+      // Mardi 24 novembre au soir : plus de 7 jours avant.
+      { measured_at: '2026-11-24T19:00:00+00:00', weight_kg: 93.4, source: 'sante' },
+    ],
+  })
+
+  const { morningWeights, eveningWeights } = await load()
+
+  expect(morningWeights).toEqual([
+    { day: '2026-12-02', kg: 91.7 },
+    { day: '2026-12-01', kg: 92 },
+    { day: '2026-11-23', kg: 93 },
+  ])
+  expect(eveningWeights).toEqual([
+    { day: '2026-12-01', kg: 93.1 },
+    { day: '2026-11-26', kg: 93.3 },
+  ])
+})
+
+test('les pesées et les tours de taille sont lus sur les 6 dernières semaines, les plus récents d’abord', async () => {
+  await load()
+
+  const find = (table: string) => backend.requests.find((url) => url.pathname.endsWith(`/${table}`))
+  // Minuit à Paris le 21 octobre (heure d'été), puis le 3 décembre (heure d'hiver).
+  expect(find('weigh_ins')?.searchParams.getAll('measured_at')).toEqual([
+    'gte.2026-10-20T22:00:00.000Z',
+    'lt.2026-12-02T23:00:00.000Z',
+  ])
+  expect(find('weigh_ins')?.searchParams.get('order')).toBe('measured_at.desc')
+  for (const table of ['measurements', 'tape_measurements']) {
+    expect(find(table)?.searchParams.getAll('measured_on')).toEqual(['gte.2026-10-21', `lte.${TODAY}`])
+    expect(find(table)?.searchParams.get('order')).toBe('measured_on.desc')
+  }
+})
+
+test('un tour de taille saisi sans poids passe avant celui de la pesée hebdomadaire du même jour', async () => {
+  seed({
+    profile: [profile],
+    measurements: [
+      { measured_on: '2026-11-30', weight_kg: 92.4, waist_cm: 101 },
+      { measured_on: '2026-11-23', weight_kg: 93, waist_cm: 102 },
+      { measured_on: '2026-11-16', weight_kg: 93.4, waist_cm: 102.5 },
+    ],
+    tape_measurements: [
+      { measured_on: '2026-12-01', waist_cm: 100 },
+      { measured_on: '2026-11-30', waist_cm: 100.5 },
+      // Des mensurations sans tour de taille remplacent celles du jour, comme dans l'app.
+      { measured_on: '2026-11-23', waist_cm: null },
+    ],
+  })
+
+  const { waists, morningWeights } = await load()
+
+  expect(waists).toEqual([
+    { day: '2026-12-01', cm: 100 },
+    { day: '2026-11-30', cm: 100.5 },
+    { day: '2026-11-16', cm: 102.5 },
+  ])
+  // Le poids hebdomadaire de ces jours reste.
+  expect(morningWeights).toEqual([
+    { day: '2026-11-30', kg: 92.4 },
+    { day: '2026-11-23', kg: 93 },
+    { day: '2026-11-16', kg: 93.4 },
+  ])
+})
+
+test.each(['weigh_ins', 'tape_measurements'])('une panne de %s est levée', async (table) => {
+  backend.failing.add(table)
+
+  await expect(load()).rejects.toMatchObject({ message: 'Panne simulée' })
 })
 
 test('le programme actif donne ses séances dans l ordre, et la charge la plus lourde de la dernière séance de chaque exercice', async () => {
@@ -252,7 +343,9 @@ test('une base vide donne un résumé vide, sans erreur', async () => {
 
   expect(snapshot).toMatchObject({
     nutrition: [],
-    measurements: [],
+    morningWeights: [],
+    eveningWeights: [],
+    waists: [],
     sessions: [],
     program: null,
     todaySets: [],

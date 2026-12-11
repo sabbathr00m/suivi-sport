@@ -84,6 +84,7 @@ const monday: TodayModel = {
   startSteps: null,
   nextSessionHint: null,
   weighInDue: false,
+  weighInKind: 'pesee',
   reviewCard: null,
   syncLine: 'Montre synchronisée aujourd’hui à 08:12',
   incomplete: false,
@@ -317,6 +318,26 @@ test('pesée due et bilan à ouvrir', async () => {
   expect(actions.newMeasurement).toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Ouvrir le bilan' }))
   expect(actions.openBilan).toHaveBeenCalled()
+})
+
+test('la balance envoie le poids : la carte rappelle le tour de taille, à la même place', async () => {
+  const user = userEvent.setup()
+  render(<TodayView model={{ ...monday, weighInDue: true, weighInKind: 'tour-de-taille' }} actions={actions} />)
+
+  expect(cardTitles().slice(0, 2)).toEqual(['Séance', 'Tour de taille de la semaine'])
+  expect(
+    screen.getByText('Le poids arrive d’Apple Santé ; reste le tour de taille, une fois par semaine.'),
+  ).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Nouvelle mesure' }))
+  expect(actions.newMeasurement).toHaveBeenCalled()
+})
+
+test('l’étape de la première pesée dit d’où vient le poids', () => {
+  render(<TodayView model={firstLaunch} actions={actions} />)
+
+  expect(
+    screen.getByText('Le poids par la balance ou à la main, le tour de taille chaque semaine'),
+  ).toBeInTheDocument()
 })
 
 test('des propositions à décider', () => {

@@ -1,15 +1,18 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   fetchMeasurements: vi.fn(),
-  saveMeasurement: vi.fn(),
+  fetchWeighIns: vi.fn(),
+  saveWeighIn: vi.fn(),
+  saveTapeMeasurement: vi.fn(),
 }))
 
 vi.mock('../../../src/features/measurements/measurementsApi', () => api)
 
 import { BodyDetail } from '../../../src/features/measurements/BodyDetail'
+import { weighInOf, type WeighInSource } from '../../../src/lib/domain/weight'
 
 // Lundi 30 novembre 2026, 8 h à Paris.
 const date = new Date('2026-11-30T07:00:00Z')
@@ -35,30 +38,42 @@ const MEASURES = [
   measure('2026-11-23', 84.2, 92, { armCm: 36, thighCm: 58, chestCm: 104 }),
 ]
 
+/** Pesée horodatée (novembre : Paris = UTC+1). */
+const timed = (at: string, kg: number, source: WeighInSource = 'sante') => weighInOf({ at, kg, source })
+
 const onBack = vi.fn()
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   onBack.mockReset()
   api.fetchMeasurements.mockResolvedValue(MEASURES)
-  api.saveMeasurement.mockResolvedValue(undefined)
+  api.fetchWeighIns.mockResolvedValue([])
+  api.saveWeighIn.mockResolvedValue(undefined)
+  api.saveTapeMeasurement.mockResolvedValue(undefined)
+  // L'heure d'une pesée saisie vient de l'horloge à l'enregistrement.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 async function show() {
   const user = userEvent.setup()
   render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
   await screen.findByRole('heading', { level: 1, name: 'Corps' })
-  await screen.findByText('Dernière pesée')
+  await screen.findByText('Poids du matin')
   return user
 }
 
-test('corps : dernière pesée, date et tendance', async () => {
+test('corps : dernière pesée du matin, date et tendance', async () => {
   await show()
 
-  const weight = screen.getByRole('region', { name: 'Dernière pesée' })
+  const weight = screen.getByRole('region', { name: 'Poids du matin' })
   expect(within(weight).getByText('84,2')).toBeInTheDocument()
   expect(within(weight).getByText(/Pesée du 23\/11/)).toHaveTextContent('Pesée du 23/11 · −0,4 kg par semaine sur 3 semaines')
-  expect(within(weight).getByRole('img', { name: /^Poids sur 3 mois/ })).toBeInTheDocument()
+  expect(within(weight).getByRole('img', { name: /^Poids du matin sur 3 mois, moyenne sur 7 jours/ })).toBeInTheDocument()
   // Une pesée par semaine : une seule courbe, qui relie les pesées par-dessus les jours sans mesure.
   expect(weight.querySelectorAll('path[data-segment]')).toHaveLength(1)
 })
@@ -69,7 +84,7 @@ test('les périodes 3 mois, 6 mois et 1 an', async () => {
   expect(screen.getByRole('radio', { name: '3 mois' })).toBeChecked()
   await user.click(screen.getByRole('radio', { name: '1 an' }))
 
-  expect(screen.getByRole('img', { name: /^Poids sur 1 an/ })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: /^Poids du matin sur 1 an/ })).toBeInTheDocument()
 })
 
 test('tour de taille : dernière valeur et écart sur 4 semaines', async () => {
@@ -110,7 +125,11 @@ test('corps sans pesée', async () => {
   render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
 
   expect(await screen.findByText('Pas encore de pesée')).toBeInTheDocument()
-  expect(screen.getByText('Poids et tour de taille, une fois par semaine : la courbe et la tendance apparaîtront ici.')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Le poids du matin arrive de la balance par Apple Santé, ou se saisit avec « Nouvelle mesure » : la courbe et la tendance apparaîtront ici.',
+    ),
+  ).toBeInTheDocument()
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
   // Rien à comparer : pas de choix de période (conception, §8.4).
   expect(screen.queryByRole('radiogroup', { name: 'Période' })).not.toBeInTheDocument()
@@ -128,9 +147,9 @@ test('Nouvelle mesure : la feuille enregistre, la pesée du jour s’affiche', a
   await user.click(within(sheet).getByRole('button', { name: 'Enregistrer la mesure' }))
 
   expect(await within(sheet).findByRole('status')).toHaveTextContent('Mesure enregistrée.')
-  expect(api.saveMeasurement).toHaveBeenCalledWith({
-    measuredOn: '2026-11-30',
-    weightKg: 83.9,
+  // Le poids devient une pesée à l'heure de l'enregistrement, le tour de taille la mesure du jour.
+  expect(api.saveWeighIn).toHaveBeenCalledWith({ at: '2026-11-30T07:00:00.000Z', kg: 83.9 })
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith('2026-11-30', {
     waistCm: 91.5,
     armCm: null,
     thighCm: null,
@@ -139,7 +158,7 @@ test('Nouvelle mesure : la feuille enregistre, la pesée du jour s’affiche', a
   await user.click(within(sheet).getByRole('button', { name: 'Terminé' }))
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(within(screen.getByRole('region', { name: 'Dernière pesée' })).getByText('83,9')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('83,9')).toBeInTheDocument()
   expect(screen.getByText('Prochaine pesée : lundi 7 décembre')).toBeInTheDocument()
 })
 
@@ -151,7 +170,7 @@ test('chargement en échec : le message, puis Réessayer', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Les mesures n’ont pas pu être chargées.')
   await user.click(screen.getByRole('button', { name: 'Réessayer' }))
 
-  expect(await screen.findByText('Dernière pesée')).toBeInTheDocument()
+  expect(await screen.findByText('Poids du matin')).toBeInTheDocument()
 })
 
 test('deux pesées suffisent à une courbe', async () => {
@@ -159,8 +178,117 @@ test('deux pesées suffisent à une courbe', async () => {
 
   await show()
 
-  const weight = screen.getByRole('region', { name: 'Dernière pesée' })
-  expect(within(weight).getByRole('img', { name: /^Poids sur 3 mois/ })).toBeInTheDocument()
+  const weight = screen.getByRole('region', { name: 'Poids du matin' })
+  expect(within(weight).getByRole('img', { name: /^Poids du matin sur 3 mois/ })).toBeInTheDocument()
   expect(weight.querySelectorAll('path[data-segment]')).toHaveLength(1)
   expect(weight.textContent).not.toContain('NaN')
+})
+
+// Deux pesées par jour (11/12/2026).
+/** Une pesée du matin par jour, du 24 au 30 novembre : 85 et 84 en alternance. */
+const DAILY = Array.from({ length: 7 }, (_, i) =>
+  timed(`2026-11-${String(24 + i).padStart(2, '0')}T06:10:00Z`, i % 2 === 0 ? 85 : 84),
+)
+
+test('la courbe trace la moyenne sur 7 jours des poids du matin, le chiffre reste la dernière pesée', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.fetchWeighIns.mockResolvedValue(DAILY)
+
+  await show()
+
+  const weight = screen.getByRole('region', { name: 'Poids du matin' })
+  expect(weight.querySelector('.carte__chiffre')).toHaveTextContent('85')
+  // (85 + 84 + 85 + 84 + 85 + 84 + 85) / 7 = 84,57 : la courbe ne montre pas l'écart d'un jour à l'autre.
+  const summary = 'Poids du matin sur 3 mois, moyenne sur 7 jours : 84,6 kg à la dernière pesée'
+  expect(within(weight).getByRole('img', { name: summary })).toBeInTheDocument()
+  const values = within(within(weight).getByRole('list', { name: summary }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent)
+  expect(values).toEqual([
+    '24 novembre : 85 kg',
+    '25 novembre : 84,5 kg',
+    '26 novembre : 84,7 kg',
+    '27 novembre : 84,5 kg',
+    '28 novembre : 84,6 kg',
+    '29 novembre : 84,5 kg',
+    '30 novembre : 84,6 kg',
+  ])
+})
+
+test('une pesée par jour se lit comme une courbe, sans marqueurs', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.fetchWeighIns.mockResolvedValue(DAILY)
+  await show()
+
+  const daily = screen.getByRole('region', { name: 'Poids du matin' })
+  expect(daily.querySelectorAll('circle[data-marker]')).toHaveLength(0)
+})
+
+test('des pesées hebdomadaires sont marquées une à une', async () => {
+  await show()
+
+  const weekly = screen.getByRole('region', { name: 'Poids du matin' })
+  expect(weekly.querySelectorAll('circle[data-marker]').length).toBeGreaterThan(1)
+})
+
+test('matin et soir des 7 derniers jours, du plus récent au plus ancien', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.fetchWeighIns.mockResolvedValue([
+    // Il y a 7 jours : hors du tableau.
+    timed('2026-11-23T18:40:00Z', 85.9),
+    timed('2026-11-24T06:05:00Z', 84.8),
+    timed('2026-11-29T06:10:00Z', 84.3),
+    timed('2026-11-29T18:30:00Z', 85.2),
+    timed('2026-11-30T06:00:00Z', 84.1),
+  ])
+
+  await show()
+
+  const pairs = screen.getByRole('region', { name: 'Matin et soir' })
+  expect(within(pairs).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+    'Jour',
+    'Matin',
+    'Soir',
+  ])
+  const rows = within(pairs).getAllByRole('row').slice(1)
+  expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+    ['Aujourd’hui', '84,1 kg', '—'],
+    ['Hier', '84,3 kg', '85,2 kg'],
+    ['Mardi', '84,8 kg', '—'],
+  ])
+  expect(
+    within(pairs).getByText(
+      'La tendance suit le poids du matin : la première pesée de la balance avant midi, ou votre dernière saisie à la main de la matinée. Le soir, le poids varie avec les repas et la journée : il est là pour information.',
+    ),
+  ).toBeInTheDocument()
+})
+
+test('sans pesée du soir, pas de carte Matin et soir', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.fetchWeighIns.mockResolvedValue(DAILY)
+
+  await show()
+
+  expect(screen.queryByRole('region', { name: 'Matin et soir' })).not.toBeInTheDocument()
+})
+
+test('la balance envoie le poids : la ligne du bas annonce le tour de taille', async () => {
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-30T06:00:00Z', 84.1)])
+
+  await show()
+
+  // Dernier tour de taille le 23 novembre : il est dû aujourd'hui.
+  expect(screen.getByText('Prochain tour de taille : aujourd’hui')).toBeInTheDocument()
+  expect(screen.queryByText(/Prochaine pesée/)).not.toBeInTheDocument()
+})
+
+test('le poids d’Apple Santé seul, sans aucune autre mesure : les périodes et la courbe s’affichent', async () => {
+  api.fetchMeasurements.mockResolvedValue([])
+  api.fetchWeighIns.mockResolvedValue(DAILY)
+
+  await show()
+
+  expect(screen.getByRole('radiogroup', { name: 'Période' })).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByRole('img')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Tour de taille' })).not.toBeInTheDocument()
 })

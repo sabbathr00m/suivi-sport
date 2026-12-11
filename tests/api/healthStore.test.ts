@@ -61,3 +61,44 @@ test('chaque envoi réécrit updated_at à l’heure de sa propre réception', a
     [{ user_id: HEALTH_USER_ID, day: '2026-12-11', metric: 'steps', value: 5630, updated_at: '2026-12-11T14:05:00.000Z' }],
   ])
 })
+
+test('les pesées de la balance s’écrivent par upsert sur leur instant, source « sante »', async () => {
+  await supabaseHealthStore().upsertWeighIns([
+    { measuredAt: '2026-12-11T06:02:13.000Z', weightKg: 84.2 },
+    { measuredAt: '2026-12-11T18:40:00.000Z', weightKg: 85.1 },
+  ])
+
+  const [request] = requests()
+  expect(request.method).toBe('POST')
+  expect(request.url.pathname).toBe('/rest/v1/weigh_ins')
+  // Chaque envoi repasse sur la veille et le jour : la même pesée se met à jour, sans doublon.
+  expect(request.url.searchParams.get('on_conflict')).toBe('user_id,measured_at')
+  expect(request.prefer).toContain('resolution=merge-duplicates')
+  expect(request.body).toEqual([
+    { user_id: HEALTH_USER_ID, measured_at: '2026-12-11T06:02:13.000Z', weight_kg: 84.2, source: 'sante' },
+    { user_id: HEALTH_USER_ID, measured_at: '2026-12-11T18:40:00.000Z', weight_kg: 85.1, source: 'sante' },
+  ])
+})
+
+test('le journal des envois compte les pesées reçues', async () => {
+  await supabaseHealthStore().recordSync({
+    automation: 'Pesées',
+    days: 0,
+    nights: 0,
+    workouts: 0,
+    weighIns: 2,
+    ignored: ['weight_body_mass (résumé par jour)'],
+  })
+
+  const [request] = requests()
+  expect(request.url.pathname).toBe('/rest/v1/health_syncs')
+  expect(request.body).toEqual({
+    user_id: HEALTH_USER_ID,
+    automation: 'Pesées',
+    days: 0,
+    nights: 0,
+    workouts: 0,
+    weigh_ins: 2,
+    ignored: ['weight_body_mass (résumé par jour)'],
+  })
+})

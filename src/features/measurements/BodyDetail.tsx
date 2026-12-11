@@ -2,8 +2,9 @@ import { useId, useState } from 'react'
 import { LineChart, type Point } from '../../charts/LineChart'
 import { seriesOf } from '../../lib/domain/series'
 import { PLATEAU_WEEKS } from '../../lib/domain/signals'
-import { nextWeighInLabel } from '../../lib/domain/today'
-import { addDays, parisDay } from '../../lib/domain/week'
+import { dayWord, nextMeasureLine } from '../../lib/domain/today'
+import { addDays, daysBetween, parisDay } from '../../lib/domain/week'
+import { movingAverage, type DayPoint } from '../../lib/domain/weight'
 import { formatDayMonth, formatNumber, formatShortDay, formatSigned } from '../../lib/format'
 import { DetailLayout } from '../browse/DetailLayout'
 import { domainOf, roundTicks } from '../browse/period'
@@ -31,6 +32,9 @@ const MEASURES: { key: 'armCm' | 'thighCm' | 'chestCm'; label: string }[] = [
   { key: 'chestCm', label: 'Poitrine' },
 ]
 
+/** Jours repris dans le tableau « Matin et soir » : les 7 derniers, aujourd'hui compris. */
+const RECENT_DAYS = 7
+
 /** Dates des deux bouts de l'axe : la première et la dernière mesure de la période. */
 function ends(points: Point[]): { index: number; label: string }[] {
   const measured = points.flatMap((point, index) => (point.value === null ? [] : [{ index, day: point.day }]))
@@ -42,7 +46,17 @@ function ends(points: Point[]): { index: number; label: string }[] {
   ]
 }
 
-/** Courbe d'une mesure espacée sur la période : une mesure par jour, reliées par-dessus les jours vides. */
+/**
+ * Des mesures espacées, un jour sur trois au plus entre la première et la dernière (une par
+ * semaine) : chacune se marque. Une pesée par jour se lit comme une courbe (11/12/2026).
+ */
+function spaced(points: Point[]): boolean {
+  const measured = points.flatMap((point, index) => (point.value === null ? [] : [index]))
+  if (measured.length < 2) return true
+  return measured.length * 3 <= measured[measured.length - 1] - measured[0] + 1
+}
+
+/** Courbe d'une mesure sur la période : une valeur par jour mesuré, reliées par-dessus les jours vides. */
 function MeasureChart({ points, unit, summary }: { points: Point[]; unit: string; summary: string }) {
   const values = points.flatMap((point) => (point.value === null ? [] : [point.value]))
   if (values.length === 0) return <p className="texte-secondaire">Pas de mesure sur cette période.</p>
@@ -55,13 +69,35 @@ function MeasureChart({ points, unit, summary }: { points: Point[]; unit: string
       ticks={roundTicks(domain)}
       tone="corps"
       summary={summary}
-      markers
+      markers={spaced(points)}
       joinGaps
       xLabels={ends(points)}
       format={(value) => `${formatNumber(value, 1)} ${unit}`}
     />
   )
 }
+
+/**
+ * Pesées du matin et du soir des 7 derniers jours, du plus récent au plus ancien ; un jour sans
+ * pesée n'y figure pas, un jour postérieur à celui de l'app non plus (11/12/2026).
+ */
+function morningAndEvening(mornings: DayPoint[], evenings: DayPoint[], today: string) {
+  const recent = (day: string) => {
+    const age = daysBetween(day, today)
+    return age >= 0 && age < RECENT_DAYS
+  }
+  const rows = new Map<string, { morning: number | null; evening: number | null }>()
+  for (const { day, value } of mornings) if (recent(day)) rows.set(day, { morning: value, evening: null })
+  for (const { day, value } of evenings) {
+    if (recent(day)) rows.set(day, { morning: rows.get(day)?.morning ?? null, evening: value })
+  }
+  return [...rows.entries()]
+    .map(([day, pair]) => ({ day, ...pair }))
+    .sort((a, b) => b.day.localeCompare(a.day))
+}
+
+const kilos = (value: number | null) => (value === null ? '—' : `${formatNumber(value, 1)} kg`)
+const capitalize = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`
 
 /** Dernière mesure qui porte au moins une mensuration (bras, cuisse, poitrine). */
 function lastBodyMeasures(measurements: Measurement[]): Measurement | null {
@@ -76,14 +112,21 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   const [adding, setAdding] = useState(false)
   const weightId = useId()
   const waistId = useId()
+  const pairsId = useId()
   const bodyId = useId()
 
   const from = addDays(today, -(PERIOD_DAYS[period] - 1))
-  const { lastWeighIn, trendKgPerWeek, waist } = measurements
-  const waists = measurements.measurements.map((row) => ({ day: row.measuredOn, value: row.waistCm }))
+  const { lastWeighIn, trendKgPerWeek, waist, count } = measurements
+  // La courbe du poids trace la moyenne glissante sur 7 jours des poids du matin, celle que lit la
+  // tendance : pas d'écart d'un jour à l'autre, qui est du bruit (conception, décision 7). Calculée
+  // sur toute la série, pour que le début de la période ait sa semaine.
+  const smoothed = movingAverage(measurements.weighIns, 7)
+  const lastSmoothed = smoothed.at(-1) ?? null
+  const pairs = morningAndEvening(measurements.weighIns, measurements.evenings, today)
   const body = lastBodyMeasures(measurements.measurements)
-  const firstLoad = measurements.loading && measurements.measurements.length === 0
-  const loadFailed = measurements.error !== null && measurements.measurements.length === 0 && !measurements.loading
+  // Le poids peut arriver seul d'Apple Santé : « rien n'est mesuré » se lit sur toutes les mesures.
+  const firstLoad = measurements.loading && count === 0
+  const loadFailed = measurements.error !== null && count === 0 && !measurements.loading
 
   return (
     <DetailLayout
@@ -93,7 +136,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       tone="corps"
       title="Corps"
       // Un choix de période seulement quand il y a des mesures à comparer.
-      periods={measurements.measurements.length > 0 ? PERIODS : undefined}
+      periods={count > 0 ? PERIODS : undefined}
       period={period}
       onPeriod={setPeriod}
     >
@@ -108,10 +151,10 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
         </div>
       ) : (
         <>
-          {lastWeighIn ? (
+          {lastWeighIn && lastSmoothed ? (
             <section className="carte" aria-labelledby={weightId}>
               <h2 id={weightId} className="carte__surtitre">
-                Dernière pesée
+                Poids du matin
               </h2>
               <p className="carte__chiffre-unite">
                 <span className="carte__chiffre">{formatNumber(lastWeighIn.value, 1)}</span>
@@ -120,21 +163,55 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
               <p className="texte-secondaire">
                 {`Pesée du ${formatShortDay(lastWeighIn.day)}`}
                 {trendKgPerWeek !== null &&
-                  ` · ${formatSigned(trendKgPerWeek, 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines`}
+                  ` · ${formatSigned(trendKgPerWeek, 1)} kg par semaine sur ${PLATEAU_WEEKS} semaines`}
               </p>
               <MeasureChart
-                points={seriesOf(measurements.weighIns, from, today)}
+                points={seriesOf(smoothed, from, today)}
                 unit="kg"
-                summary={`Poids sur ${PERIOD_NAME[period]} : ${formatNumber(lastWeighIn.value, 1)} kg à la dernière pesée`}
+                summary={`Poids du matin sur ${PERIOD_NAME[period]}, moyenne sur 7 jours : ${formatNumber(lastSmoothed.value, 1)} kg à la dernière pesée`}
               />
             </section>
           ) : (
             <div className="carte">
-              <h2 className="carte__titre-seul">Pas encore de pesée</h2>
+              <h2 className="carte__titre-seul">
+                {measurements.evenings.length > 0 ? 'Pas encore de pesée du matin' : 'Pas encore de pesée'}
+              </h2>
               <p className="carte__phrase">
-                Poids et tour de taille, une fois par semaine : la courbe et la tendance apparaîtront ici.
+                Le poids du matin arrive de la balance par Apple Santé, ou se saisit avec « Nouvelle mesure » : la
+                courbe et la tendance apparaîtront ici.
               </p>
             </div>
+          )}
+
+          {pairs.some((pair) => pair.evening !== null) && (
+            <section className="carte" aria-labelledby={pairsId}>
+              <h2 id={pairsId} className="carte__titre-seul">
+                Matin et soir
+              </h2>
+              <table className="mensurations pesees">
+                <thead>
+                  <tr>
+                    <th scope="col">Jour</th>
+                    <th scope="col">Matin</th>
+                    <th scope="col">Soir</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pairs.map((pair) => (
+                    <tr key={pair.day}>
+                      <th scope="row">{capitalize(dayWord(pair.day, today))}</th>
+                      <td>{kilos(pair.morning)}</td>
+                      <td>{kilos(pair.evening)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="texte-secondaire">
+                La tendance suit le poids du matin : la première pesée de la balance avant midi, ou votre dernière
+                saisie à la main de la matinée. Le soir, le poids varie avec les repas et la journée : il est là pour
+                information.
+              </p>
+            </section>
           )}
 
           {waist.lastCm !== null && (
@@ -147,10 +224,10 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 <span className="tuile__unite">cm</span>
               </p>
               {waist.deltaCm4Weeks !== null && (
-                <p className="texte-secondaire">{`${formatSigned(waist.deltaCm4Weeks, 1)} cm en 4 semaines`}</p>
+                <p className="texte-secondaire">{`${formatSigned(waist.deltaCm4Weeks, 1)} cm en 4 semaines`}</p>
               )}
               <MeasureChart
-                points={seriesOf(waists, from, today)}
+                points={seriesOf(measurements.waists, from, today)}
                 unit="cm"
                 summary={`Tour de taille sur ${PERIOD_NAME[period]} : ${formatNumber(waist.lastCm, 1)} cm à la dernière mesure`}
               />
@@ -170,7 +247,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                   {MEASURES.map(({ key, label }) => (
                     <tr key={key}>
                       <th scope="row">{label}</th>
-                      <td>{body[key] === null ? '—' : `${formatNumber(body[key], 1)} cm`}</td>
+                      <td>{body[key] === null ? '—' : `${formatNumber(body[key], 1)} cm`}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -183,7 +260,14 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
               {measurements.error}
             </p>
           )}
-          <p className="prochaine-pesee">{`Prochaine pesée : ${nextWeighInLabel(lastWeighIn?.day ?? null, today)}`}</p>
+          <p className="prochaine-pesee">
+            {nextMeasureLine({
+              today,
+              lastWeighIn: measurements.lastWeighInDay,
+              lastWaist: measurements.lastWaistDay,
+              lastScaleDay: measurements.lastScaleDay,
+            })}
+          </p>
         </>
       )}
 

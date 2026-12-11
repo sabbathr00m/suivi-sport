@@ -82,7 +82,7 @@ export function TodayView({ model, actions }: Props) {
   const steps = <StepsCard key="pas" steps={model.steps} onOpenDetail={() => actions.openDetail('activite')} />
   // Pesée et bilan viennent juste après la première carte.
   const reminders: ReactNode[] = [
-    model.weighInDue && <WeighInCard key="pesee" onNewMeasurement={actions.newMeasurement} />,
+    model.weighInDue && <WeighInCard key="pesee" kind={model.weighInKind} onNewMeasurement={actions.newMeasurement} />,
     model.reviewCard && <ReviewCard key="bilan" review={model.reviewCard} onOpen={actions.openBilan} />,
   ]
 

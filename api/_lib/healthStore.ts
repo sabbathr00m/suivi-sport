@@ -1,14 +1,23 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../../src/lib/database.types.js'
-import type { DailyRow, SleepRow, WorkoutRow } from './healthAutoExport.js'
+import type { DailyRow, SleepRow, WeighInSample, WorkoutRow } from './healthAutoExport.js'
 
-export type SyncRecord = { automation: string | null; days: number; nights: number; workouts: number; ignored: string[] }
+export type SyncRecord = {
+  automation: string | null
+  days: number
+  nights: number
+  workouts: number
+  /** Pesées reçues (11/12/2026). */
+  weighIns: number
+  ignored: string[]
+}
 
 /** Tout ce que `/api/health` écrit en base. */
 export interface HealthStore {
   upsertDaily(rows: DailyRow[]): Promise<void>
   upsertNights(rows: SleepRow[]): Promise<void>
   upsertWorkouts(rows: WorkoutRow[]): Promise<void>
+  upsertWeighIns(rows: WeighInSample[]): Promise<void>
   recordSync(sync: SyncRecord): Promise<void>
 }
 
@@ -91,6 +100,22 @@ export function supabaseHealthStore(): HealthStore {
       }
     },
 
+    // Les pesées de la balance : une ligne par instant, que chaque envoi réécrit sans doublon.
+    async upsertWeighIns(rows) {
+      for (const chunk of inChunks(rows)) {
+        const { error } = await db.from('weigh_ins').upsert(
+          chunk.map((row) => ({
+            user_id: userId,
+            measured_at: row.measuredAt,
+            weight_kg: row.weightKg,
+            source: 'sante' as const,
+          })),
+          { onConflict: 'user_id,measured_at' },
+        )
+        if (error) throw error
+      }
+    },
+
     async recordSync(sync) {
       const { error } = await db.from('health_syncs').insert({
         user_id: userId,
@@ -98,6 +123,7 @@ export function supabaseHealthStore(): HealthStore {
         days: sync.days,
         nights: sync.nights,
         workouts: sync.workouts,
+        weigh_ins: sync.weighIns,
         ignored: sync.ignored,
       })
       if (error) throw error

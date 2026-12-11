@@ -46,3 +46,18 @@ export const workoutsPayload = {
     ],
   },
 }
+
+/**
+ * Automatisation « Pesées » (11/12/2026) : le poids seul, « Summarize Data » désactivé, chaque
+ * pesée avec son heure ; plus un résumé par jour (daté 00:00:00), qui doit être écarté.
+ */
+export const weighInsPayload = {
+  data: {
+    metrics: [
+      { name: 'weight_body_mass', units: 'kg', data: [
+        { date: '2026-12-10 00:00:00 +0100', qty: 84.6 },
+        { date: '2026-12-11 19:40:00 +0100', qty: 85.1 },
+        { date: '2026-12-11 07:02:13 +0100', qty: 84.2 } ] },
+    ],
+  },
+}

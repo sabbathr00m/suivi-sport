@@ -1,14 +1,17 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
   fetchMeasurements: vi.fn(),
-  saveMeasurement: vi.fn(),
+  fetchWeighIns: vi.fn(),
+  saveWeighIn: vi.fn(),
+  saveTapeMeasurement: vi.fn(),
 }))
 
 vi.mock('../../../src/features/measurements/measurementsApi', () => api)
 
 import { useMeasurements } from '../../../src/features/measurements/useMeasurements'
+import { weighInOf, type WeighInSource } from '../../../src/lib/domain/weight'
 
 // Mercredi 18 novembre 2026, 8h à Paris.
 const date = new Date('2026-11-18T07:00:00Z')
@@ -22,12 +25,30 @@ const measure = (measuredOn: string, weightKg: number, waistCm = 95) => ({
   chestCm: null,
 })
 
-const entry = (weightKg: number, waistCm = 94) => ({ weightKg, waistCm, armCm: null, thighCm: null, chestCm: null })
+const entry = (weightKg: number | null, waistCm: number | null = 94) => ({
+  weightKg,
+  waistCm,
+  armCm: null,
+  thighCm: null,
+  chestCm: null,
+})
+
+/** Pesée horodatée telle que la lit `fetchWeighIns` (novembre : Paris = UTC+1). */
+const timed = (at: string, kg: number, source: WeighInSource = 'sante') => weighInOf({ at, kg, source })
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   api.fetchMeasurements.mockResolvedValue([])
-  api.saveMeasurement.mockResolvedValue(undefined)
+  api.fetchWeighIns.mockResolvedValue([])
+  api.saveWeighIn.mockResolvedValue(undefined)
+  api.saveTapeMeasurement.mockResolvedValue(undefined)
+  // L'heure d'une pesée saisie vient de l'horloge à l'enregistrement.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(date)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 async function ready() {
@@ -60,13 +81,17 @@ test('la mesure du jour remplace la précédente', async () => {
 
   await act(() => result.current.save(entry(90)))
 
+  // Le poids part en pesée horodatée, le tour de taille en mensurations du jour (11/12/2026) :
+  // la ligne hebdomadaire du jour garde son poids, prend le nouveau tour de taille.
   expect(result.current.measurements.filter((m) => m.measuredOn === '2026-11-18')).toEqual([
-    measure('2026-11-18', 90, 94),
+    measure('2026-11-18', 92, 94),
   ])
-  expect(result.current.weighIns.map((point) => point.day)).toEqual(['2026-11-15', '2026-11-18'])
-  expect(api.saveMeasurement).toHaveBeenCalledWith({
-    measuredOn: '2026-11-18',
-    weightKg: 90,
+  expect(result.current.weighIns).toEqual([
+    { day: '2026-11-15', value: 91 },
+    { day: '2026-11-18', value: 90 },
+  ])
+  expect(api.saveWeighIn).toHaveBeenCalledWith({ at: '2026-11-18T07:00:00.000Z', kg: 90 })
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith('2026-11-18', {
     waistCm: 94,
     armCm: null,
     thighCm: null,
@@ -83,7 +108,10 @@ test('les mesures optionnelles partent quand elles sont renseignées', async () 
   })
 
   expect(saved).toBe(true)
-  expect(api.saveMeasurement).toHaveBeenCalledWith(expect.objectContaining({ armCm: 36.5, thighCm: null, chestCm: null }))
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith(
+    '2026-11-18',
+    expect.objectContaining({ armCm: 36.5, thighCm: null, chestCm: null }),
+  )
   expect(result.current.error).toBeNull()
 })
 
@@ -123,7 +151,7 @@ test('sans aucune mesure, rien n’est inventé', async () => {
 })
 
 test('une erreur d’enregistrement est signalée, la mesure reste affichée', async () => {
-  api.saveMeasurement.mockRejectedValue(new Error('Failed to fetch'))
+  api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
   const { result } = await ready()
 
   let saved = true
@@ -156,4 +184,207 @@ test('une relecture après un chargement raté', async () => {
 
   await waitFor(() => expect(result.current.lastWeighIn).toEqual({ day: '2026-11-15', value: 89 }))
   expect(result.current.error).toBeNull()
+})
+
+// Deux pesées par jour (11/12/2026) : le matin fait la série, le soir est à part.
+test('le poids du matin est la première pesée avant midi, le soir est à part', async () => {
+  api.fetchWeighIns.mockResolvedValue([
+    timed('2026-11-17T06:05:00Z', 90.2),
+    timed('2026-11-17T06:40:00Z', 89.9),
+    timed('2026-11-17T18:30:00Z', 91.1),
+    timed('2026-11-18T06:10:00Z', 90),
+  ])
+
+  const { result } = await ready()
+
+  expect(result.current.weighIns).toEqual([
+    { day: '2026-11-17', value: 90.2 },
+    { day: '2026-11-18', value: 90 },
+  ])
+  expect(result.current.evenings).toEqual([{ day: '2026-11-17', value: 91.1 }])
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 90 })
+  expect(result.current.lastScaleDay).toBe('2026-11-18')
+})
+
+test('une saisie du soir va dans les pesées du soir, sans toucher au poids du matin', async () => {
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T06:10:00Z', 90)])
+  const { result } = await ready()
+
+  // 19 h à Paris.
+  vi.setSystemTime(new Date('2026-11-18T18:00:00Z'))
+  await act(() => result.current.save(entry(91.2, null)))
+
+  expect(api.saveWeighIn).toHaveBeenCalledWith({ at: '2026-11-18T18:00:00.000Z', kg: 91.2 })
+  expect(result.current.evenings).toEqual([{ day: '2026-11-18', value: 91.2 }])
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 90 })
+  // Le jour de la dernière pesée, matin ou soir : il compte pour le rappel de la semaine.
+  expect(result.current.lastWeighInDay).toBe('2026-11-18')
+})
+
+test('deux saisies dans la même demi-journée : la dernière fait foi, et l’emporte sur la balance', async () => {
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T06:10:00Z', 90)])
+  const { result } = await ready()
+
+  vi.setSystemTime(new Date('2026-11-18T07:00:00Z'))
+  await act(() => result.current.save(entry(89.6, null)))
+  vi.setSystemTime(new Date('2026-11-18T07:05:00Z'))
+  await act(() => result.current.save(entry(89.4, null)))
+
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89.4 })
+})
+
+test('tour de taille seul : aucune pesée n’est envoyée ; poids seul : aucune mensuration', async () => {
+  const { result } = await ready()
+
+  await act(() => result.current.save(entry(null, 93.5)))
+  expect(api.saveWeighIn).not.toHaveBeenCalled()
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith('2026-11-18', {
+    waistCm: 93.5,
+    armCm: null,
+    thighCm: null,
+    chestCm: null,
+  })
+  expect(result.current.waist.lastCm).toBe(93.5)
+  expect(result.current.lastWeighIn).toBeNull()
+
+  api.saveTapeMeasurement.mockClear()
+  await act(() => result.current.save(entry(89, null)))
+  expect(api.saveWeighIn).toHaveBeenCalledWith({ at: '2026-11-18T07:00:00.000Z', kg: 89 })
+  expect(api.saveTapeMeasurement).not.toHaveBeenCalled()
+})
+
+test('une nouvelle saisie de mensurations remplace celle du jour, champs vides compris', async () => {
+  api.fetchMeasurements.mockResolvedValue([
+    { measuredOn: '2026-11-18', weightKg: null, waistCm: 94, armCm: 63, thighCm: null, chestCm: null },
+  ])
+  const { result } = await ready()
+
+  // Le bras noté par erreur ce matin s'efface en ressaisissant le tour de taille seul.
+  await act(() => result.current.save(entry(null, 93.8)))
+
+  expect(result.current.measurements).toEqual([
+    { measuredOn: '2026-11-18', weightKg: null, waistCm: 93.8, armCm: null, thighCm: null, chestCm: null },
+  ])
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith('2026-11-18', {
+    waistCm: 93.8,
+    armCm: null,
+    thighCm: null,
+    chestCm: null,
+  })
+})
+
+test('une pesée horodatée l’emporte sur l’ancienne pesée hebdomadaire du même jour', async () => {
+  api.fetchMeasurements.mockResolvedValue([measure('2026-11-15', 91), measure('2026-11-17', 90.5)])
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-17T06:30:00Z', 90.1)])
+
+  const { result } = await ready()
+
+  expect(result.current.weighIns).toEqual([
+    { day: '2026-11-15', value: 91 },
+    { day: '2026-11-17', value: 90.1 },
+  ])
+})
+
+test('les jours repères : dernière balance, dernier tour de taille, premier jour et nombre de mesures', async () => {
+  api.fetchMeasurements.mockResolvedValue([
+    measure('2026-10-12', 93, 99),
+    { measuredOn: '2026-11-16', weightKg: null, waistCm: 96, armCm: null, thighCm: null, chestCm: null },
+    { measuredOn: '2026-11-17', weightKg: null, waistCm: null, armCm: 36, thighCm: null, chestCm: null },
+  ])
+  api.fetchWeighIns.mockResolvedValue([
+    timed('2026-11-14T06:30:00Z', 91.4),
+    timed('2026-11-16T07:00:00Z', 91, 'manuel'),
+  ])
+
+  const { result } = await ready()
+
+  // Un an de pesées, depuis le jour du chargement.
+  expect(api.fetchWeighIns).toHaveBeenCalledWith('2025-11-18')
+  expect(result.current.lastScaleDay).toBe('2026-11-14')
+  expect(result.current.lastWaistDay).toBe('2026-11-16')
+  expect(result.current.waists).toEqual([
+    { day: '2026-10-12', value: 99 },
+    { day: '2026-11-16', value: 96 },
+  ])
+  expect(result.current.firstDay).toBe('2026-10-12')
+  expect(result.current.count).toBe(5)
+})
+
+test('une pesée datée après le jour de l’app n’entre ni dans les séries ni dans les jours repères', async () => {
+  // Le 19 à 0 h 01 à Paris, alors que l'app est encore au 18.
+  api.fetchWeighIns.mockResolvedValue([
+    timed('2026-11-18T06:10:00Z', 90),
+    timed('2026-11-18T18:00:00Z', 91),
+    timed('2026-11-18T23:01:00Z', 90.4),
+  ])
+  const { result } = await ready()
+
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 90 })
+  expect(result.current.evenings).toEqual([{ day: '2026-11-18', value: 91 }])
+  expect(result.current.lastScaleDay).toBe('2026-11-18')
+  expect(result.current.lastWeighInDay).toBe('2026-11-18')
+
+  // Une saisie à 0 h 02 : enregistrée à son instant, sans entrer dans le jour de l'app.
+  vi.setSystemTime(new Date('2026-11-18T23:02:00Z'))
+  await act(() => result.current.save(entry(89.9, null)))
+
+  expect(api.saveWeighIn).toHaveBeenCalledWith({ at: '2026-11-18T23:02:00.000Z', kg: 89.9 })
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 90 })
+  expect(result.current.weighIns.map((point) => point.day)).toEqual(['2026-11-18'])
+})
+
+test('une relecture partie avant un enregistrement n’efface pas la pesée affichée', async () => {
+  const { result } = await ready()
+
+  // Retour dans l'app sur un réseau lent : la relecture part, puis Brayan enregistre son poids.
+  let answer: (rows: unknown[]) => void = () => {}
+  api.fetchWeighIns.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+  act(() => result.current.reload())
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  await act(() => result.current.save(entry(89, null)))
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+
+  // La relecture répond avec l'état d'avant l'enregistrement.
+  await act(async () => answer([]))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+
+  // La relecture suivante lit la base, qui a la pesée : pas de doublon.
+  api.fetchWeighIns.mockResolvedValue([timed('2026-11-18T07:00:00.000Z', 89, 'manuel')])
+  act(() => result.current.reload())
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.count).toBe(1)
+  expect(result.current.lastWeighIn).toEqual({ day: '2026-11-18', value: 89 })
+})
+
+test('les pesées arrivées pendant que l’app dormait se relisent au retour au premier plan', async () => {
+  await ready()
+  expect(api.fetchWeighIns).toHaveBeenCalledTimes(1)
+
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
+  expect(api.fetchMeasurements).toHaveBeenCalledTimes(2)
+})
+
+test('caché, l’écran ne relit pas les mesures au retour dans l’app ; affiché, il les relit', async () => {
+  const { rerender, result } = renderHook(({ visible }) => useMeasurements(date, visible), {
+    initialProps: { visible: false },
+  })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  expect(api.fetchWeighIns).toHaveBeenCalledTimes(1)
+
+  rerender({ visible: true })
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await waitFor(() => expect(api.fetchWeighIns).toHaveBeenCalledTimes(2))
 })

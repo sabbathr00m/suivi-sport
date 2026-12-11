@@ -195,7 +195,7 @@ export function startSteps(counts: {
   ]
 }
 
-/** Jours sans pesée au-delà desquels la carte « Pesée de la semaine » apparaît. */
+/** Jours sans pesée (ou sans tour de taille) au-delà desquels le rappel hebdomadaire apparaît. */
 export const WEIGH_IN_DUE_DAYS = 7
 
 export function weighInDue(lastWeighIn: string | null, today: string): boolean {
@@ -207,6 +207,54 @@ export function nextWeighInLabel(lastWeighIn: string | null, today: string): str
   if (lastWeighIn === null || weighInDue(lastWeighIn, today)) return 'aujourd’hui'
   const next = addDays(lastWeighIn, WEIGH_IN_DUE_DAYS)
   return daysBetween(today, next) === 1 ? 'demain' : `${weekdayName(next)} ${formatDayMonth(next)}`
+}
+
+/**
+ * Le rappel de la semaine (11/12/2026) : la pesée, ou le tour de taille seul quand la balance
+ * envoie déjà le poids par Apple Santé.
+ */
+export type WeeklyMeasure = 'pesee' | 'tour-de-taille'
+
+/** La balance envoie le poids par Apple Santé : une pesée en est arrivée depuis moins de 7 jours. */
+export function scaleSendsWeight(lastScaleDay: string | null, today: string): boolean {
+  return lastScaleDay !== null && daysBetween(lastScaleDay, today) < WEIGH_IN_DUE_DAYS
+}
+
+type WeeklyInput = {
+  today: string
+  /** Jour de la dernière pesée du matin. */
+  lastWeighIn: string | null
+  /** Jour du dernier tour de taille. */
+  lastWaist: string | null
+  /** Jour de la dernière pesée venue de la balance. */
+  lastScaleDay: string | null
+}
+
+/**
+ * Ce que rappelle Aujourd'hui (11/12/2026) : quand la balance envoie le poids, le tour de taille
+ * seul, s'il date de 7 jours ; sinon la pesée de la semaine, dès que le poids ou le tour de taille
+ * date de 7 jours. Rien quand tout est à jour.
+ */
+export function weeklyMeasureDue(input: WeeklyInput): WeeklyMeasure | null {
+  const { today, lastWeighIn, lastWaist, lastScaleDay } = input
+  if (scaleSendsWeight(lastScaleDay, today)) {
+    return weighInDue(lastWaist, today) ? 'tour-de-taille' : null
+  }
+  return weighInDue(lastWeighIn, today) || weighInDue(lastWaist, today) ? 'pesee' : null
+}
+
+/**
+ * Ligne du bas de Corps : « Prochain tour de taille : … » quand la balance envoie le poids,
+ * sinon « Prochaine pesée : … », d'après le plus ancien du poids et du tour de taille.
+ */
+export function nextMeasureLine(input: WeeklyInput): string {
+  const { today, lastWeighIn, lastWaist, lastScaleDay } = input
+  if (scaleSendsWeight(lastScaleDay, today)) {
+    return `Prochain tour de taille : ${nextWeighInLabel(lastWaist, today)}`
+  }
+  const older =
+    lastWeighIn === null || lastWaist === null ? null : lastWeighIn < lastWaist ? lastWeighIn : lastWaist
+  return `Prochaine pesée : ${nextWeighInLabel(older, today)}`
 }
 
 /**

@@ -4,9 +4,11 @@ import {
   chipValues,
   dayWord,
   headline,
+  nextMeasureLine,
   proteinRemaining,
   recoverySentence,
   reviewCardOf,
+  scaleSendsWeight,
   sessionLabel,
   sessionStatusOf,
   shouldOpenSession,
@@ -14,6 +16,7 @@ import {
   startSteps,
   syncLineOf,
   nextWeighInLabel,
+  weeklyMeasureDue,
   weighInDue,
   type TodayExercise,
   type TodayInput,
@@ -205,6 +208,49 @@ test('prochaine pesée : aujourd’hui quand elle est due, sinon une semaine apr
   expect(nextWeighInLabel('2026-11-24', '2026-11-30')).toBe('demain')
   expect(nextWeighInLabel('2026-11-26', '2026-11-30')).toBe('jeudi 3 décembre')
   expect(nextWeighInLabel('2026-11-30', '2026-11-30')).toBe('lundi 7 décembre')
+})
+
+test('la balance envoie le poids quand une pesée d’Apple Santé date de moins de 7 jours', () => {
+  expect(scaleSendsWeight('2026-11-24', '2026-11-30')).toBe(true)
+  expect(scaleSendsWeight('2026-11-23', '2026-11-30')).toBe(false)
+  expect(scaleSendsWeight(null, '2026-11-30')).toBe(false)
+})
+
+test('rappel de la semaine : le tour de taille seul quand la balance envoie le poids', () => {
+  const today = '2026-11-30'
+  // Balance récente, tour de taille vieux de 7 jours : il ne reste que lui.
+  expect(
+    weeklyMeasureDue({ today, lastWeighIn: today, lastWaist: '2026-11-23', lastScaleDay: today }),
+  ).toBe('tour-de-taille')
+  // Balance récente, tour de taille de 3 jours : rien à rappeler.
+  expect(
+    weeklyMeasureDue({ today, lastWeighIn: today, lastWaist: '2026-11-27', lastScaleDay: '2026-11-29' }),
+  ).toBeNull()
+  // Sans balance, poids récent mais tour de taille vieux : la pesée de la semaine.
+  expect(
+    weeklyMeasureDue({ today, lastWeighIn: '2026-11-29', lastWaist: '2026-11-20', lastScaleDay: null }),
+  ).toBe('pesee')
+  expect(weeklyMeasureDue({ today, lastWeighIn: null, lastWaist: null, lastScaleDay: null })).toBe('pesee')
+  expect(
+    weeklyMeasureDue({ today, lastWeighIn: '2026-11-28', lastWaist: '2026-11-28', lastScaleDay: null }),
+  ).toBeNull()
+  // Balance muette depuis 7 jours : la pesée revient.
+  expect(
+    weeklyMeasureDue({ today, lastWeighIn: '2026-11-23', lastWaist: '2026-11-27', lastScaleDay: '2026-11-23' }),
+  ).toBe('pesee')
+})
+
+test('prochaine mesure : le tour de taille avec la balance, sinon la plus ancienne du poids et du tour de taille', () => {
+  const today = '2026-11-30'
+  expect(
+    nextMeasureLine({ today, lastWeighIn: today, lastWaist: '2026-11-24', lastScaleDay: today }),
+  ).toBe('Prochain tour de taille : demain')
+  expect(
+    nextMeasureLine({ today, lastWeighIn: '2026-11-28', lastWaist: '2026-11-26', lastScaleDay: null }),
+  ).toBe('Prochaine pesée : jeudi 3 décembre')
+  expect(nextMeasureLine({ today, lastWeighIn: '2026-11-28', lastWaist: null, lastScaleDay: null })).toBe(
+    'Prochaine pesée : aujourd’hui',
+  )
 })
 
 test('carte du bilan', () => {
