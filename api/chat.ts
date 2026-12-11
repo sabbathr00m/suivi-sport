@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import type { ChatAnswer, ChatRequest } from '../src/features/chat/types.js'
-import { parisDay } from '../src/lib/domain/week.js'
-import { callModel, type ModelReply, type Tier } from './_lib/anthropic.js'
+import { parisClock, parisDay } from '../src/lib/domain/week.js'
+import { formatHourMinute } from '../src/lib/format.js'
+import { callModel, type ModelReply, type ModelRequest, type Tier } from './_lib/anthropic.js'
 import { bearerToken, verifyRequest } from './_lib/auth.js'
 import { describeCoach } from './_lib/coachContext.js'
 import { supabaseCoachStore } from './_lib/coachStore.js'
@@ -64,7 +65,9 @@ Vous répondez à toutes ses questions de musculation, de nutrition, de perte de
 2. Prendre note d’un écart alimentaire : action "declare_deviation". L’application demandera confirmation à Brayan : présentez-le comme une proposition, sans dire que c’est déjà enregistré.
 Dans tous les autres cas, action vaut "none" et replacementSlug null.
 
-Écrivez du texte simple, sans titre ni gras. Pour un menu, une liste de courses ou des étapes, mettez un élément par ligne, en commençant la ligne par « - » (ou par « 1. », « 2. » pour des étapes) : l’écran en fait une liste. Sinon, écrivez des phrases.`
+Écrivez du texte simple, sans titre ni gras. Pour un menu, une liste de courses ou des étapes, mettez un élément par ligne, en commençant la ligne par « - » (ou par « 1. », « 2. » pour des étapes) : l’écran en fait une liste. Sinon, écrivez des phrases.
+
+Le dernier message de Brayan se termine par une note de l’application : la date du jour et l’heure qu’il est à Paris. Servez-vous-en pour situer ses repas dans sa journée, sans les lui rappeler à chaque réponse. Un repas noté sans heure n’a pas d’heure connue : ne la devinez pas.`
 
 /** Partie fixe des consignes, en tête de chaque requête : c'est elle que le cache relit. */
 const STABLE_RULES = `${ROLE}\n\n${COACH_SHEET}`
@@ -94,8 +97,12 @@ function formatDay(day: string): string {
   }).format(new Date(`${day}T12:00:00Z`))
 }
 
-/** D'où Brayan écrit : en séance sur un exercice, depuis Aujourd'hui, ou sur une proposition. */
-function contextSection(context: Context): string {
+/**
+ * D'où Brayan écrit : en séance sur un exercice, depuis Aujourd'hui, ou sur une proposition.
+ * « Aujourd'hui » est le jour de Paris du serveur, le même que celui des données ; l'écran peut
+ * encore montrer la veille juste après minuit, et le prompt le dit (heure des repas, 11/12/2026).
+ */
+function contextSection(context: Context, today: string): string {
   if (context.kind === 'proposal') {
     const { title, rationale } = context.proposal
     return [ON_PROPOSAL, '', 'Proposition discutée :', `- ${title}`, `- Raisonnement : ${rationale}`].join('\n')
@@ -104,7 +111,10 @@ function contextSection(context: Context): string {
     context.exercise ? IN_SESSION : ELSEWHERE,
     '',
     'Contexte :',
-    `- Aujourd’hui : ${formatDay(context.day)}.`,
+    `- Aujourd’hui : ${formatDay(today)}.`,
+    ...(context.day === today
+      ? []
+      : [`- L’écran de Brayan montre la journée du ${formatDay(context.day)}, pas celle d’aujourd’hui.`]),
     // Séance suivante (30/11/2026) : celle commencée aujourd'hui, même terminée, sinon la prochaine
     // dans l'ordre du programme ; les séances ne sont plus attachées à des jours.
     context.sessionName
@@ -127,8 +137,8 @@ function contextSection(context: Context): string {
 }
 
 /** Consignes fixes d'abord (mises en cache), puis l'endroit d'où il écrit, puis ses données. */
-function systemPrompt(context: Context, data: string): string {
-  return [STABLE_RULES, contextSection(context), data].join('\n\n')
+function systemPrompt(context: Context, today: string, data: string): string {
+  return [STABLE_RULES, contextSection(context, today), data].join('\n\n')
 }
 
 /** En séance, sur un exercice, la vitesse prime ; ailleurs, le modèle plus capable répond. */
@@ -137,14 +147,46 @@ function tierFor(context: Context): Tier {
 }
 
 /** Ses données du moment, lues avec son jeton ; sans elles, le coach répond quand même, prévenu. */
-async function coachData(token: string): Promise<string> {
+async function coachData(token: string, today: string): Promise<string> {
   try {
-    return describeCoach(await supabaseCoachStore(token).loadSnapshot(parisDay(new Date())))
+    return describeCoach(await supabaseCoachStore(token).loadSnapshot(today))
   } catch (error) {
     // Jamais l'erreur entière : une erreur Postgres peut citer des valeurs mesurées.
     console.error('Données du coach illisibles', { code: codeOf(error) })
     return DATA_UNAVAILABLE
   }
+}
+
+type Turn = ModelRequest['messages'][number]
+
+/** Note de l'application à la fin du dernier message : la date et l'heure de Paris, à la minute. */
+function clockNote(now: Date): string {
+  return `[Ajouté par l’application : nous sommes le ${formatDay(parisDay(now))}, il est ${formatHourMinute(parisClock(now))} à Paris.]`
+}
+
+/**
+ * Le message de Brayan, puis la note d'heure (heure des repas, 11/12/2026). L'heure change à chaque
+ * minute : elle vient après le point de cache posé sur le message, et les consignes n'en portent
+ * aucune. Au tour suivant, ce message revient dans l'historique sans sa note, en un bloc de texte
+ * identique : consignes et conversation se relisent depuis le cache.
+ *
+ * Un message « system » en cours de conversation porterait la note aussi bien, avec le même profil de
+ * cache ; la note reste dans le tour de Brayan, sans cas de repli à prévoir si un modèle refusait
+ * ce canal. Brayan pourrait l'imiter, mais il est le seul utilisateur et n'y a aucun intérêt.
+ */
+function lastTurn(message: string, now: Date): Turn {
+  return {
+    role: 'user',
+    content: [
+      { type: 'text', text: message, cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: clockNote(now) },
+    ],
+  }
+}
+
+/** Un message déjà échangé ; ceux de Brayan en bloc de texte, comme son dernier message mis en cache. */
+function pastTurn(turn: { role: 'user' | 'assistant'; content: string }): Turn {
+  return turn.role === 'user' ? { role: 'user', content: [{ type: 'text', text: turn.content }] } : turn
 }
 
 function listedReplacements(context: SessionContext): string {
@@ -203,12 +245,15 @@ export async function POST(request: Request): Promise<Response> {
   // L'API exige que la conversation commence par un message de l'utilisateur.
   const firstUserTurn = history.findIndex((turn) => turn.role === 'user')
   const earlier = firstUserTurn === -1 ? [] : history.slice(firstUserTurn)
-  const data = await coachData(token)
+  // Un seul instant pour le jour des données, celui du contexte et l'heure de la note.
+  const now = new Date()
+  const today = parisDay(now)
+  const data = await coachData(token, today)
 
   try {
     const reply = await callModel(tierFor(context), {
-      system: systemPrompt(context, data),
-      messages: [...earlier, { role: 'user', content: message }],
+      system: systemPrompt(context, today, data),
+      messages: [...earlier.map(pastTurn), lastTurn(message, now)],
       schema: OutputSchema,
       cache: true,
     })

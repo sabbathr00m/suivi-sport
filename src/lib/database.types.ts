@@ -189,6 +189,10 @@ type NutritionDayRow = {
   id: string
   user_id: string
   day: string
+  /**
+   * Saisies du jour : [{ label, grams, time? }] ; time « HH:MM », heure de Paris, notée depuis le
+   * 11/12/2026 (absente des saisies plus anciennes et de celles réécrites par l’ancienne version).
+   */
   entries: Json
   protein_g: number
   target_met: boolean

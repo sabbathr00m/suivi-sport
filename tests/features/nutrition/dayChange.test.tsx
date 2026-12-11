@@ -136,6 +136,8 @@ import App from '../../../src/App'
 
 const THU = '2026-12-03'
 const FRI = '2026-12-04'
+// Les repas tels qu'en base ; un repas ajouté dans l'app y porte en plus l'heure de Paris de
+// l'horloge simulée (heure des repas, 11/12/2026).
 const OMELETTE = { label: 'Omelette', grams: 25 }
 const SKYR = { label: 'Skyr', grams: 20 }
 const POULET = { label: 'Poulet riz', grams: 40 }
@@ -199,7 +201,7 @@ test('P7 : un repas du jeudi soir pas enregistré, dont le renvoi de minuit éch
     window.dispatchEvent(new Event('online'))
   })
 
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, { ...SKYR, time: '23:50' }]))
   expect(api.fetchDay).toHaveBeenCalledTimes(reads)
   expect(db.rows.has(FRI)).toBe(false)
 })
@@ -221,7 +223,7 @@ test('P7 : une écriture du jeudi encore en route à minuit, refusée après la 
   // Un tour par Parcourir relit la journée : le jeudi repart vers le jeudi.
   await user.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name: 'Parcourir' }))
 
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, { ...SKYR, time: '23:58' }]))
   expect(db.rows.has(FRI)).toBe(false)
 })
 
@@ -244,7 +246,7 @@ test('journée illisible au lancement : la carte grise ses ajouts, puis la photo
   await user.click(screen.getByRole('button', { name: 'Estimer' }))
   await user.click(await screen.findByRole('button', { name: 'Ajouter 40 g' }))
 
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, POULET]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, { ...POULET, time: '12:30' }]))
   expect(screen.queryByRole('dialog', { name: 'Photo d’un repas' })).not.toBeInTheDocument()
 })
 
@@ -264,7 +266,7 @@ test('après minuit, si le vendredi n’a pas pu être lu, les repas récurrents
   await waitFor(() => expect(screen.getByRole('button', { name: 'Skyr, 20 g' })).toBeEnabled())
   await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
 
-  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([SKYR]))
+  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([{ ...SKYR, time: '00:10' }]))
   expect(db.rows.get(THU)?.entries).toEqual([OMELETTE])
 })
 
@@ -277,7 +279,7 @@ const settle = () =>
 /** Le petit-déjeuner du vendredi, depuis la seule carte d'Aujourd'hui : l'usage le plus courant le matin. */
 async function breakfastOnToday(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Skyr, 20 g' }))
-  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([SKYR]))
+  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([{ ...SKYR, time: '08:00' }]))
   await settle()
 }
 
@@ -297,7 +299,7 @@ test('P7 : une écriture du jeudi coupée par la mise en veille, dite perdue apr
 
   // Le petit-déjeuner, sans autre relecture ni retour du réseau : le jeudi repart avec lui.
   await breakfastOnToday(user)
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, { ...SKYR, time: '23:58' }]))
 })
 
 test('P7 : à la reprise, seul le premier envoi du jeudi se perd ; le jeudi repart avec le premier repas du vendredi', async () => {
@@ -317,7 +319,7 @@ test('P7 : à la reprise, seul le premier envoi du jeudi se perd ; le jeudi repa
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
 
   await breakfastOnToday(user)
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, SKYR]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([OMELETTE, { ...SKYR, time: '23:50' }]))
 })
 
 test('la liste des repas récurrents changée hors réseau le jeudi soir, dont l’envoi de la reprise se perd, arrive dans le profil avec le premier repas du vendredi', async () => {

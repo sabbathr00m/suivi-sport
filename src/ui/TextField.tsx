@@ -7,8 +7,11 @@ type Props = {
   unit?: string
   value: string
   onChange(value: string): void
-  /** Nombre décimal (pavé numérique), texte libre, adresse e-mail ou mot de passe. */
-  kind?: 'decimal' | 'text' | 'email' | 'password'
+  /**
+   * Nombre décimal (pavé numérique), texte libre, adresse e-mail, mot de passe, ou heure « HH:MM »
+   * (la roue d'iOS, heure des repas, 11/12/2026).
+   */
+  kind?: 'decimal' | 'text' | 'email' | 'password' | 'time'
   /** Ce que le gestionnaire de mots de passe reconnaît : « username », « current-password ». */
   autoComplete?: string
   placeholder?: string
@@ -34,7 +37,7 @@ export function TextField({
   hideLabel = false,
   readOnly = false,
 }: Props) {
-  const type = kind === 'email' || kind === 'password' ? kind : 'text'
+  const type = kind === 'email' || kind === 'password' || kind === 'time' ? kind : 'text'
   const inputMode = kind === 'decimal' ? 'decimal' : kind === 'email' ? 'email' : undefined
   return (
     <label className={large ? 'champ champ--grand' : 'champ'}>

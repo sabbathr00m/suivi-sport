@@ -55,6 +55,33 @@ test('les journées de protéines gardent leurs repas, leur cible et leur écart
   ])
 })
 
+test('l’heure d’un repas du jour est lue ; une heure mal formée est écartée, pas le repas ; un repas récurrent n’en a pas', async () => {
+  seed({
+    profile: [{ ...profile, quick_meals: [{ label: 'Skyr', grams: 20, time: '08:15' }] }],
+    nutrition_days: [
+      {
+        day: TODAY,
+        protein_g: 65,
+        target_met: false,
+        deviation_declared: false,
+        entries: [
+          { label: 'Poulet', grams: 45, time: '12:30' },
+          { label: 'Skyr', grams: 20, time: 'midi' },
+        ],
+      },
+    ],
+  })
+
+  const snapshot = await load()
+
+  // Strictement : un repas sans heure connue n'a pas de clé `time` (heure des repas, 11/12/2026).
+  expect(snapshot.nutrition[0].entries).toStrictEqual([
+    { label: 'Poulet', grams: 45, time: '12:30' },
+    { label: 'Skyr', grams: 20 },
+  ])
+  expect(snapshot.profile.quickMeals).toStrictEqual([{ label: 'Skyr', grams: 20 }])
+})
+
 test('les pesées et les séances partent de la plus récente', async () => {
   seed({
     profile: [profile],

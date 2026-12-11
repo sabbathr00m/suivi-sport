@@ -2,9 +2,9 @@ import { createContext } from 'react'
 import { dailyProtein, isTargetMet } from '../../lib/domain/protein'
 import { addDays } from '../../lib/domain/week'
 import * as api from './nutritionApi'
-import type { Meal, ProteinRecord } from './nutritionApi'
+import type { Meal, MealEntry, ProteinRecord } from './nutritionApi'
 
-export type Day = { entries: Meal[]; deviation: boolean }
+export type Day = { entries: MealEntry[]; deviation: boolean }
 
 /** Ce que tous les écrans d'une même journée affichent. */
 export type DaySnapshot = {

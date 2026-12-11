@@ -142,6 +142,8 @@ import App from '../../../src/App'
 
 const THU = '2026-12-03'
 const FRI = '2026-12-04'
+// Tels qu'en base ; le repas ajouté dans l'app y porte en plus l'heure de Paris de l'horloge
+// simulée, un repas récurrent n'en a jamais (heure des repas, 11/12/2026).
 const SKYR = { label: 'Skyr', grams: 20 }
 const POULET = { label: 'Poulet riz', grams: 40 }
 const UNSAVED = /Le dernier changement n’a pas été enregistré/
@@ -234,7 +236,7 @@ test('le déjeuner pas enregistré reste signalé pendant l’envoi du premier r
 
   // La réponse de la liste arrive : le réseau marche, le déjeuner repart aussitôt et arrive en base.
   await act(async () => db.releaseList?.())
-  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([POULET]))
+  await waitFor(() => expect(db.rows.get(FRI)?.entries).toEqual([{ ...POULET, time: '12:30' }]))
   await settle()
   expect(db.quickMeals).toEqual([SKYR])
   expect(screen.getByRole('img', { name: '40 g sur 120 g, plancher 100 g' })).toBeInTheDocument()
@@ -280,7 +282,7 @@ test('le dîner du jeudi, dont le renvoi de la reprise se perd, repart dès que 
   const reads = api.fetchDay.mock.calls.length
   await createSkyr(user)
   await waitFor(() => expect(db.quickMeals).toEqual([SKYR]))
-  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([POULET]))
+  await waitFor(() => expect(db.rows.get(THU)?.entries).toEqual([{ ...POULET, time: '23:50' }]))
   expect(api.fetchDay).toHaveBeenCalledTimes(reads)
   expect(db.rows.has(FRI)).toBe(false)
 })

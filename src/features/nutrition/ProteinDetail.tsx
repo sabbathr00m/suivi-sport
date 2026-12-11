@@ -1,23 +1,34 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useContext, useId, useState, type FormEvent } from 'react'
 import { BarChart, type Bar } from '../../charts/BarChart'
 import { Ring } from '../../charts/Ring'
-import { PROTEIN_FLOOR_G } from '../../lib/domain/protein'
-import { isoWeekday } from '../../lib/domain/week'
-import { formatDayMonth, formatNumber, parseDecimal, weekdayName } from '../../lib/format'
+import { inMealOrder, PROTEIN_FLOOR_G, sameEntry } from '../../lib/domain/protein'
+import { isoWeekday, parisDay } from '../../lib/domain/week'
+import { formatDayMonth, formatHourMinute, formatNumber, parseDecimal, weekdayName } from '../../lib/format'
 import { DetailLayout } from '../browse/DetailLayout'
+import { AskCoachContext } from '../chat/askCoachContext'
 import { LinkButton, PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Skeleton } from '../../ui/Skeleton'
 import { TextField } from '../../ui/TextField'
 import { WEEKDAY_LETTERS } from '../../ui/weekdays'
 import { MealPhotoSheet } from './MealPhotoSheet'
-import type { Meal } from './nutritionApi'
+import { MealTimeSheet } from './MealTimeSheet'
+import type { Meal, MealEntry } from './nutritionApi'
 import { QuickMealsSheet } from './QuickMealsSheet'
 import { useNutritionDay } from './useNutritionDay'
 
 type Props = { date: Date; backLabel?: string; onBack(): void }
 
 const grams = (value: number) => `${formatNumber(value)} g`
+
+/**
+ * « Avis du coach » (heure des repas, 11/12/2026) : la question proposée dans l'assistant, à relire
+ * avant l'envoi. Le serveur y joint l'heure de Paris et les repas du jour avec leur heure.
+ */
+export const COACH_QUESTION = 'Que me conseillez-vous pour atteindre ma cible de protéines aujourd’hui ?'
+
+/** Le repas dont la feuille d'heure est ouverte : sa journée, sa place enregistrée et ce qu'il était. */
+type EditingTime = { day: string; index: number; entry: MealEntry }
 
 function daysAtTarget(count: number): string {
   if (count === 0) return 'aucun jour à la cible'
@@ -32,12 +43,32 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
   const [announcement, setAnnouncement] = useState('')
   const [editingMeals, setEditingMeals] = useState(false)
   const [photoOpen, setPhotoOpen] = useState(false)
+  const [editingTime, setEditingTime] = useState<EditingTime | null>(null)
+  const askCoach = useContext(AskCoachContext)
   const mealsId = useId()
   const otherId = useId()
   const entriesId = useId()
   const weekId = useId()
 
   const { target, total, met, week } = nutrition
+
+  // La feuille d'heure suit un repas précis : elle se ferme quand la journée change (minuit passé)
+  // ou quand sa place ne porte plus ce repas (journée relue entre-temps). Une heure ne va donc
+  // jamais sur le repas d'un autre jour, ni sur un autre repas (heure des repas, 11/12/2026).
+  const day = parisDay(date)
+  const timed =
+    editingTime !== null && editingTime.day === day && sameEntry(nutrition.entries[editingTime.index], editingTime.entry)
+      ? editingTime
+      : null
+  if (editingTime !== null && timed === null) setEditingTime(null)
+
+  function saveTime(time: string) {
+    if (timed === null) return
+    if (nutrition.setEntryTime(timed.index, timed.entry, time)) {
+      setAnnouncement(`Heure enregistrée : ${timed.entry.label}, ${formatHourMinute(time)}`)
+    }
+    setEditingTime(null)
+  }
 
   /** Seul un ajout accepté s'annonce : avant la lecture de la journée, rien n'est ajouté. */
   function add(meal: Meal): boolean {
@@ -183,9 +214,22 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
                 </h2>
                 <span className="texte-secondaire">{grams(total)}</span>
               </div>
+              {/* Dans l'ordre de la journée, les repas sans heure en tête ; chaque ligne garde sa
+                  place enregistrée pour « Retirer » et pour l'heure (heure des repas, 11/12/2026). */}
               <ul className="saisies">
-                {nutrition.entries.map((entry, index) => (
+                {inMealOrder(nutrition.entries).map(({ entry, index }) => (
                   <li key={index} className="saisies__ligne">
+                    <LinkButton
+                      className="saisies__heure"
+                      aria-label={
+                        entry.time === undefined
+                          ? `Indiquer l’heure : ${entry.label}`
+                          : `Changer l’heure : ${entry.label}, ${formatHourMinute(entry.time)}`
+                      }
+                      onClick={() => setEditingTime({ day, index, entry })}
+                    >
+                      {entry.time === undefined ? '--:--' : formatHourMinute(entry.time)}
+                    </LinkButton>
                     <span className="saisies__nom">{entry.label}</span>
                     <strong className="saisies__grammes">{grams(entry.grams)}</strong>
                     <LinkButton
@@ -201,6 +245,9 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
               </ul>
             </section>
           )}
+
+          {/* Proposé même avant le premier repas : le coach dit alors quoi viser dans la journée. */}
+          {askCoach && <SecondaryButton onClick={() => askCoach(COACH_QUESTION)}>Avis du coach</SecondaryButton>}
 
           <section className="carte" aria-labelledby={weekId}>
             <div className="carte__entete">
@@ -236,6 +283,7 @@ export function ProteinDetail({ date, backLabel = 'Parcourir', onBack }: Props) 
         <QuickMealsSheet meals={nutrition.quickMeals} onChange={nutrition.saveQuickMeals} onClose={() => setEditingMeals(false)} />
       )}
       {photoOpen && <MealPhotoSheet onAdd={add} onClose={() => setPhotoOpen(false)} />}
+      {timed && <MealTimeSheet entry={timed.entry} onSave={saveTime} onClose={() => setEditingTime(null)} />}
     </DetailLayout>
   )
 }

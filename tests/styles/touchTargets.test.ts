@@ -28,3 +28,12 @@ test('une option du choix de période se touche sur 44 points de haut', () => {
   expect(rule(components, '.segmente__option')).toContain('min-height: 36px')
   expect(rule(components, '.segmente__option::before')).toContain('inset: -4px 0')
 })
+
+test('l’heure d’une saisie du jour se touche sur 44 points, dans une colonne alignée (heure des repas, 11/12/2026)', () => {
+  // Le bouton d'heure est un lien d'action : 44 points de haut, comme « Retirer » sur la même ligne.
+  expect(rule(read('components.css'), '.btn-lien')).toContain('min-height: 44px')
+  // Assez large pour « 23 h 59 » : les noms des repas commencent tous au même endroit.
+  const time = rule(read('details.css'), '.saisies__heure')
+  expect(time).toContain('flex: none')
+  expect(time).toContain('min-width: 4.5em')
+})

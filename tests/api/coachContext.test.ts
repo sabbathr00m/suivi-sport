@@ -102,6 +102,40 @@ test('le jour en cours est donné à part, avec ses repas', () => {
   expect(describeCoach(snapshot)).toContain('Protéines aujourd’hui : 65 g sur 120 g (Skyr 20 g, Poulet 45 g).')
 })
 
+// Heure des repas (11/12/2026) : les repas du jour dans l'ordre de la journée, chacun avec son heure.
+function withTodayMeals(proteinG: number, entries: CoachSnapshot['nutrition'][number]['entries']): CoachSnapshot {
+  return {
+    ...snapshot,
+    nutrition: snapshot.nutrition.map((day) => (day.day === snapshot.today ? { ...day, proteinG, entries } : day)),
+  }
+}
+
+test('les repas du jour vont dans l’ordre de la journée, chacun avec son heure', () => {
+  const text = describeCoach(
+    withTodayMeals(65, [
+      { label: 'Poulet', grams: 45, time: '12:30' },
+      { label: 'Skyr', grams: 20, time: '08:15' },
+    ]),
+  )
+
+  expect(text).toContain('Protéines aujourd’hui : 65 g sur 120 g (Skyr 20 g à 8\u00a0h\u00a015, Poulet 45 g à 12\u00a0h\u00a030).')
+})
+
+test('un jour où des repas n’ont pas d’heure le dit, sans en inventer', () => {
+  const text = describeCoach(
+    withTodayMeals(70, [
+      { label: 'Poulet', grams: 25, time: '12:30' },
+      { label: 'Omelette', grams: 25 },
+      { label: 'Skyr', grams: 20, time: '08:15' },
+    ]),
+  )
+
+  expect(text).toContain(
+    'Protéines aujourd’hui : 70 g sur 120 g (Omelette 25 g sans heure notée, Skyr 20 g à 8\u00a0h\u00a015, Poulet 25 g à 12\u00a0h\u00a030).',
+  )
+  expect(text).not.toMatch(/undefined/)
+})
+
 test('les pesées vont de la plus récente à la plus ancienne, avec l évolution sur la période', () => {
   const text = describeCoach(snapshot)
 
