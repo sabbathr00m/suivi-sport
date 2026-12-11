@@ -205,8 +205,9 @@ async function enterFailedWeight(user: ReturnType<typeof userEvent.setup>, kg: s
 }
 
 // Dernier contrôle du 11/12/2026 : sans rien d'autre à montrer, la saisie ratée restait cachée
-// derrière la carte « chargement raté », alors que son message dit « Elle reste affichée ».
-test('hors réseau, une mesure saisie sur l’écran qui n’a rien pu lire s’affiche, avec son message', async () => {
+// derrière la carte « chargement raté », alors que son message dit « Elle reste affichée ». Puis,
+// affichée, elle masquait la lecture ratée : l'écran se présentait comme complet (relecture finale).
+test('hors réseau, une mesure saisie sur l’écran qui n’a rien pu lire s’affiche, avec son message, et la lecture ratée reste signalée', async () => {
   api.fetchMeasurements.mockRejectedValue(new Error('Failed to fetch'))
   api.saveWeighIn.mockRejectedValue(new Error('Failed to fetch'))
   const user = userEvent.setup()
@@ -216,10 +217,40 @@ test('hors réseau, une mesure saisie sur l’écran qui n’a rien pu lire s’
   await enterFailedWeight(user, '84,3')
 
   expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('84,3')).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.',
+  // La saisie relit l'historique, toujours illisible : les deux messages, et « Réessayer ».
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() =>
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      'Les mesures n’ont pas pu être chargées.',
+      'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.',
+    ]),
   )
-  expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+  // Rien n'affirme ce que contient l'historique, qui n'a pas été lu.
+  expect(screen.queryByText(/^Pas encore de pesée/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Prochaine pesée/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: '3 mois' })).not.toBeInTheDocument()
+})
+
+test('après une lecture ratée, une mesure enregistrée relit l’historique', async () => {
+  api.fetchMeasurements.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const user = userEvent.setup()
+  render(<BodyDetail date={date} backLabel="Parcourir" onBack={onBack} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Les mesures n’ont pas pu être chargées.')
+
+  await user.click(screen.getByRole('button', { name: 'Nouvelle mesure' }))
+  const sheet = screen.getByRole('dialog', { name: 'Nouvelle mesure' })
+  await user.type(within(sheet).getByLabelText('Poids (kg)'), '83,9')
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer la mesure' }))
+  expect(await within(sheet).findByRole('status')).toHaveTextContent('Mesure enregistrée.')
+  await user.click(within(sheet).getByRole('button', { name: 'Terminé' }))
+
+  // Le réseau revenu, l'historique est lu : le tour de taille, la date de la prochaine pesée.
+  expect(await screen.findByRole('region', { name: 'Tour de taille' })).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Poids du matin' })).getByText('83,9')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  // Le dernier tour de taille date du 23/11 : il est attendu aujourd'hui.
+  expect(screen.getByText('Prochaine pesée : aujourd’hui')).toBeInTheDocument()
 })
 
 test('une première mesure non enregistrée reste affichée après la relecture du retour dans l’app', async () => {

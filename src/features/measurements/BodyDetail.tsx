@@ -13,7 +13,7 @@ import { PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Skeleton } from '../../ui/Skeleton'
 import type { Measurement } from './measurementsApi'
 import { NewMeasurementSheet } from './NewMeasurementSheet'
-import { useMeasurements } from './useMeasurements'
+import { LOAD_ERROR, useMeasurements } from './useMeasurements'
 
 type Props = { date: Date; backLabel?: string; onBack(): void }
 
@@ -146,7 +146,10 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
   // avec son message, même sur un écran qui n'a rien pu lire (relecture du 11/12/2026).
   const shown = measurements.measurements.length + measurements.weighIns.length + measurements.evenings.length
   const firstLoad = measurements.loading && shown === 0
-  const loadFailed = measurements.error !== null && shown === 0 && !measurements.loading
+  // Sans lecture réussie, les séries ne portent que les saisies de cet écran : rien n'y dit qu'une
+  // mesure manque ni quand vient la prochaine, et la lecture ratée reste signalée, avec « Réessayer ».
+  const unread = !measurements.loaded
+  const loadFailed = unread && !measurements.loading
 
   return (
     <DetailLayout
@@ -156,7 +159,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
       tone="corps"
       title="Corps"
       // Un choix de période seulement quand il y a des mesures à comparer.
-      periods={shown > 0 ? PERIODS : undefined}
+      periods={shown > 0 && !unread ? PERIODS : undefined}
       period={period}
       onPeriod={setPeriod}
     >
@@ -164,13 +167,14 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
         <div className="carte" aria-busy="true">
           <Skeleton lines={3} />
         </div>
-      ) : loadFailed ? (
-        <div className="carte detail__vide">
-          <p role="alert">{measurements.error}</p>
-          <SecondaryButton onClick={measurements.reload}>Réessayer</SecondaryButton>
-        </div>
       ) : (
         <>
+          {loadFailed && (
+            <div className="carte detail__vide">
+              <p role="alert">{LOAD_ERROR}</p>
+              <SecondaryButton onClick={measurements.reload}>Réessayer</SecondaryButton>
+            </div>
+          )}
           {lastWeighIn && lastSmoothed ? (
             <section className="carte" aria-labelledby={weightId}>
               {/* Le « i » à côté du titre, pas dedans : la région reste nommée par le titre seul. Le
@@ -196,7 +200,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 summary={`Poids du matin sur ${PERIOD_NAME[period]}, moyenne sur 7 jours : ${formatNumber(lastSmoothed.value, 1)} kg à la dernière pesée`}
               />
             </section>
-          ) : (
+          ) : !unread ? (
             <div className="carte">
               <h2 className="carte__titre-seul">
                 {measurements.evenings.length > 0 ? 'Pas encore de pesée du matin' : 'Pas encore de pesée'}
@@ -206,7 +210,7 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
                 courbe et la tendance apparaîtront ici.
               </p>
             </div>
-          )}
+          ) : null}
 
           {pairs.some((pair) => pair.evening !== null) && (
             <section className="carte" aria-labelledby={pairsId}>
@@ -286,19 +290,21 @@ export function BodyDetail({ date, backLabel = 'Parcourir', onBack }: Props) {
             </section>
           )}
 
-          {measurements.error !== null && !loadFailed && (
+          {measurements.error !== null && !(unread && measurements.error === LOAD_ERROR) && (
             <p role="alert" className="message-erreur">
               {measurements.error}
             </p>
           )}
-          <p className="prochaine-pesee">
-            {nextMeasureLine({
-              today,
-              lastWeighIn: measurements.lastWeighInDay,
-              lastWaist: measurements.lastWaistDay,
-              lastScaleDay: measurements.lastScaleDay,
-            })}
-          </p>
+          {!unread && (
+            <p className="prochaine-pesee">
+              {nextMeasureLine({
+                today,
+                lastWeighIn: measurements.lastWeighInDay,
+                lastWaist: measurements.lastWaistDay,
+                lastScaleDay: measurements.lastScaleDay,
+              })}
+            </p>
+          )}
         </>
       )}
 

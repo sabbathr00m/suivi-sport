@@ -50,9 +50,14 @@ export type MeasurementsState = {
   save(entry: Omit<Measurement, 'measuredOn'>): Promise<boolean>
   /** Relit les mesures, sans effacer celles qui sont affichées. */
   reload(): void
+  /**
+   * Vrai dès qu'une lecture a réussi. Faux avant, et après une lecture ratée : les séries ne portent
+   * alors que les saisies de cet écran, sans l'historique (relecture du 11/12/2026).
+   */
+  loaded: boolean
 }
 
-const LOAD_ERROR = 'Les mesures n’ont pas pu être chargées.'
+export const LOAD_ERROR = 'Les mesures n’ont pas pu être chargées.'
 const SAVE_ERROR = 'La mesure n’a pas été enregistrée. Elle reste affichée ; réessayez quand le réseau revient.'
 
 /** Pesées horodatées lues : un an, la plus longue période de Corps. */
@@ -71,7 +76,8 @@ type Edit = {
   /**
    * L'enregistrement a échoué : rien n'est en base. La saisie reste affichée tant que l'écran est
    * monté (retour dans l'app compris), comme le dit SAVE_ERROR, jusqu'à ce qu'une saisie plus
-   * récente de la même chose la recouvre, ou qu'une lecture la trouve en base (`notInBase`). Elle
+   * récente de la même chose la recouvre, ou qu'une lecture partie après elle la trouve en base
+   * (`notInBase`). Elle
    * ne compte pas comme mesure faite : le rappel de la semaine revient, et sa ressaisie la recouvre
    * (relecture du 11/12/2026).
    */
@@ -104,8 +110,17 @@ function stillShown(edit: Edit, newest: Map<string, number>): Edit[] {
 
 type Read = { rows: Measurement[]; weighIns: WeighIn[] }
 
-/** Les mensurations se gardent en base avec un chiffre après la virgule : « 93,25 » y devient 93,3. */
-const asStored = (value: number | null) => (value === null ? null : Number(value.toFixed(1)))
+/**
+ * Une mensuration telle que la base la garde, avec un chiffre après la virgule : arrondie sur son
+ * écriture décimale, la moitié vers le haut, comme Postgres pour un nombre positif. `toFixed`
+ * arrondirait le nombre binaire : 93,05 y vaut 93,0499…, il deviendrait 93,0 quand la base garde
+ * 93,1 (relecture du 11/12/2026).
+ */
+const asStored = (value: number | null) => {
+  if (value === null) return null
+  const tenths = Math.round(Number(`${value}e1`))
+  return Number.isFinite(tenths) ? tenths / 10 : value
+}
 
 const sameTape = (row: Measurement, tape: Tape) =>
   (['waistCm', 'armCm', 'thighCm', 'chestCm'] as const).every((key) => asStored(row[key]) === asStored(tape[key]))
@@ -165,6 +180,7 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
 
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   /** Ce qu'a lu la base, sans aucune saisie de cet écran. */
   const [read, setRead] = useState<Read>({ rows: [], weighIns: [] })
   const [attempt, setAttempt] = useState(0)
@@ -175,6 +191,11 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
   const nextSeq = useRef(0)
   /** Pour chaque chose saisie (weighInKey, tapeKey), le rang de la saisie la plus récente. */
   const newest = useRef(new Map<string, number>())
+  /**
+   * La dernière lecture réussie, et le rang de la dernière saisie faite à son départ : elle ne peut
+   * rien dire des saisies parties après elle.
+   */
+  const lastRead = useRef<{ read: Read; seqAtStart: number } | null>(null)
 
   const changeEdits = useCallback((change: (current: Edit[]) => Edit[]) => {
     editsRef.current = change(editsRef.current)
@@ -189,20 +210,25 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
     // saisie déjà enregistrée au départ de la lecture est dans ce qu'elle lit : elle ne l'est plus.
     // Une saisie en échec reste rejouée, sauf ce que la lecture trouve déjà en base (notInBase).
     const savedAtStart = new Set(editsRef.current.filter((edit) => edit.saved).map((edit) => edit.seq))
+    // Une saisie partie après le départ de la lecture n'y est pas, même identique à ce qu'elle lit :
+    // la base peut avoir eu entre-temps une autre valeur, enregistrée depuis cet écran.
+    const seqAtStart = nextSeq.current
     // Relu aussi au changement de jour, comme la montre : l'écran peut rester ouvert à minuit.
     Promise.all([api.fetchMeasurements(), api.fetchWeighIns(addDays(today, -WEIGH_IN_VIEW_DAYS))])
       .then(([rows, weighIns]) => {
         if (!active) return
         const fresh = { rows, weighIns }
+        lastRead.current = { read: fresh, seqAtStart }
         changeEdits((current) =>
           current.flatMap((edit) => {
             // Une saisie à moitié enregistrée laisse deux parts de même rang : seule la part enregistrée part.
             if (edit.saved) return savedAtStart.has(edit.seq) ? [] : [edit]
-            return edit.failed ? notInBase(edit, fresh) : [edit]
+            return edit.failed && edit.seq <= seqAtStart ? notInBase(edit, fresh) : [edit]
           }),
         )
         setRead(fresh)
         setLoadFailed(false)
+        setLoaded(true)
       })
       .catch(() => {
         if (active) setLoadFailed(true)
@@ -232,7 +258,14 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
   const save = useCallback(
     async (input: Omit<Measurement, 'measuredOn'>) => {
       const { weightKg, waistCm, armCm, thighCm, chestCm } = input
-      const tape: Tape = { waistCm, armCm, thighCm, chestCm }
+      // Les valeurs telles que la base les gardera : ce qui part, ce qui s'affiche et ce que la
+      // relecture compare est le même nombre.
+      const tape: Tape = {
+        waistCm: asStored(waistCm),
+        armCm: asStored(armCm),
+        thighCm: asStored(thighCm),
+        chestCm: asStored(chestCm),
+      }
       const hasTape = [waistCm, armCm, thighCm, chestCm].some((value) => value !== null)
       nextSeq.current += 1
       const seq = nextSeq.current
@@ -248,8 +281,10 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
       if (edit.tape) newest.current.set(tapeKey(edit.tape.day), seq)
       // Optimiste : la saisie s'affiche tout de suite, et recouvre les plus anciennes de la même chose.
       changeEdits((current) => [...current.flatMap((known) => stillShown(known, newest.current)), edit])
-      // Comme avant : une nouvelle saisie efface le message d'une lecture ratée.
+      // Comme avant : une nouvelle saisie efface le message d'une lecture ratée. L'historique, que
+      // rien n'a encore pu lire, est relu : le réseau est peut-être revenu.
       setLoadFailed(false)
+      if (!loaded && !loading) reload()
       const [weighInSent, tapeSent] = await Promise.allSettled([
         edit.weighIn && api.saveWeighIn({ at: edit.weighIn.at, kg: edit.weighIn.kg }),
         edit.tape && api.saveTapeMeasurement(edit.tape.day, tape),
@@ -263,15 +298,20 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
           // l'un ni l'autre ne repasse sur ce qu'une saisie plus récente, partie pendant l'envoi, a recouvert.
           const sent = { ...known, weighIn: weighInFailed ? null : known.weighIn, tape: tapeFailed ? null : known.tape }
           const lost = { ...known, weighIn: weighInFailed ? known.weighIn : null, tape: tapeFailed ? known.tape : null }
+          // Une lecture partie pendant l'envoi, et revenue avant son échec, a pu trouver l'écriture en
+          // base, la réponse s'étant perdue : ce qu'elle a déjà n'est pas signalé.
+          const read = lastRead.current
           return [
             ...stillShown({ ...sent, saved: true }, newest.current),
-            ...stillShown({ ...lost, failed: true }, newest.current),
+            ...stillShown({ ...lost, failed: true }, newest.current).flatMap((edit) =>
+              read !== null && seq <= read.seqAtStart ? notInBase(edit, read.read) : [edit],
+            ),
           ]
         }),
       )
       return !weighInFailed && !tapeFailed
     },
-    [today, changeEdits],
+    [today, changeEdits, loaded, loading, reload],
   )
 
   // Formatage d'une date par pesée et moyenne glissante : calculés quand les données changent,
@@ -324,5 +364,6 @@ export function useMeasurements(date: Date, visible = true): MeasurementsState {
     ...derived,
     save,
     reload,
+    loaded,
   }
 }

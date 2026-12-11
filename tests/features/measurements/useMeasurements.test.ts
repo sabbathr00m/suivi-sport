@@ -436,6 +436,103 @@ test('une pesée de la balance ne recouvre pas une saisie à la main en échec, 
   expect(result.current.waist.lastCm).toBe(94)
 })
 
+// Relecture finale du 11/12/2026 : la base arrondit l'écriture décimale (numeric(5,1)), pas le
+// nombre binaire, où 93,05 vaut 93,0499…
+test('un tour de taille à deux décimales part arrondi comme la base le garde, et sa réponse perdue se retrouve', async () => {
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Load failed'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(null, 93.05)))
+  expect(api.saveTapeMeasurement).toHaveBeenCalledWith('2026-11-18', {
+    waistCm: 93.1,
+    armCm: null,
+    thighCm: null,
+    chestCm: null,
+  })
+  expect(result.current.waist.lastCm).toBe(93.1)
+  expect(result.current.error).toBe(SAVE_ERROR)
+
+  // L'écriture était passée : la base a 93,1.
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 93.1), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBeNull()
+  expect(result.current.lastWaistDay).toBe('2026-11-18')
+})
+
+test('un tour de taille à deux décimales vraiment perdu n’est pas confondu avec la valeur voisine en base', async () => {
+  // Le matin, 93 est en base ; l'après-midi, 93,05 (93,1 une fois arrondi) ne part pas.
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 93), weightKg: null }])
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  await act(() => result.current.save(entry(null, 93.05)))
+
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBe(SAVE_ERROR)
+  expect(result.current.waist.lastCm).toBe(93.1)
+})
+
+test('une lecture partie avant une saisie ratée ne la retire pas, même si elle lit la même valeur', async () => {
+  // En base le matin : 93. Une relecture part sur un réseau lent.
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 93), weightKg: null }])
+  const { result } = await ready()
+  let answer: (rows: unknown[]) => void = () => {}
+  api.fetchMeasurements.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+
+  // Pendant ce temps : 94 enregistré, puis 93 qui ne part pas. La base a 94.
+  await act(() => result.current.save(entry(null, 94)))
+  api.saveTapeMeasurement.mockRejectedValueOnce(new Error('Failed to fetch'))
+  await act(() => result.current.save(entry(null, 93)))
+
+  // La relecture répond avec la base d'avant : 93, qui n'est pas la saisie ratée.
+  await act(async () => answer([{ ...measure('2026-11-18', 0, 93), weightKg: null }]))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.error).toBe(SAVE_ERROR)
+  expect(result.current.waist.lastCm).toBe(93)
+})
+
+test('une lecture partie pendant l’envoi, et revenue avant son échec, qui a l’écriture : rien n’est signalé', async () => {
+  const { result } = await ready()
+  let fail: (error: Error) => void = () => {}
+  api.saveTapeMeasurement.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+  let saved: Promise<boolean> = Promise.resolve(true)
+  act(() => {
+    saved = result.current.save(entry(null, 92.5))
+  })
+
+  // Retour dans l'app pendant l'envoi : la base a déjà l'écriture.
+  api.fetchMeasurements.mockResolvedValue([{ ...measure('2026-11-18', 0, 92.5), weightKg: null }])
+  backInApp()
+  await waitFor(() => expect(api.fetchMeasurements).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+
+  // Puis la réponse de l'envoi se perd.
+  await act(async () => {
+    fail(new Error('Load failed'))
+    await saved
+  })
+  expect(result.current.error).toBeNull()
+  expect(result.current.waist.lastCm).toBe(92.5)
+  expect(result.current.lastWaistDay).toBe('2026-11-18')
+})
+
+test('lue ou pas : « loaded » ne passe à vrai qu’avec une lecture réussie, et une saisie relit l’historique illisible', async () => {
+  api.fetchMeasurements.mockRejectedValueOnce(new Error('Failed to fetch'))
+  const { result } = await ready()
+  expect(result.current.loaded).toBe(false)
+
+  api.fetchMeasurements.mockResolvedValue([measure('2026-11-15', 89)])
+  await act(() => result.current.save(entry(88.6, null)))
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  expect(api.fetchMeasurements).toHaveBeenCalledTimes(2)
+  expect(result.current.error).toBeNull()
+  expect(result.current.waists.map((point) => point.day)).toEqual(['2026-11-15'])
+})
+
 test('un chargement raté est signalé', async () => {
   api.fetchMeasurements.mockRejectedValue(new Error('Failed to fetch'))
 
