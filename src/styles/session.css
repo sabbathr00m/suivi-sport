@@ -464,10 +464,19 @@ button.serie::before {
 
 .routine__texte {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 8px;
+  flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.routine__texte > .texte-secondaire {
+  font-size: var(--t-secondaire);
+}
+
+/* Dans la carte Séance terminée, le retour au calme se détache de la liste des exercices. */
+.seance-finie .routine {
+  padding-top: 12px;
+  border-top: 1px solid var(--ligne-grille);
 }
 
 .routine__voir {
