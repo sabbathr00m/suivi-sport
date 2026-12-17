@@ -3,6 +3,7 @@ import { SECONDS_STEP } from '../../lib/domain/progression'
 import { formatNumber } from '../../lib/format'
 import { PrimaryButton, SecondaryButton } from '../../ui/Button'
 import { Sheet } from '../../ui/Sheet'
+import type { loadControl } from './exerciseText'
 import { Stepper } from './Stepper'
 import type { SessionSet } from './types'
 
@@ -12,9 +13,10 @@ type Props = {
   position?: number
   /** Seule la dernière série d'un exercice se supprime. */
   isLast: boolean
-  /** Unité et pas de la charge : « kg » ou « kg par haltère ». */
+  /** Unité de la charge : « kg » ou « kg par haltère ». */
   unit: string
-  step: number
+  /** Réglage de la charge, celui du mode séance : pas du matériel ou charges de l'haltère. */
+  load: ReturnType<typeof loadControl>
   /** Exercice en secondes : la durée se règle par pas de 5 s. */
   timed: boolean
   onSave(change: { loadKg: number | null; reps: number }): void
@@ -23,7 +25,7 @@ type Props = {
 }
 
 /** Feuille « Série 2 » : mêmes réglages que le mode séance, « Enregistrer », et « Supprimer la série » pour la dernière. */
-export function EditSetSheet({ set, position, isLast, unit, step, timed, onSave, onDelete, onClose }: Props) {
+export function EditSetSheet({ set, position, isLast, unit, load: control, timed, onSave, onDelete, onClose }: Props) {
   const tracksLoad = set.loadKg !== null
   const [load, setLoad] = useState<number | null>(set.loadKg)
   const [reps, setReps] = useState<number | null>(set.reps)
@@ -58,10 +60,11 @@ export function EditSetSheet({ set, position, isLast, unit, step, timed, onSave,
             title="Charge"
             value={load}
             unit={unit}
-            step={step}
+            step={control.step}
+            next={control.next}
             inputMode="decimal"
             format={(value) => formatNumber(value)}
-            hint={`par pas de ${formatNumber(step)} kg`}
+            hint={control.hint}
             onChange={(value) => {
               setInvalid(null)
               setLoad(value)

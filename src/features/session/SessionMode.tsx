@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { loadStep, SECONDS_STEP } from '../../lib/domain/progression'
+import { SECONDS_STEP } from '../../lib/domain/progression'
 import { sessionProgress } from '../../lib/domain/training'
 import { parisDay } from '../../lib/domain/week'
 import { formatNumber } from '../../lib/format'
@@ -8,7 +8,7 @@ import { Icon } from '../../ui/Icon'
 import { Skeleton } from '../../ui/Skeleton'
 import type { ChatContext } from '../chat/types'
 import { EditSetSheet } from './EditSetSheet'
-import { loadUnit, startingLoad, targetSentence } from './exerciseText'
+import { CUE_TEXT, loadControl, loadUnit, startingLoad, targetSentence } from './exerciseText'
 import { FinishedCard } from './FinishedCard'
 import { NextExercises } from './NextExercises'
 import { SetDots } from './SetDots'
@@ -257,7 +257,9 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
   const lastNumberOf = (exerciseId: string) =>
     Math.max(0, ...sets.filter((set) => set.exerciseId === exerciseId).map((set) => set.setNumber))
 
-  const step = current ? loadStep(current.equipment) : 0
+  const dumbbellLoads = day.dumbbellLoads ?? []
+  const control = loadControl(current?.equipment ?? '', dumbbellLoads)
+  const cue = current?.progressionCue ? CUE_TEXT[current.progressionCue] : null
 
   return screen(
     <>
@@ -278,12 +280,17 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
               <p className="texte-secondaire">{targetSentence(current)}</p>
             </div>
             <SetDots sets={currentSets} target={current.targetSets} onSelect={setEditing} />
-            {current.tracksLoad && (
-              <p className="exercice-en-cours__rappel">
-                {current.lastLoad === null
-                  ? 'Première fois : prenez une charge confortable.'
-                  : `Dernière fois : ${formatNumber(current.lastLoad)} ${loadUnit(current)}`}
-              </p>
+            {(current.tracksLoad || cue) && (
+              <div className="exercice-en-cours__rappel">
+                {current.tracksLoad && (
+                  <p>
+                    {current.lastLoad === null
+                      ? 'Première fois : prenez une charge confortable.'
+                      : `Dernière fois : ${formatNumber(current.lastLoad)} ${loadUnit(current)}`}
+                  </p>
+                )}
+                {cue && <p className="exercice-en-cours__consigne">{cue}</p>}
+              </div>
             )}
             <div className="reglages">
               {current.tracksLoad && (
@@ -292,10 +299,11 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
                   title="Charge"
                   value={draft.load}
                   unit={loadUnit(current)}
-                  step={step}
+                  step={control.step}
+                  next={control.next}
                   inputMode="decimal"
                   format={(value) => formatNumber(value)}
-                  hint={`par pas de ${formatNumber(step)} kg`}
+                  hint={control.hint}
                   onChange={(value) => change('load', value)}
                 />
               )}
@@ -374,7 +382,7 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
           position={editedPosition > 0 ? editedPosition : undefined}
           isLast={editing.setNumber === lastNumberOf(editing.exerciseId)}
           unit={loadUnit(editedExercise)}
-          step={loadStep(editedExercise.equipment)}
+          load={loadControl(editedExercise.equipment, dumbbellLoads)}
           timed={editedExercise.unit === 'seconds'}
           onClose={() => setEditing(null)}
           onSave={(change) => {

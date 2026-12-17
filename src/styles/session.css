@@ -397,3 +397,9 @@ button.serie::before {
   color: var(--texte-principal);
   font-size: var(--t-secondaire);
 }
+
+/* Consigne quand la charge ne peut plus monter : haltère au maximum, haut de la fourchette. */
+.exercice-en-cours__consigne {
+  margin-top: 4px;
+  color: var(--texte-principal);
+}

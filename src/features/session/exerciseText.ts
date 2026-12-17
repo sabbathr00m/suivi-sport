@@ -1,6 +1,29 @@
-import { loadUnitOf } from '../../lib/domain/progression'
+import { loadStep, loadUnitOf, SINGLE_DUMBBELL_EQUIPMENT, stepLoad } from '../../lib/domain/progression'
 import { formatNumber } from '../../lib/format'
-import type { ProgramExercise } from './types'
+import type { ProgramExercise, ProgressionCue } from './types'
+
+/**
+ * Réglage de la charge d'un exercice : le pas du matériel (« par pas de 2,5 kg »), ou, pour un
+ * haltère réglable dont les charges sont connues, les seules charges qu'il permet.
+ */
+export function loadControl(
+  equipment: string,
+  dumbbellLoads: readonly number[],
+): { step: number; next: (value: number | null, direction: 1 | -1) => number | null; hint: string } {
+  const step = loadStep(equipment)
+  const listed = equipment === SINGLE_DUMBBELL_EQUIPMENT && dumbbellLoads.some((load) => Number.isFinite(load) && load > 0)
+  return {
+    step,
+    next: (value, direction) => stepLoad(value, direction, equipment, dumbbellLoads),
+    hint: listed ? 'charges de l’haltère' : `par pas de ${formatNumber(step)} kg`,
+  }
+}
+
+/** Consigne quand la charge ne peut plus monter (`ProgramExercise.progressionCue`). */
+export const CUE_TEXT: Record<ProgressionCue, string> = {
+  'dumbbell-max': 'Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas.',
+  'bodyweight-top': 'Haut de la fourchette atteint la dernière fois : passez à la variante plus dure.',
+}
 
 /** Unité de la charge : celle d'un seul haltère pour une paire (« Haltères »), des kilos sinon. */
 export function loadUnit(exercise: ProgramExercise): string {

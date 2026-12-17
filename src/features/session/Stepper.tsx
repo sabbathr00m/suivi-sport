@@ -10,6 +10,11 @@ type Props = {
   value: number | null
   unit: string
   step: number
+  /**
+   * Valeur voisine dans le sens `direction`, à la place de ± `step` : les charges possibles d'un
+   * haltère réglable. `null` : la valeur ne bouge pas.
+   */
+  next?: (value: number | null, direction: 1 | -1) => number | null
   onChange(value: number | null): void
   inputMode: 'decimal' | 'numeric'
   format(value: number): string
@@ -23,10 +28,20 @@ const round = (value: number) => Math.round(value * 100) / 100
  * Réglage du mode séance (conception, §8.3) : − et + par pas, et la valeur qui, touchée,
  * ouvre le clavier numérique pour une saisie directe.
  */
-export function Stepper({ label, title, value, unit, step, onChange, inputMode, format, hint }: Props) {
+export function Stepper({ label, title, value, unit, step, next, onChange, inputMode, format, hint }: Props) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const display = value === null ? '—' : format(value)
+
+  function move(direction: 1 | -1) {
+    if (next) {
+      const neighbour = next(value, direction)
+      if (neighbour !== null) onChange(neighbour)
+      return
+    }
+    if (value === null) onChange(step)
+    else onChange(direction === 1 ? round(value + step) : Math.max(step, round(value - step)))
+  }
 
   function commit(event?: FormEvent) {
     event?.preventDefault()
@@ -43,7 +58,7 @@ export function Stepper({ label, title, value, unit, step, onChange, inputMode, 
         type="button"
         className="reglage__bouton"
         aria-label={`Diminuer ${label}`}
-        onClick={() => onChange(value === null ? step : Math.max(step, round(value - step)))}
+        onClick={() => move(-1)}
       >
         <Icon name="moins" size={26} />
       </button>
@@ -84,7 +99,7 @@ export function Stepper({ label, title, value, unit, step, onChange, inputMode, 
         type="button"
         className="reglage__bouton"
         aria-label={`Augmenter ${label}`}
-        onClick={() => onChange(value === null ? step : round(value + step))}
+        onClick={() => move(1)}
       >
         <Icon name="plus" size={26} />
       </button>

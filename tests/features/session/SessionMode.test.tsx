@@ -558,3 +558,86 @@ test('sans stockage sur l’appareil (navigation privée), choisir un exercice m
 
   expect(screen.getByRole('heading', { level: 2, name: 'Gainage planche' })).toBeInTheDocument()
 })
+
+const goblet = (overrides: Partial<ProgramExercise> = {}) =>
+  exercise({ exerciseId: 'goblet', name: 'Goblet squat', equipment: 'Haltère', targetRepsMin: 8, targetReps: 12, lastLoad: 12, ...overrides })
+const homeDay = (exercises: ProgramExercise[], dumbbellLoads = [2, 4, 6, 8, 10, 12, 14]): ProgramDay => ({
+  ...monday,
+  exercises,
+  dumbbellLoads,
+})
+
+test('un seul haltère : + et − passent d’une charge possible à l’autre', async () => {
+  const user = userEvent.setup()
+  setHook({ day: homeDay([goblet()]) })
+  show()
+
+  expect(screen.getByRole('button', { name: 'Charge : 12 kg' })).toBeInTheDocument()
+  expect(screen.getByText('charges de l’haltère')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Augmenter la charge' }))
+  expect(screen.getByRole('button', { name: 'Charge : 14 kg' })).toBeInTheDocument()
+  // Plus rien au-dessus de 14 kg : la charge ne bouge plus.
+  await user.click(screen.getByRole('button', { name: 'Augmenter la charge' }))
+  expect(screen.getByRole('button', { name: 'Charge : 14 kg' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Diminuer la charge' }))
+  await user.click(screen.getByRole('button', { name: 'Valider la série 1' }))
+
+  expect(logSet).toHaveBeenCalledWith({ exerciseId: 'goblet', loadKg: 12, reps: 12 })
+})
+
+test('un seul haltère sans charges connues : le pas par défaut', async () => {
+  const user = userEvent.setup()
+  setHook({ day: homeDay([goblet()], []) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Augmenter la charge' }))
+
+  expect(screen.getByRole('button', { name: 'Charge : 14,5 kg' })).toBeInTheDocument()
+  expect(screen.getByText('par pas de 2,5 kg')).toBeInTheDocument()
+})
+
+test('haltère au maximum : la consigne remplace la charge suivante', () => {
+  setHook({ day: homeDay([goblet({ lastLoad: 14, progressionCue: 'dumbbell-max' })]) })
+  show()
+
+  expect(screen.getByText(/Dernière fois : 14 kg/)).toBeInTheDocument()
+  expect(
+    screen.getByText('Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas.'),
+  ).toBeInTheDocument()
+})
+
+test('poids du corps en haut de la fourchette : la consigne de la variante plus dure', () => {
+  setHook({
+    day: homeDay([
+      exercise({ exerciseId: 'pompes', name: 'Pompes', tracksLoad: false, equipment: 'Poids du corps', progressionCue: 'bodyweight-top' }),
+    ]),
+  })
+  show()
+
+  expect(
+    screen.getByText('Haut de la fourchette atteint la dernière fois : passez à la variante plus dure.'),
+  ).toBeInTheDocument()
+})
+
+test.each([null, undefined])('sans consigne (%s), aucune ligne de consigne', (progressionCue) => {
+  setHook({ day: homeDay([goblet({ progressionCue })]) })
+  show()
+
+  expect(screen.queryByText(/Haltère au maximum/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/variante plus dure/)).not.toBeInTheDocument()
+})
+
+test('la correction d’une série suit aussi les charges de l’haltère', async () => {
+  const user = userEvent.setup()
+  setHook({ day: homeDay([goblet()]), sets: sets('goblet', 1).map((set) => ({ ...set, loadKg: 12 })) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Série 1, faite' }))
+  const sheet = screen.getByRole('dialog', { name: 'Série 1' })
+  expect(within(sheet).getByText('charges de l’haltère')).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('button', { name: 'Augmenter la charge' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Augmenter la charge' }))
+  await user.click(within(sheet).getByRole('button', { name: 'Enregistrer' }))
+
+  expect(updateSet).toHaveBeenCalledWith(hook.value.sets[0].key, { loadKg: 14, reps: 10 })
+})
