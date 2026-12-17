@@ -12,35 +12,41 @@ const prefersReducedMotion = () =>
 
 /**
  * Feuille « Voir le mouvement » : les photos du début et de la fin du mouvement en fondu, puis les
- * consignes. Avec « Réduire les animations », les deux photos côte à côte, immobiles.
+ * consignes. Avec « Réduire les animations », les deux photos côte à côte, immobiles. Une position
+ * tenue n'a qu'une photo, sans légende.
  */
 export function GuideSheet({ guide, onClose }: Props) {
   // Lu à l'ouverture : la feuille est brève, un changement de réglage pendant qu'elle est ouverte attend la suivante.
-  const [still] = useState(prefersReducedMotion)
+  const [motionReduced] = useState(prefersReducedMotion)
+  const { start, end } = guide.photos
+  const still = motionReduced || end === null
   const [showingEnd, setShowingEnd] = useState(false)
 
   useEffect(() => {
     if (still) return
-    const timer = window.setInterval(() => setShowingEnd((end) => !end), PHOTO_MS)
+    const timer = window.setInterval(() => setShowingEnd((showing) => !showing), PHOTO_MS)
     return () => window.clearInterval(timer)
   }, [still])
 
-  const photos = [
-    { src: guide.photos.start, moment: 'début', caption: 'Début', hidden: !still && showingEnd },
-    { src: guide.photos.end, moment: 'fin', caption: 'Fin', hidden: !still && !showingEnd },
-  ]
+  const photos =
+    end === null
+      ? [{ src: start, alt: guide.name, caption: null, hidden: false }]
+      : [
+          { src: start, alt: `${guide.name}, début du mouvement`, caption: 'Début', hidden: !still && showingEnd },
+          { src: end, alt: `${guide.name}, fin du mouvement`, caption: 'Fin', hidden: !still && !showingEnd },
+        ]
 
   return (
     <Sheet title={guide.name} onClose={onClose} initialFocus="panel">
       <div className={`fiche__photos${still ? ' fiche__photos--cote' : ''}`}>
         {photos.map((photo) => (
           <figure
-            key={photo.moment}
+            key={photo.src}
             className={`fiche__photo${photo.hidden ? ' fiche__photo--cachee' : ''}`}
             aria-hidden={photo.hidden ? true : undefined}
           >
-            <img src={photo.src} alt={`${guide.name}, ${photo.moment} du mouvement`} loading="lazy" decoding="async" />
-            <figcaption>{photo.caption}</figcaption>
+            <img src={photo.src} alt={photo.alt} loading="lazy" decoding="async" />
+            {photo.caption && <figcaption>{photo.caption}</figcaption>}
           </figure>
         ))}
       </div>

@@ -5,7 +5,9 @@ Licence : The Unlicense (domaine public), reproduite ci-dessous.
 
 Les photos d'origine (deux par exercice, 0.jpg pour le début et 1.jpg pour la fin) ont été
 redimensionnées à 600 pixels de large au plus et converties en WebP. Elles sont nommées
-<clé>-debut.webp et <clé>-fin.webp, la clé étant celle de la fiche dans src/lib/domain/guides.ts.
+<clé>-debut.webp et <clé>-fin.webp, la clé étant celle de la fiche dans src/lib/domain/guides.ts ;
+une position tenue, aux deux photos identiques, n'en garde qu'une, <clé>.webp. Pour deux fiches
+(kickback-triceps, step-up-haltere), 0.jpg montre la fin du mouvement : les noms sont inversés.
 
 ----------------------------------------------------------------------------------------------
 

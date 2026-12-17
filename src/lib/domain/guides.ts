@@ -9,19 +9,27 @@ export type Guide = {
   /** Anciens slugs du même mouvement (catalogue de la salle) : leur fiche est celle-ci. */
   aliases: string[]
   name: string
-  photos: { start: string; end: string }
+  /** Début et fin du mouvement ; `end` nul pour une position tenue, montrée par une seule photo. */
+  photos: { start: string; end: string | null }
   /** « Sur la photo : … », quand la photo ne montre pas exactement la façon de faire, ou `null`. */
   photoNote: string | null
   cues: string[]
 }
 
-type Entry = Omit<Guide, 'photos' | 'aliases' | 'photoNote'> & { aliases?: string[]; photoNote?: string }
+type Entry = Omit<Guide, 'photos' | 'aliases' | 'photoNote'> & {
+  aliases?: string[]
+  photoNote?: string
+  /** Une seule photo (`/guides/<clé>.webp`) : la position ne change pas du début à la fin. */
+  singlePhoto?: boolean
+}
 
-const guide = ({ aliases = [], photoNote, ...entry }: Entry): Guide => ({
+const guide = ({ aliases = [], photoNote, singlePhoto = false, ...entry }: Entry): Guide => ({
   ...entry,
   aliases,
   photoNote: photoNote ?? null,
-  photos: { start: `/guides/${entry.key}-debut.webp`, end: `/guides/${entry.key}-fin.webp` },
+  photos: singlePhoto
+    ? { start: `/guides/${entry.key}.webp`, end: null }
+    : { start: `/guides/${entry.key}-debut.webp`, end: `/guides/${entry.key}-fin.webp` },
 })
 
 export const GUIDES: readonly Guide[] = [
@@ -64,7 +72,7 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'mollets-une-jambe',
     name: 'Mollets sur une jambe, sur une marche',
-    photoNote: 'Sur la photo : les deux pieds au sol et deux haltères ; à la maison, un pied sur une marche.',
+    photoNote: 'Sur la photo : les deux pieds sur une cale et deux haltères ; à la maison, un seul pied sur une marche.',
     cues: [
       'Avant du pied sur le bord d’une marche, une main au mur pour l’équilibre.',
       'Laissez descendre le talon le plus bas possible, sans rebond.',
@@ -101,9 +109,9 @@ export const GUIDES: readonly Guide[] = [
     name: 'Pont fessier sur une jambe',
     cues: [
       'Allongé sur le dos, un pied à plat, l’autre jambe tendue vers le plafond.',
-      'Montez les hanches en poussant dans le talon au sol.',
-      'Gardez le bassin à l’horizontale, sans pencher d’un côté.',
+      'Montez les hanches en poussant dans le talon au sol, bassin à l’horizontale.',
       'Marquez une seconde en haut, puis redescendez lentement.',
+      'Plus dur : épaules sur le bord du canapé, pour descendre les hanches plus bas.',
     ],
   }),
   guide({
@@ -112,8 +120,8 @@ export const GUIDES: readonly Guide[] = [
     cues: [
       'Avant-bras au sol, coudes sous les épaules.',
       'Corps aligné de la tête aux talons, sans creuser ni lever les fesses.',
-      'Serrez les fessiers et rentrez légèrement le ventre.',
-      'Respirez calmement pendant toute la tenue.',
+      'Serrez les fessiers, rentrez légèrement le ventre et respirez calmement.',
+      'Plus dur : levez un pied, ou posez les pieds sur une chaise.',
     ],
   }),
   guide({
@@ -123,7 +131,7 @@ export const GUIDES: readonly Guide[] = [
       'Sur le côté, avant-bras au sol, coude sous l’épaule.',
       'Montez les hanches pour aligner la tête, le bassin et les pieds.',
       'Ne laissez pas les hanches retomber vers le sol.',
-      'Plus facile : genoux pliés et posés au sol.',
+      'Plus facile : genoux pliés et posés au sol. Plus dur : levez la jambe du dessus.',
     ],
   }),
   guide({
@@ -131,10 +139,10 @@ export const GUIDES: readonly Guide[] = [
     name: 'Relevé de jambes',
     photoNote: 'Sur la photo : sur un banc ; à la maison, allongé au sol, mains sous les fesses.',
     cues: [
-      'Allongé sur le dos, mains sous les fesses, jambes tendues.',
-      'Plaquez le bas du dos au sol pendant tout le mouvement.',
+      'Allongé sur le dos, mains sous les fesses, jambes tendues, bas du dos plaqué au sol.',
       'Montez les jambes jusqu’à la verticale, sans élan.',
       'Redescendez lentement, sans poser les pieds.',
+      'Plus dur : redescendez en 4 secondes, ou décollez les fesses du sol en haut.',
     ],
   }),
   // Programme maison : haut du corps.
@@ -145,7 +153,7 @@ export const GUIDES: readonly Guide[] = [
       'Mains un peu plus larges que les épaules, corps gainé de la tête aux pieds.',
       'Descendez la poitrine près du sol, coudes à environ 45° du corps.',
       'Poussez le sol pour remonter, sans creuser le bas du dos.',
-      'Trop dur : mains sur une chaise. Trop facile : pieds sur la chaise.',
+      'Plus facile : mains sur une chaise. Plus dur : pieds sur la chaise.',
     ],
   }),
   guide({
@@ -194,11 +202,12 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'developpe-sol-un-bras',
     name: 'Développé au sol un bras',
-    photoNote: 'Sur la photo : un kettlebell ; à la maison, l’haltère.',
+    photoNote: 'Sur la photo : un kettlebell, jambes tendues ; à la maison, l’haltère, genoux pliés.',
     cues: [
-      'Allongé sur le dos, genoux pliés, l’haltère au-dessus de la poitrine, bras tendu.',
-      'Descendez jusqu’à poser doucement le coude au sol, à environ 45° du corps.',
-      'Marquez un temps, puis poussez jusqu’au bras tendu.',
+      'Allongé sur le dos, genoux pliés, coude au sol, l’haltère au-dessus du coude.',
+      'Poussez l’haltère vers le plafond jusqu’au bras tendu.',
+      'Redescendez lentement jusqu’à poser le coude au sol, à environ 45° du corps.',
+      'Marquez un temps au sol, puis repoussez.',
     ],
   }),
   guide({
@@ -238,11 +247,12 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'dead-bug',
     name: 'Dead bug',
+    photoNote: 'Sur la photo : seule la jambe bouge ; à la maison, allongez aussi le bras opposé.',
     cues: [
-      'Allongé sur le dos, bras tendus vers le plafond, genoux pliés au-dessus des hanches.',
-      'Plaquez le bas du dos au sol.',
+      'Sur le dos, bras tendus vers le plafond, genoux pliés au-dessus des hanches, dos plaqué au sol.',
       'Allongez une jambe et le bras opposé vers le sol, sans décoller le dos.',
       'Revenez au centre et changez de côté.',
+      'Plus dur : allongez en 4 secondes et tenez une seconde en bas.',
     ],
   }),
   guide({
@@ -253,7 +263,7 @@ export const GUIDES: readonly Guide[] = [
       'Mains sur le bord d’une chaise calée contre un mur, corps gainé.',
       'Descendez la poitrine vers le bord, coudes à environ 45° du corps.',
       'Poussez pour remonter, sans creuser le dos.',
-      'Plus les mains sont hautes, plus c’est facile.',
+      'Plus facile : mains plus hautes. Plus dur : mains plus basses, puis pompes au sol.',
     ],
   }),
   guide({
@@ -263,8 +273,8 @@ export const GUIDES: readonly Guide[] = [
     cues: [
       'Pieds sur une chaise, mains au sol un peu plus larges que les épaules.',
       'Corps gainé de la tête aux pieds, sans laisser tomber les hanches.',
-      'Descendez la poitrine vers le sol, coudes à environ 45° du corps.',
-      'Poussez le sol pour remonter.',
+      'Descendez la poitrine vers le sol, coudes à 45° du corps, puis poussez pour remonter.',
+      'Plus dur : descendez en 4 secondes et marquez un temps en bas.',
     ],
   }),
   guide({
@@ -348,9 +358,9 @@ export const GUIDES: readonly Guide[] = [
     name: 'Squat au poids du corps',
     cues: [
       'Pieds à la largeur des épaules, mains derrière la tête ou bras tendus devant.',
-      'Descendez lentement, poitrine haute, talons au sol.',
-      'Genoux dans l’axe des pieds.',
+      'Descendez lentement, poitrine haute, talons au sol, genoux dans l’axe des pieds.',
       'Remontez en poussant dans tout le pied.',
+      'Plus dur : descente en 4 secondes et pause en bas, ou squat bulgare.',
     ],
   }),
   guide({
@@ -365,6 +375,7 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'fente-rotation',
     name: 'Fente avec rotation du buste',
+    photoNote: 'Sur la photo : le pas en avant puis les mains au sol ; la rotation du buste vient ensuite.',
     cues: [
       'Faites un grand pas en avant et posez les mains au sol, à l’intérieur du pied avant.',
       'Ouvrez le bras du côté de la jambe avant vers le plafond en tournant le buste.',
@@ -422,11 +433,12 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'etirement-ischios',
     name: 'Étirement de l’arrière des cuisses',
+    singlePhoto: true,
     cues: [
-      'Assis au sol, jambes tendues devant vous.',
-      'Penchez le buste en avant depuis les hanches, dos long.',
+      'Assis au sol, une jambe tendue, l’autre pliée, le pied contre l’intérieur de la cuisse.',
+      'Penchez le buste vers le pied de la jambe tendue, depuis les hanches, dos long.',
       'Allez jusqu’à une tension nette, jamais jusqu’à la douleur.',
-      'Tenez 30 secondes en respirant calmement.',
+      'Tenez 30 secondes par jambe en respirant calmement.',
     ],
   }),
   guide({

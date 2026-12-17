@@ -61,3 +61,8 @@ test('le bouton d’information se touche sur 44 points, sans chevaucher le dét
   expect(detail).toContain('max-width: max-content')
   expect(detail).toContain('margin-left: auto')
 })
+
+test('« Voir » sur une étape d’échauffement se touche sur 44 points de large et de haut (lot 2, 17/12/2026)', () => {
+  expect(rule(read('components.css'), '.btn-lien')).toContain('min-height: 44px')
+  expect(rule(read('session.css'), '.routine__voir')).toContain('min-width: 44px')
+})

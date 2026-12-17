@@ -602,7 +602,7 @@ test('haltère au maximum : la consigne remplace la charge suivante', () => {
 
   expect(screen.getByText(/Dernière fois : 14 kg/)).toBeInTheDocument()
   expect(
-    screen.getByText('Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas.'),
+    screen.getByText('Haltère au maximum : descente en 4 secondes et pause de 2 secondes au point le plus dur.'),
   ).toBeInTheDocument()
 })
 
@@ -615,7 +615,7 @@ test('poids du corps en haut de la fourchette : la consigne de la variante plus 
   show()
 
   expect(
-    screen.getByText('Haut de la fourchette atteint la dernière fois : passez à la variante plus dure.'),
+    screen.getByText('Haut de la fourchette atteint la dernière fois : passez à la variante « Plus dur » de la fiche.'),
   ).toBeInTheDocument()
 })
 
@@ -705,6 +705,18 @@ test('« Échauffement terminé » replie la carte en une ligne qui se rouvre', 
   expect(screen.getByText('Échauffement fait')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Revoir l’échauffement' }))
   expect(screen.getByRole('region', { name: 'Échauffement · 5 min' })).toBeInTheDocument()
+})
+
+test('replier ou rouvrir l’échauffement garde le focus près de la carte, pour VoiceOver', async () => {
+  const user = userEvent.setup()
+  setHook({ day: withRoutines() })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Échauffement terminé' }))
+  expect(screen.getByRole('button', { name: 'Revoir l’échauffement' })).toHaveFocus()
+
+  await user.click(screen.getByRole('button', { name: 'Revoir l’échauffement' }))
+  expect(screen.getByRole('checkbox', { name: 'Jumping jacks, 1 min' })).toHaveFocus()
 })
 
 test('dès la première série, l’échauffement est replié sans rien toucher', () => {

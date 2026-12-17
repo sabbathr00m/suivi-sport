@@ -41,18 +41,39 @@ test.each([null, undefined, '', 'inconnu'])('sans fiche pour %s', (slug) => {
   expect(guideFor(slug)).toBeNull()
 })
 
-test('les deux photos de chaque fiche sont livrées avec l’app', () => {
+test('les photos de chaque fiche sont livrées avec l’app : début et fin, ou une seule pour une position tenue', () => {
   for (const guide of GUIDES) {
-    expect(guide.photos).toEqual({ start: `/guides/${guide.key}-debut.webp`, end: `/guides/${guide.key}-fin.webp` })
+    const expected =
+      guide.photos.end === null
+        ? { start: `/guides/${guide.key}.webp`, end: null }
+        : { start: `/guides/${guide.key}-debut.webp`, end: `/guides/${guide.key}-fin.webp` }
+    expect(guide.photos, guide.key).toEqual(expected)
     expect(files, guide.key).toContain(guide.photos.start)
-    expect(files, guide.key).toContain(guide.photos.end)
+    if (guide.photos.end !== null) expect(files, guide.key).toContain(guide.photos.end)
   }
+})
+
+test('l’étirement de l’arrière des cuisses n’a qu’une photo : ses deux photos d’origine étaient identiques', () => {
+  expect(guideFor('etirement-ischios')?.photos).toEqual({ start: '/guides/etirement-ischios.webp', end: null })
 })
 
 test('aucune photo livrée sans fiche', () => {
   const used = new Set(GUIDES.flatMap((guide) => [guide.photos.start, guide.photos.end]))
 
   expect(files.filter((file) => !used.has(file))).toEqual([])
+})
+
+// L'écran de séance renvoie à la fiche au haut de la fourchette (« passez à la variante « Plus dur »
+// de la fiche ») : chaque exercice au poids du corps du catalogue maison en a une.
+test('chaque exercice au poids du corps a une variante « Plus dur : … » dans sa fiche', () => {
+  const bodyweight = [
+    'gainage-planche', 'gainage-lateral', 'releve-de-jambes', 'dead-bug', 'pompes', 'pont-fessier-une-jambe',
+    'pompes-inclinees', 'pompes-pieds-sureleves', 'squat-poids-du-corps',
+  ]
+
+  for (const slug of bodyweight) {
+    expect(guideFor(slug)?.cues.some((cue) => /(^|\. )Plus dur : /.test(cue)), slug).toBe(true)
+  }
 })
 
 test('les exercices du programme maison ont tous leur fiche', () => {

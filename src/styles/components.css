@@ -588,7 +588,9 @@
 
 .fiche__photos > .fiche__photo {
   grid-area: 1 / 1;
-  transition: opacity 0.4s ease;
+  transition:
+    opacity 0.4s ease,
+    visibility 0s;
 }
 
 .fiche__photos--cote {
@@ -608,8 +610,18 @@
   margin: 0;
 }
 
+/* La photo cachée passe au-dessus de l'autre (opacity crée un contexte d'empilement) : elle doit
+   quitter le toucher et VoiceOver, une fois le fondu fini. */
 .fiche__photo--cachee {
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.fiche__photos > .fiche__photo--cachee {
+  transition:
+    opacity 0.4s ease,
+    visibility 0s linear 0.4s;
 }
 
 .fiche__photo img {

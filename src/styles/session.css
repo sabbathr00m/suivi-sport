@@ -479,8 +479,11 @@ button.serie::before {
   border-top: 1px solid var(--ligne-grille);
 }
 
+/* « Voir » fait 32 points de large environ : 44 au moins, centré, pour ne pas cocher l'étape d'à côté. */
 .routine__voir {
   flex: none;
+  justify-content: center;
+  min-width: 44px;
 }
 
 .routine-repliee {

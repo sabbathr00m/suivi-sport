@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { guideFor, type Guide } from '../../lib/domain/guides'
 import { SECONDS_STEP } from '../../lib/domain/progression'
 import { sessionProgress } from '../../lib/domain/training'
@@ -94,6 +94,16 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
   }
   const toggle = (checked: number[], index: number) =>
     checked.includes(index) ? checked.filter((other) => other !== index) : [...checked, index].sort((a, b) => a - b)
+  // « Échauffement terminé » et « Revoir » disparaissent quand on les touche (la carte se replie ou se
+  // déplie) : le focus passe à « Revoir » ou à la première étape, pour que VoiceOver garde sa place.
+  const warmupRef = useRef<HTMLDivElement>(null)
+  const warmupFocus = useRef<'collapsed' | 'expanded' | null>(null)
+  useEffect(() => {
+    const target = warmupFocus.current
+    if (!target) return
+    warmupFocus.current = null
+    warmupRef.current?.querySelector<HTMLElement>(target === 'collapsed' ? 'button' : 'input[type="checkbox"]')?.focus()
+  })
   // Caché (retour aux onglets, par un bouton ou par le geste du système), le mode séance reste
   // monté : sa feuille et sa confirmation se ferment, sinon la feuille laisserait figée la page
   // affichée à sa place, et toutes deux reviendraient à la réouverture. Exercice et réglages restent.
@@ -296,7 +306,7 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
           // Avant la première série et tant qu'il n'est pas terminé, l'échauffement est déplié ; ensuite,
           // une ligne qui le rouvre.
           (sets.length === 0 && !routines.state.warmup.done) || routines.reopened ? (
-            <div className="carte routine-carte">
+            <div ref={warmupRef} className="carte routine-carte">
               <RoutineChecklist
                 title="Échauffement"
                 routine={day.warmup}
@@ -310,15 +320,24 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
                 onShowGuide={setShownGuide}
               />
               <SecondaryButton
-                onClick={() => saveRoutines({ ...routines.state, warmup: { ...routines.state.warmup, done: true } }, false)}
+                onClick={() => {
+                  warmupFocus.current = 'collapsed'
+                  saveRoutines({ ...routines.state, warmup: { ...routines.state.warmup, done: true } }, false)
+                }}
               >
                 Échauffement terminé
               </SecondaryButton>
             </div>
           ) : (
-            <div className="carte routine-repliee">
+            <div ref={warmupRef} className="carte routine-repliee">
               <p>{routines.state.warmup.done ? 'Échauffement fait' : 'Échauffement'}</p>
-              <LinkButton aria-label="Revoir l’échauffement" onClick={() => setRoutines({ ...routines, reopened: true })}>
+              <LinkButton
+                aria-label="Revoir l’échauffement"
+                onClick={() => {
+                  warmupFocus.current = 'expanded'
+                  setRoutines({ ...routines, reopened: true })
+                }}
+              >
                 Revoir
               </LinkButton>
             </div>

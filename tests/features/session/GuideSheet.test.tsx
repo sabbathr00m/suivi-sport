@@ -97,3 +97,18 @@ test('fermée, la feuille arrête l’alternance', () => {
 
   expect(stop).toHaveBeenCalledWith(start.mock.results[0].value)
 })
+
+test('une position tenue n’a qu’une photo, sans légende ni alternance', () => {
+  const start = vi.spyOn(window, 'setInterval')
+  const stretch = guideFor('etirement-ischios')!
+  render(<GuideSheet guide={stretch} onClose={() => {}} />)
+
+  const sheet = screen.getByRole('dialog', { name: stretch.name })
+  const photos = within(sheet).getAllByRole('img')
+  expect(photos).toHaveLength(1)
+  expect(photos[0]).toHaveAttribute('src', '/guides/etirement-ischios.webp')
+  expect(photos[0]).toHaveAttribute('alt', stretch.name)
+  expect(within(sheet).queryByText('Début')).not.toBeInTheDocument()
+  expect(within(sheet).queryByText('Fin')).not.toBeInTheDocument()
+  expect(start).not.toHaveBeenCalled()
+})
