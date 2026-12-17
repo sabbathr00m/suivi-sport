@@ -1,3 +1,4 @@
+import { parseRoutine } from '../../lib/domain/routines'
 import { nextProgramDay, type OrderedSession } from '../../lib/domain/schedule'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory, type ExerciseTargets, type LoadHistory, type PastSet } from './history'
@@ -71,10 +72,10 @@ async function readProgramDay(
   const query = supabase
     .from('program_days')
     .select(
-      `id, name, weekday,
+      `id, name, weekday, warmup, cooldown,
        program_versions!inner(is_active, created_at),
-       program_exercises(position, target_sets, target_reps_max, note, target_load_kg,
-         exercises(id, name, unit, tracks_load, equipment))`,
+       program_exercises(position, target_sets, target_reps_min, target_reps_max, note, target_load_kg,
+         exercises(id, slug, name, unit, tracks_load, equipment))`,
     )
   const chosen = 'id' in by ? query.eq('id', by.id) : query.eq('weekday', by.weekday)
   const { data, error } = await ('id' in by && by.anyVersion ? chosen : chosen.eq('program_versions.is_active', true))
@@ -86,13 +87,18 @@ async function readProgramDay(
     id: data.id,
     name: data.name,
     weekday: data.weekday,
+    // Un jour sans échauffement (le programme de la salle) ou mal écrit en base n'en montre aucun.
+    warmup: parseRoutine(data.warmup),
+    cooldown: parseRoutine(data.cooldown),
     versionCreatedAt: data.program_versions.created_at,
     exercises: data.program_exercises
       .map((row) => ({
         exerciseId: row.exercises.id,
+        slug: row.exercises.slug,
         name: row.exercises.name,
         position: row.position,
         targetSets: row.target_sets,
+        targetRepsMin: row.target_reps_min,
         targetReps: row.target_reps_max,
         unit: row.exercises.unit,
         tracksLoad: row.exercises.tracks_load,
@@ -126,7 +132,17 @@ export function fetchProgramDayById(id: string): Promise<ProgramDayBase | null> 
  * quel que soit le jour de la semaine (conception du 30/11, « séance suivante ») ; `null` sans programme.
  */
 export async function fetchNextProgramDay(day: string): Promise<ProgramDayBase | null> {
-  const [days, sessions] = await Promise.all([fetchProgramDays(), fetchSessions()])
+  const [days, sessions, dumbbellLoads] = await Promise.all([fetchProgramDays(), fetchSessions(), fetchDumbbellLoads()])
+  const chosen = await chooseProgramDay(day, days, sessions)
+  // Les charges de l'haltère vont avec la séance : la charge proposée et le sélecteur en dépendent.
+  return chosen && { ...chosen, dumbbellLoads }
+}
+
+async function chooseProgramDay(
+  day: string,
+  days: ProgramDaySummary[],
+  sessions: OrderedSession[],
+): Promise<ProgramDayBase | null> {
   // Commencée ce jour-là, la séance garde son propre jour de programme, même remplacé depuis par une
   // nouvelle version (une proposition acceptée le jour même, qui vaut pour la séance suivante) : le
   // jour de même rang de la version active a un autre identifiant, et les séries suivantes, les
@@ -138,6 +154,17 @@ export async function fetchNextProgramDay(day: string): Promise<ProgramDayBase |
   if (own) return own
   const chosen = nextProgramDay(days, sessions, day)
   return chosen ? readProgramDay({ id: chosen.id }) : null
+}
+
+/**
+ * Charges possibles de l'haltère réglable (`profile.dumbbell_loads`), en ordre croissant ; vide sans
+ * profil ou sans charges notées. Une lecture en échec échoue : sans elles, la charge proposée
+ * sortirait de ce que l'haltère permet.
+ */
+export async function fetchDumbbellLoads(): Promise<number[]> {
+  const { data, error } = await supabase.from('profile').select('dumbbell_loads').maybeSingle()
+  if (error) throw error
+  return [...(data?.dumbbell_loads ?? [])].map(Number).sort((a, b) => a - b)
 }
 
 /** Séries déjà enregistrées pour ce jour calendaire (`yyyy-MM-dd`). */
@@ -243,6 +270,8 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
       versionCreatedAt: row.sessions.program_days?.program_versions?.created_at,
     })),
     targets,
+    // L'écran de séance tire du poids du corps la consigne « variante plus dure ».
+    { includeBodyweight: true },
   )
 }
 

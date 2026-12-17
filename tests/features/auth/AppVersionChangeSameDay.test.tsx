@@ -61,7 +61,7 @@ const db = vi.hoisted(() => {
   async function fetch(input: RequestInfo | URL): Promise<Response> {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const table = url.pathname.split('/').at(-1)
-    let rows = table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : null
+    let rows = table === 'profile' ? [] : table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : null
     if (!rows) return Response.json({ message: `Table inattendue : ${table}` }, { status: 500 })
     for (const [column, condition] of url.searchParams) {
       if (['select', 'order', 'limit', 'offset'].includes(column)) continue

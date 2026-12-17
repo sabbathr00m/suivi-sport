@@ -15,13 +15,6 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../../src/features/session/sessionApi', () => api)
 
-// Le pas des haltères n'est pas encore connu (2,5 kg comme les machines) : un pas distinct
-// ici prouve que la proposition suit le matériel de l'exercice.
-vi.mock('../../../src/lib/domain/progression', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/lib/domain/progression')>()),
-  loadStep: (equipment: string) => (equipment === 'Haltères' ? 2 : 2.5),
-}))
-
 import { useSessionLog } from '../../../src/features/session/useSessionLog'
 
 // Lundi 16 novembre 2026, 19h à Paris.
@@ -106,7 +99,7 @@ test('expose la dernière charge et la charge proposée à partir de l historiqu
   expect(curl).toMatchObject({ lastLoad: 25, suggestedLoad: null })
 })
 
-test('aux haltères, la charge proposée suit le pas des haltères', async () => {
+test('aux haltères de la salle, la charge proposée suit le pas des haltères (2,5 kg par défaut)', async () => {
   api.fetchNextProgramDay.mockResolvedValue({
     ...programDay,
     exercises: [
@@ -122,6 +115,105 @@ test('aux haltères, la charge proposée suit le pas des haltères', async () =>
     ],
   })
   api.fetchLoadHistory.mockResolvedValue({ fentes: [{ load: 12, allRepsCompleted: true }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 12, suggestedLoad: 14.5 })
+})
+
+const DUMBBELL = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+const goblet = {
+  ...base,
+  equipment: 'Haltère',
+  exerciseId: 'goblet',
+  name: 'Goblet squat',
+  position: 1,
+  targetSets: 4,
+  targetRepsMin: 8,
+  targetReps: 12,
+}
+const plank = {
+  ...base,
+  unit: 'seconds',
+  tracksLoad: false,
+  equipment: 'Poids du corps',
+  exerciseId: 'planche',
+  name: 'Gainage planche',
+  position: 2,
+  targetSets: 3,
+  targetRepsMin: 30,
+  targetReps: 45,
+}
+
+function homeDay(exercises: object[]) {
+  api.fetchNextProgramDay.mockResolvedValue({ ...programDay, exercises, dumbbellLoads: DUMBBELL })
+}
+
+test('avec un seul haltère, la charge proposée est la charge possible suivante', async () => {
+  homeDay([goblet])
+  api.fetchLoadHistory.mockResolvedValue({ goblet: [{ load: 12, allRepsCompleted: true }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.dumbbellLoads).toEqual(DUMBBELL)
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 12, suggestedLoad: 14, progressionCue: null })
+})
+
+test('à la charge la plus lourde de l’haltère, plus de charge proposée : la consigne le dit', async () => {
+  homeDay([goblet])
+  api.fetchLoadHistory.mockResolvedValue({ goblet: [{ load: 20, allRepsCompleted: true }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: 20, suggestedLoad: null, progressionCue: 'dumbbell-max' })
+})
+
+test('à la charge la plus lourde mais une série manquée : ni charge ni consigne', async () => {
+  homeDay([goblet])
+  api.fetchLoadHistory.mockResolvedValue({ goblet: [{ load: 20, allRepsCompleted: false }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ suggestedLoad: null, progressionCue: null })
+})
+
+test('une charge fixée par une proposition acceptée l’emporte sur l’haltère', async () => {
+  homeDay([{ ...goblet, targetLoadKg: 10 }])
+  api.fetchLoadHistory.mockResolvedValue({
+    goblet: [{ load: 20, allRepsCompleted: true, versionCreatedAt: '2026-10-01T10:00:00+00:00' }],
+  })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ suggestedLoad: 10, progressionCue: null })
+})
+
+test('au poids du corps, le haut de la fourchette atteint partout appelle la variante plus dure', async () => {
+  homeDay([goblet, plank])
+  api.fetchLoadHistory.mockResolvedValue({ planche: [{ load: 0, allRepsCompleted: true, totalReps: 140 }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[1]).toMatchObject({ lastLoad: null, suggestedLoad: null, progressionCue: 'bodyweight-top' })
+})
+
+test('au poids du corps, une série sous le haut de la fourchette : pas de consigne', async () => {
+  homeDay([plank])
+  api.fetchLoadHistory.mockResolvedValue({ planche: [{ load: 0, allRepsCompleted: false, totalReps: 130 }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: null, suggestedLoad: null, progressionCue: null })
+})
+
+test('une séance notée sans charge ne compte pas pour un exercice chargé', async () => {
+  homeDay([goblet])
+  api.fetchLoadHistory.mockResolvedValue({
+    goblet: [
+      { load: 12, allRepsCompleted: true },
+      { load: 0, allRepsCompleted: true },
+    ],
+  })
 
   const { result } = await ready()
 

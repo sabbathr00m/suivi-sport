@@ -1,4 +1,4 @@
-// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan, 0007_sante, 0008_pesees).
+// Types de la base Supabase, alignés sur supabase/migrations (0001_schema, 0003_seed, 0004_bilan, 0007_sante, 0008_pesees, 0009_maison).
 // Forme compacte écrite à la main à partir de la sortie de `generate_typescript_types` :
 // à régénérer (ou à mettre à jour) à chaque migration qui touche le schéma.
 
@@ -36,6 +36,10 @@ type ProfileRow = {
   protein_target_g: number
   weekly_loss_target_kg: number | null
   quick_meals: Json
+  /** Charges possibles de l'haltère réglable (kg), en ordre croissant ; vide si inconnues. */
+  dumbbell_loads: number[]
+  /** Matériel disponible ; `null` : tout le catalogue. */
+  available_equipment: string[] | null
   created_at: string
   updated_at: string
 }
@@ -148,6 +152,10 @@ type ProgramDayRow = {
   program_version_id: string
   weekday: number
   name: string
+  /** Échauffement du jour : `{ minutes, steps: [{ label, dose, guide }] }`, ou `null`. */
+  warmup: Json | null
+  /** Retour au calme du jour, même forme, ou `null`. */
+  cooldown: Json | null
 }
 
 type ProgramExerciseRow = {
@@ -258,6 +266,8 @@ export type Database = {
         | 'protein_target_g'
         | 'weekly_loss_target_kg'
         | 'quick_meals'
+        | 'dumbbell_loads'
+        | 'available_equipment'
         | 'created_at'
         | 'updated_at'
       >
@@ -319,7 +329,7 @@ export type Database = {
       >
       program_days: Table<
         ProgramDayRow,
-        'id' | 'user_id',
+        'id' | 'user_id' | 'warmup' | 'cooldown',
         [Rel<'program_days_program_version_id_fkey', 'program_version_id', 'program_versions'>]
       >
       program_exercises: Table<

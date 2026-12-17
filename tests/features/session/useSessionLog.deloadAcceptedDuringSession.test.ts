@@ -93,7 +93,7 @@ const db = vi.hoisted(() => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const table = url.pathname.split('/').at(-1)
     let rows =
-      table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : table === 'session_sets' ? setRows() : null
+      table === 'profile' ? [] : table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : table === 'session_sets' ? setRows() : null
     if (!rows) return Response.json({ message: `Table inattendue : ${table}` }, { status: 500 })
     for (const [column, condition] of url.searchParams) {
       if (['select', 'order', 'limit', 'offset'].includes(column)) continue

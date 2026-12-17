@@ -1,3 +1,12 @@
+import type { Routine } from '../../lib/domain/routines'
+
+/**
+ * Consigne de progression sous l'exercice : `'dumbbell-max'`, la dernière séance est validée à la
+ * charge la plus lourde de l'haltère ; `'bodyweight-top'`, un exercice au poids du corps validé en
+ * haut de la fourchette à la dernière séance.
+ */
+export type ProgressionCue = 'dumbbell-max' | 'bodyweight-top'
+
 export type ProgramExercise = {
   exerciseId: string
   /** Identifiant lisible du catalogue (`squat-goblet`) : il relie l'exercice à sa fiche du mouvement. */
@@ -19,6 +28,8 @@ export type ProgramExercise = {
   lastLoad: number | null
   /** Charge proposée par la règle de progression, ou `null`. */
   suggestedLoad: number | null
+  /** Consigne quand la charge ne peut plus monter, ou `null` (absente : aucune). */
+  progressionCue?: ProgressionCue | null
 }
 
 export type ProgramDay = {
@@ -26,6 +37,12 @@ export type ProgramDay = {
   name: string
   weekday: number
   exercises: ProgramExercise[]
+  /** Échauffement à cocher avant la première série ; `null` ou absent : aucun (programme de la salle). */
+  warmup?: Routine | null
+  /** Retour au calme à cocher après la dernière série ; `null` ou absent : aucun. */
+  cooldown?: Routine | null
+  /** Charges possibles de l'haltère réglable (kg, croissantes) ; vide ou absent : pas connues. */
+  dumbbellLoads?: number[]
 }
 
 export type SyncState = 'pending' | 'synced' | 'failed'

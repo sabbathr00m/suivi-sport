@@ -8,6 +8,7 @@ vi.mock('../../../src/lib/supabase', async () => ({
 
 import {
   deleteSet,
+  fetchDumbbellLoads,
   fetchLoadHistory,
   fetchNextProgramDay,
   fetchProgramDay,
@@ -258,4 +259,94 @@ test('deleteSet : il reste des séries, la séance reste', async () => {
   await deleteSet({ day: '2026-11-30', programDayId: 'd1', exerciseId: 'presse', setNumber: 1 })
 
   expect(backend.requests.some((url) => url.pathname.endsWith('/sessions') && url.searchParams.has('id'))).toBe(false)
+})
+
+const homeDay = (warmup: unknown, cooldown: unknown) => ({
+  id: 'd1',
+  name: 'Bas du corps A',
+  weekday: 1,
+  warmup,
+  cooldown,
+  program_versions: { is_active: true, created_at: '2026-12-20T00:00:00+00:00' },
+  program_exercises: [
+    {
+      position: 1,
+      target_sets: 4,
+      target_reps_min: 8,
+      target_reps_max: 12,
+      note: null,
+      target_load_kg: null,
+      exercises: { id: 'e1', slug: 'squat-goblet', name: 'Goblet squat', unit: 'reps', tracks_load: true, equipment: 'Haltère' },
+    },
+  ],
+})
+
+test('le jour du programme porte son échauffement, son retour au calme, la fourchette et la fiche', async () => {
+  const warmup = { minutes: 5, steps: [{ label: 'Jumping jacks', dose: '1 min', guide: null }] }
+  backend.tables.program_days = [homeDay(warmup, { minutes: 0, steps: [] })]
+
+  const day = await fetchProgramDay(1)
+
+  expect(day).toMatchObject({ warmup, cooldown: null })
+  expect(day?.exercises[0]).toMatchObject({ exerciseId: 'e1', slug: 'squat-goblet', targetRepsMin: 8, targetReps: 12 })
+  const select = backend.requests.at(-1)?.searchParams.get('select') ?? ''
+  expect(select).toContain('warmup')
+  expect(select).toContain('cooldown')
+  expect(select).toContain('target_reps_min')
+  expect(select).toContain('slug')
+})
+
+test('un jour sans échauffement en base (programme de la salle) n’en a pas', async () => {
+  backend.tables.program_days = [homeDay(null, null)]
+
+  expect(await fetchProgramDay(1)).toMatchObject({ warmup: null, cooldown: null })
+})
+
+test('fetchDumbbellLoads lit les charges de l’haltère, en ordre croissant', async () => {
+  backend.tables.profile = [{ dumbbell_loads: [12, 2, 4.5, 20] }]
+
+  expect(await fetchDumbbellLoads()).toEqual([2, 4.5, 12, 20])
+  expect(backend.requests.at(-1)?.pathname).toMatch(/profile$/)
+})
+
+test('sans profil en base, l’haltère n’a pas de charges connues', async () => {
+  backend.tables.profile = []
+
+  expect(await fetchDumbbellLoads()).toEqual([])
+})
+
+test('la séance suivante porte les charges de l’haltère', async () => {
+  backend.tables.program_days = [homeDay(null, null)]
+  backend.tables.sessions = []
+  backend.tables.profile = [{ dumbbell_loads: [4, 2] }]
+
+  const day = await fetchNextProgramDay('2026-12-21')
+
+  expect(day?.dumbbellLoads).toEqual([2, 4])
+})
+
+test('une lecture des charges de l’haltère en panne fait échouer la séance suivante', async () => {
+  backend.tables.program_days = [homeDay(null, null)]
+  backend.tables.sessions = []
+  backend.failing.add('profile')
+
+  try {
+    await expect(fetchNextProgramDay('2026-12-21')).rejects.toBeTruthy()
+  } finally {
+    backend.failing.delete('profile')
+  }
+})
+
+test('l’historique de la séance compte aussi les exercices au poids du corps, à charge nulle', async () => {
+  backend.tables.session_sets = [45, 45, 45].map((reps, index) => ({
+    exercise_id: 'planche',
+    load_kg: null,
+    reps,
+    performed_at: `2026-12-14T17:0${index}:00+00:00`,
+    sessions: { session_date: '2026-12-14' },
+  }))
+
+  const history = await fetchLoadHistory({ planche: { targetSets: 3, targetReps: 45 } }, '2026-12-17')
+
+  expect(history.planche).toMatchObject([{ day: '2026-12-14', load: 0, allRepsCompleted: true, totalReps: 135 }])
 })

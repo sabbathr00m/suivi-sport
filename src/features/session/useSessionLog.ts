@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { loadStep, nextLoad } from '../../lib/domain/progression'
+import { suggestLoad } from '../../lib/domain/progression'
 import { isoWeekday, parisDay } from '../../lib/domain/week'
 import * as api from './sessionApi'
 import { SessionLogContext } from './sessionLogContext'
@@ -431,7 +431,19 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
           base && {
             ...base,
             exercises: base.exercises.map((exercise) => {
-              const past = history[exercise.exerciseId] ?? []
+              const entries = history[exercise.exerciseId] ?? []
+              // Au poids du corps, l'historique ne sert qu'à la consigne : ni dernière charge ni charge
+              // proposée. Pour un exercice chargé, une séance notée sans charge (load 0) ne compte pas.
+              if (!exercise.tracksLoad) {
+                const last = entries.at(-1)
+                return {
+                  ...exercise,
+                  lastLoad: null,
+                  suggestedLoad: null,
+                  progressionCue: last?.allRepsCompleted ? ('bodyweight-top' as const) : null,
+                }
+              }
+              const past = entries.filter((entry) => entry.load > 0)
               // Une charge fixée par une proposition acceptée vaut pour la première séance de
               // la nouvelle version ; ensuite, la règle de progression reprend la main. Une séance
               // compte si elle a été faite sous cette version (ou une plus récente) : celle commencée
@@ -446,11 +458,13 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
                     ? Date.parse(entry.versionCreatedAt) >= since
                     : entry.performedAt !== undefined && Date.parse(entry.performedAt) > since,
                 )
+              // Le pas dépend du matériel : l'haltère seul passe à sa charge possible suivante.
+              const suggestion = suggestLoad(past, exercise.equipment, base.dumbbellLoads ?? [])
               return {
                 ...exercise,
                 lastLoad: past.length > 0 ? past[past.length - 1].load : null,
-                // Le pas dépend du matériel : un haltère n'avance pas forcément comme une machine.
-                suggestedLoad: fixed ? exercise.targetLoadKg : nextLoad(past, loadStep(exercise.equipment)),
+                suggestedLoad: fixed ? exercise.targetLoadKg : suggestion.load,
+                progressionCue: !fixed && suggestion.atMax ? ('dumbbell-max' as const) : null,
               }
             }),
           }
