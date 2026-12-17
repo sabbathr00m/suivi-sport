@@ -42,8 +42,9 @@ export const HEALTH_LOOKBACK_DAYS = 63
 const SYNC_WINDOW = 100
 
 /**
- * Séries lues au plus à la charge la plus lourde de l'haltère, les plus récentes d'abord : autant
- * que l'historique de l'écran de séance (RECENT_SETS de sessionApi).
+ * Séries lues au plus, par exercice, à la charge la plus lourde de l'haltère, les plus récentes
+ * d'abord : autant que l'historique de l'écran de séance (RECENT_SETS de sessionApi), qui les
+ * partage entre les exercices du jour. Le bilan voit donc au moins ce que voit l'écran.
  */
 const AT_MAX_SETS = 500
 
@@ -150,27 +151,38 @@ export async function fetchReviewData(today: string): Promise<{
 
   // Déjà validé au maximum de l'haltère ? L'écran de séance le juge sur ses 500 dernières séries
   // (une vingtaine de semaines) : le bilan lit aussi loin les séances à cette charge, au lieu de ses
-  // six semaines, pour dire la même chose (relecture du 17/12/2026).
-  const dumbbellIds = [
-    ...new Set(
-      programExercises
-        .filter((row) => row.exercises.tracks_load && row.exercises.equipment === SINGLE_DUMBBELL_EQUIPMENT)
-        .map((row) => row.exercises.id),
-    ),
-  ]
-  const atMaxSets =
-    maxDumbbellLoad === null || dumbbellIds.length === 0
+  // six semaines, pour dire la même chose (relecture du 17/12/2026). Une lecture par exercice, pour
+  // qu'un exercice n'en prive pas un autre, et seulement pour ceux faits à cette charge dans les six
+  // semaines : les autres ne peuvent pas stagner au maximum.
+  const atMaxCandidates =
+    maxDumbbellLoad === null
       ? []
-      : await readOrThrow(
-          supabase
-            .from('session_sets')
-            .select('exercise_id, load_kg, reps, sessions!inner(session_date, program_day_id)')
-            .in('exercise_id', dumbbellIds)
-            .gte('load_kg', maxDumbbellLoad)
-            .lt('sessions.session_date', today)
-            .order('performed_at', { ascending: false })
-            .limit(AT_MAX_SETS),
-        )
+      : [
+          ...new Set(
+            programExercises
+              .filter((row) => row.exercises.tracks_load && row.exercises.equipment === SINGLE_DUMBBELL_EQUIPMENT)
+              .map((row) => row.exercises.id),
+          ),
+        ].filter((id) => sets.data.some((row) => row.exercise_id === id && Number(row.load_kg) >= maxDumbbellLoad))
+  const atMaxSets =
+    maxDumbbellLoad === null
+      ? []
+      : (
+          await Promise.all(
+            atMaxCandidates.map((id) =>
+              readOrThrow(
+                supabase
+                  .from('session_sets')
+                  .select('exercise_id, load_kg, reps, sessions!inner(session_date, program_day_id)')
+                  .eq('exercise_id', id)
+                  .gte('load_kg', maxDumbbellLoad)
+                  .lt('sessions.session_date', today)
+                  .order('performed_at', { ascending: false })
+                  .limit(AT_MAX_SETS),
+              ),
+            ),
+          )
+        ).flat()
 
   // Chaque séance se juge aussi face à la cible de sa propre version : une hausse de volume ne
   // change pas après coup une séance validée en une séance manquée (relecture du 17/12/2026).

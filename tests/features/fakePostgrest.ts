@@ -22,6 +22,11 @@ function fakePostgrest() {
   const requests: URL[] = []
   /** Tables dont la lecture échoue, comme une panne du serveur. */
   const failing = new Set<string>()
+  /**
+   * Réponses propres à une requête, filtres compris, pour un test qui doit distinguer deux lectures
+   * d'une même table : la première qui répond remplace la table ; tri et bornes s'appliquent ensuite.
+   */
+  const answers: Array<(url: URL) => Row[] | undefined> = []
 
   async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = new URL(input instanceof Request ? input.url : input)
@@ -30,7 +35,8 @@ function fakePostgrest() {
     if (failing.has(table)) {
       return Response.json({ message: 'Panne simulée', code: 'XX000', details: null, hint: null }, { status: 500 })
     }
-    let rows = [...(tables[table] ?? [])]
+    const answered = answers.map((answer) => answer(url)).find((rows) => rows !== undefined)
+    let rows = [...(answered ?? tables[table] ?? [])]
 
     // Tri sur la première colonne demandée ; à égalité, l'ordre d'insertion est gardé.
     const order = url.searchParams.get('order')
@@ -53,7 +59,7 @@ function fakePostgrest() {
     global: { fetch },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   })
-  return { client, tables, requests, failing }
+  return { client, tables, requests, failing, answers }
 }
 
 /** Une base par fichier de test : chaque fichier a ses propres modules. */

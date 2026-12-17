@@ -53,6 +53,7 @@ beforeEach(() => {
     exercises: program.flatMap((row) => row.program_exercises.map(({ exercises }) => exercises)),
   })
   backend.requests.length = 0
+  backend.answers.length = 0
 })
 
 test('au-delà de 1000 séries sur six semaines, le bilan voit les séances les plus récentes', async () => {
@@ -94,6 +95,8 @@ test('un exercice à l’haltère unique porte la charge la plus lourde de l’h
 
   expect(data.exercises.find((exercise) => exercise.slug === 'squat-goblet')?.maxLoadKg).toBe(9)
   expect(data.exercises.find((exercise) => exercise.slug === 'presse-cuisses')).not.toHaveProperty('maxLoadKg')
+  // Aucun goblet à 9 kg dans les six semaines : rien à lire plus loin.
+  expect(backend.requests.some((url) => url.searchParams.has('load_kg'))).toBe(false)
 
   // Charges de l’haltère inconnues : pas de maximum.
   backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: [] }]
@@ -101,7 +104,7 @@ test('un exercice à l’haltère unique porte la charge la plus lourde de l’h
   expect(unknown.exercises.find((exercise) => exercise.slug === 'squat-goblet')).not.toHaveProperty('maxLoadKg')
 })
 
-test('le bilan juge chaque séance face à la cible de sa version, et lit plus loin les séances au maximum', async () => {
+test('le bilan juge chaque séance face à la cible de sa version', async () => {
   const goblet = { id: 'goblet', slug: 'squat-goblet', name: 'Goblet squat', tracks_load: true, equipment: 'Haltère' }
   backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: [1, 3, 5, 7, 9] }]
   // Aujourd’hui 3 × 25 ; la séance du 14 décembre était sous la version d’avant, à 3 × 20.
@@ -125,14 +128,69 @@ test('le bilan juge chaque séance face à la cible de sa version, et lit plus l
     const exercise = data.exercises.find((candidate) => candidate.slug === 'squat-goblet')
     expect(exercise?.entries).toMatchObject([{ day: '2026-12-14', load: 9, allRepsCompleted: false, validatedThen: true }])
     expect(exercise?.maxValidated).toBe(true)
-    // Les séances au maximum se lisent sans la borne des six semaines, à la charge la plus lourde.
-    const atMax = backend.requests.find(
-      (url) => url.pathname.endsWith('/session_sets') && url.searchParams.get('load_kg') === 'gte.9',
-    )
-    expect(atMax?.searchParams.get('sessions.session_date')).toBe(`lt.${TODAY}`)
     expect(backend.requests.find((url) => url.pathname.endsWith('/program_exercises'))?.searchParams.get('program_day_id')).toBe(
       'in.(jour-v2)',
     )
+  } finally {
+    backend.tables.program_exercises = []
+  }
+})
+
+test('le bilan lit plus loin que six semaines les séances au maximum, exercice par exercice', async () => {
+  const goblet = { id: 'goblet', slug: 'squat-goblet', name: 'Goblet squat', tracks_load: true, equipment: 'Haltère' }
+  const curl = { id: 'curl', slug: 'curl-un-bras', name: 'Curl un bras', tracks_load: true, equipment: 'Haltère' }
+  backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: [1, 3, 5, 7, 9] }]
+  backend.tables.program_days = [
+    {
+      weekday: 1,
+      program_versions: { is_active: true },
+      program_exercises: [
+        { target_sets: 3, target_reps_max: 25, exercises: goblet },
+        { target_sets: 3, target_reps_max: 15, exercises: curl },
+      ],
+    },
+  ]
+  const session = (exerciseId: string, date: string, dayId: string, loadKg: number, reps: number) =>
+    [1, 2, 3].map((set) => ({
+      exercise_id: exerciseId,
+      load_kg: loadKg,
+      reps,
+      performed_at: `${date}T17:0${set}:00+00:00`,
+      sessions: { session_date: date, program_day_id: dayId },
+    }))
+  // Dans les six semaines : le goblet à 9 kg, manqué après la hausse (3 × 22 pour 3 × 25) ; le curl à 7 kg.
+  const recent = session('goblet', '2026-12-14', 'jour-v3', 9, 22)
+  backend.tables.session_sets = [...session('curl', '2026-12-14', 'jour-v3', 7, 15), ...recent]
+  // Plus loin, au maximum : le goblet validé le 5 octobre, à 3 × 20 pour 3 × 20. Seule la lecture
+  // au maximum la voit.
+  const older = session('goblet', '2026-10-05', 'jour-v1', 9, 20)
+  backend.answers.push((url) =>
+    url.pathname.endsWith('/session_sets') && url.searchParams.has('load_kg') ? [...older, ...recent] : undefined,
+  )
+  backend.tables.program_exercises = [
+    { program_day_id: 'jour-v3', exercise_id: 'goblet', target_sets: 3, target_reps_max: 25 },
+    { program_day_id: 'jour-v3', exercise_id: 'curl', target_sets: 3, target_reps_max: 15 },
+    { program_day_id: 'jour-v1', exercise_id: 'goblet', target_sets: 3, target_reps_max: 20 },
+  ]
+
+  try {
+    const { data } = await fetchReviewData(TODAY)
+
+    const squat = data.exercises.find((candidate) => candidate.slug === 'squat-goblet')
+    // Les signaux gardent leurs six semaines ; la séance d’octobre ne sert qu’à dire « déjà validé ».
+    expect(squat?.entries.map((entry) => entry.day)).toEqual(['2026-12-14'])
+    expect(squat?.maxValidated).toBe(true)
+    expect(data.exercises.find((candidate) => candidate.slug === 'curl-un-bras')?.maxValidated).toBe(false)
+
+    // Une lecture par exercice fait au maximum dans les six semaines, sans leur borne, 500 séries au plus.
+    const atMax = backend.requests.filter((url) => url.pathname.endsWith('/session_sets') && url.searchParams.has('load_kg'))
+    expect(atMax.map((url) => url.searchParams.get('exercise_id'))).toEqual(['eq.goblet'])
+    expect(atMax[0].searchParams.get('load_kg')).toBe('gte.9')
+    expect(atMax[0].searchParams.getAll('sessions.session_date')).toEqual([`lt.${TODAY}`])
+    expect(atMax[0].searchParams.get('limit')).toBe('500')
+    // La cible de la version d’octobre est lue avec les autres.
+    const targets = backend.requests.find((url) => url.pathname.endsWith('/program_exercises'))
+    expect(targets?.searchParams.get('program_day_id')).toBe('in.(jour-v3,jour-v1)')
   } finally {
     backend.tables.program_exercises = []
   }

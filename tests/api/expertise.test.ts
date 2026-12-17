@@ -28,6 +28,7 @@ test('la fiche du coach dit quoi faire au maximum de l’haltère, et au poids d
   expect(COACH_SHEET).toContain('le bilan reçoit le signal « Haltère au maximum » et peut relever le haut de la fourchette (30 répétitions au plus)')
   expect(COACH_SHEET).toContain('seulement là où le catalogue en a une')
   expect(COACH_SHEET).toContain('à la charge la plus lourde de l’haltère, déjà validée, c’est la descente lente qui fait baisser les répétitions')
+  expect(COACH_SHEET).toContain('on garde la charge et la cible, sans série de plus')
   expect(COACH_SHEET).toMatch(/[Aa]u poids du corps, au haut de la fourchette : la variante « Plus dur » de la fiche/)
   expect(COACH_SHEET).toContain('finir sous le bas de la fourchette est normal')
 })

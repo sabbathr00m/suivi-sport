@@ -6,6 +6,7 @@ import {
   mentionsPainOrInjury,
   recoveryGuard,
   swapCandidates,
+  tempoPlateauGuard,
   type GuardContext,
 } from '../../api/_lib/guards'
 import type { Proposal } from '../../api/_lib/schemas'
@@ -355,6 +356,20 @@ test('sans signal de récupération, une hausse de charge passe', () => {
 
 test('la cible de protéines n est pas concernée', () => {
   expect(recoveryGuard(protein(130), context(), [shortSleep])).toEqual({ ok: true })
+})
+
+test('à la charge la plus lourde de l’haltère, une stagnation déjà validée bloque charge et volume de cet exercice seul', () => {
+  const plateau: Signal = {
+    kind: 'stagnation',
+    detail: { slug: 'presse-cuisses', exercise: 'Presse', loadKg: 40, sessions: 3, since: '2026-11-30', atDumbbellMax: true },
+  }
+  expect(tempoPlateauGuard(load(36), [plateau])).toEqual({ ok: false, reason: 'tempo_plateau' })
+  expect(tempoPlateauGuard(volume(5, 10), [plateau])).toEqual({ ok: false, reason: 'tempo_plateau' })
+  expect(tempoPlateauGuard(load(36, 'leg-curl-allonge'), [plateau])).toEqual({ ok: true })
+  expect(tempoPlateauGuard(protein(130), [plateau])).toEqual({ ok: true })
+  // Une stagnation ordinaire garde la règle commune.
+  const ordinary: Signal = { kind: 'stagnation', detail: { ...plateau.detail, atDumbbellMax: undefined } }
+  expect(tempoPlateauGuard(load(36), [ordinary])).toEqual({ ok: true })
 })
 
 test.each([

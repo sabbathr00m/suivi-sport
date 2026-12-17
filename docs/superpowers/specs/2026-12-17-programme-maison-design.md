@@ -249,13 +249,20 @@ Décisions de la relecture de cette révision (17/12 au soir, choix de Claude) :
   puis, à partir de 25, une série de plus (6 au plus). Un seul changement de programme toutes les
   deux semaines, comme avant.
 - **Stagnation au maximum.** Une stagnation à la charge la plus lourde, déjà validée avant la
-  série, porte `atDumbbellMax` : le bilan ne propose pas de charge plus basse (la consigne de
-  tempo disparaîtrait de l'écran), mais une série de plus, ou rien. Seconde relecture : le bilan
+  série, porte `atDumbbellMax` : le bilan ne propose rien sur cet exercice, ni charge plus basse
+  (la consigne de tempo disparaîtrait de l'écran), ni volume, et le code l'assure
+  (`tempoPlateauGuard`, motif `tempo_plateau`). Troisième relecture : « une série de plus », admise
+  d'abord, alourdissait à chaque bilan une cible déjà manquée, en particulier juste après une hausse
+  de volume (3 × 25 manqué, puis 4 × 25…), et trois refus auraient fait taire la paire
+  `volume:<exercice>`, dont le signal « Haltère au maximum » a besoin. Seconde relecture : le bilan
   juge aussi chaque séance face à la cible de sa propre version (`validatedThen`, lu comme dans
   `fetchLoadHistory`, par les jours de programme des séances lues), pour la série de la stagnation
   comme pour cette mention ; et « déjà validée au maximum » se lit sur les 500 dernières séries à
-  cette charge (`maxValidated`), comme l'écran de séance, et non sur les six semaines du bilan.
-  Une hausse de volume ne fait donc plus d'une séance validée une séance manquée.
+  cette charge (`maxValidated`), comme l'écran de séance, et non sur les six semaines du bilan ;
+  une lecture par exercice (troisième relecture), et seulement pour ceux faits à cette charge dans
+  les six semaines : le bilan voit au moins ce que voit l'écran, qui partage ses 500 séries entre
+  les exercices du jour. Une hausse de volume ne fait donc plus d'une séance validée une séance
+  manquée.
 - **Validation face à la cible de sa séance.** `fetchLoadHistory` lit aussi la cible de chaque
   exercice dans chaque version (`program_exercises`, filtrée sur les exercices de la séance) ;
   `summarizeHistory` en tire `validatedThen`. `suggestLoad` s'en sert pour `atMax` : une hausse de

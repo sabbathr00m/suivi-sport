@@ -729,19 +729,42 @@ test('haltère au maximum : le signal déclenche le bilan, décrit au modèle, e
   expect(body.proposals).toMatchObject([{ kind: 'volume', target: 'squat-goblet', change: { sets: 4, reps: 17 } }])
 })
 
-test('une stagnation au maximum déjà validé de l’haltère est dite au modèle', async () => {
+test('une stagnation au maximum déjà validé de l’haltère est dite au modèle ; ni charge ni volume n’y passent', async () => {
   const tempo: Signal = {
     kind: 'stagnation',
     detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 12, sessions: 3, since: '2026-11-30', atDumbbellMax: true },
   }
+  const lower: Proposal = { kind: 'load', target: 'squat-goblet', change: { loadKg: 10 }, rationale: 'Trois séances à 12 kg.' }
+  const oneMoreSet: Proposal = {
+    kind: 'volume',
+    target: 'squat-goblet',
+    change: { sets: 5, reps: 12 },
+    rationale: 'Trois séances à 12 kg.',
+  }
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [lower, oneMoreSet] }))
   store = memoryStore({ guard: homeGuard() })
   stores.supabaseReviewStore.mockImplementation(() => store)
 
-  await review({ signals: [tempo], summary })
+  const { body } = await review({ signals: [tempo], summary })
 
   const [, request] = anthropic.callModel.mock.calls[0]
   expect(request.messages[0].content).toContain('C’est la charge la plus lourde de l’haltère, déjà validée : la descente lente est en cours.')
-  expect(request.system).toContain('ne proposez pas de charge plus basse')
+  expect(request.system).toContain('ne proposez ni charge plus basse')
+  expect(request.system).toContain('Rien sur cet exercice')
+  // Le code l’assure aussi : une série de plus, à chaque bilan, alourdirait une cible déjà manquée.
+  expect(body.proposals).toEqual([])
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([
+    { proposal: lower, reason: 'tempo_plateau' },
+    { proposal: oneMoreSet, reason: 'tempo_plateau' },
+  ])
+
+  // Sans la mention, la même stagnation garde la règle commune : un palier plus bas passe.
+  const plain: Signal = { ...tempo, detail: { ...tempo.detail, atDumbbellMax: undefined } }
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [lower] }))
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+  const { body: common } = await review({ signals: [plain], summary })
+  expect(common.proposals).toMatchObject([{ kind: 'load', target: 'squat-goblet', change: { loadKg: 10 } }])
 })
 
 test('le modèle voit la fourchette et la consigne de chaque ligne, et un exercice de deux jours une seule fois', async () => {

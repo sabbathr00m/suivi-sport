@@ -168,6 +168,21 @@ export function recoveryGuard(proposal: Proposal, context: GuardContext, signals
   return ACCEPT
 }
 
+/**
+ * Stagnation à la charge la plus lourde de l'haltère, déjà validée : la descente lente (ou une
+ * hausse de volume encore à digérer) fait baisser les répétitions. On ne touche ni à la charge,
+ * dont une plus basse effacerait la consigne de l'écran, ni au volume : une série de plus
+ * alourdirait une cible déjà manquée, à chaque bilan (relecture du 17/12/2026).
+ */
+export function tempoPlateauGuard(proposal: Proposal, signals: Signal[]): GuardResult {
+  if (proposal.kind !== 'load' && proposal.kind !== 'volume') return ACCEPT
+  const plateau = signals.some(
+    (signal) =>
+      signal.kind === 'stagnation' && signal.detail.slug === proposal.target && signal.detail.atDumbbellMax === true,
+  )
+  return plateau ? refuse('tempo_plateau') : ACCEPT
+}
+
 /** Réponse unique à toute question de santé : un renvoi, sans diagnostic ni traitement. */
 export const HEALTH_REFERRAL =
   'Je ne peux pas évaluer une douleur ou une blessure, et je ne donne pas de conseil médical. ' +

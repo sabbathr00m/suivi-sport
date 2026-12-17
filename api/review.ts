@@ -17,6 +17,7 @@ import {
   PROTEIN_FLOOR_G,
   recoveryGuard,
   swapCandidates,
+  tempoPlateauGuard,
   type GuardContext,
 } from './_lib/guards.js'
 import { supabaseReviewStore, type DiscardedProposal } from './_lib/reviewStore.js'
@@ -34,7 +35,7 @@ Forme d’une proposition :
 - kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse. Pour un exercice à l’haltère, la charge est l’une des charges possibles de l’haltère, données avec le programme : un palier plus bas plutôt que 10 %.
 - kind "volume" : nouvelles séries et répétitions cibles, dans change.sets et change.reps (des secondes pour un gainage). change.reps est le haut de la fourchette ; le bas suit en gardant le même écart.
 - Haltère au maximum (signal « Haltère au maximum ») : la charge ne peut plus monter, l’exercice progresse par le volume. Proposez un "volume" sur cet exercice : le haut de la fourchette relevé de 4 ou 5 répétitions (30 au plus), séries inchangées ; quand il est déjà à 25 ou plus, une série de plus (6 au plus), répétitions inchangées.
-- Une stagnation à la charge la plus lourde de l’haltère, déjà validée (le signal le précise), vient de la descente lente demandée ensuite : ne proposez pas de charge plus basse, qui effacerait cette consigne de l’écran ; proposez plutôt une série de plus, ou rien.
+- Une stagnation à la charge la plus lourde de l’haltère, déjà validée (le signal le précise), vient de la descente lente demandée ensuite, ou d’une hausse de volume encore à digérer : ne proposez ni charge plus basse, qui effacerait cette consigne de l’écran, ni volume, qui alourdirait une cible déjà manquée. Rien sur cet exercice : les répétitions reviennent de séance en séance.
 - kind "protein_target" : nouvelle cible quotidienne de protéines en grammes, dans change.grams, avec target "protein".
 - kind "exercise_swap" : remplacer un exercice par l’un de ses remplaçants permis, dans change.replacementSlug.
 - target : l’identifiant d’un exercice du programme actif, ou "protein".
@@ -291,6 +292,11 @@ function sortProposals(reply: ModelReply, guard: GuardContext, history: Proposal
     const recovery = recoveryGuard(proposal, guard, signals)
     if (!recovery.ok) {
       discarded.push({ proposal, reason: recovery.reason })
+      continue
+    }
+    const plateau = tempoPlateauGuard(proposal, signals)
+    if (!plateau.ok) {
+      discarded.push({ proposal, reason: plateau.reason })
       continue
     }
     // Dans l'ordre du modèle : les premières propositions valides sont gardées.
