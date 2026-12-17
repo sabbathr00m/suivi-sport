@@ -433,14 +433,17 @@ function useDayLog(date: Date, enabled: boolean): SessionLog {
             exercises: base.exercises.map((exercise) => {
               const entries = history[exercise.exerciseId] ?? []
               // Au poids du corps, l'historique ne sert qu'à la consigne : ni dernière charge ni charge
-              // proposée. Pour un exercice chargé, une séance notée sans charge (load 0) ne compte pas.
+              // proposée. La consigne parle du haut de la fourchette : sans fourchette (une cible fixe,
+              // comme en version 1), il n'y en a pas. Pour un exercice chargé, une séance notée sans
+              // charge (load 0) ne compte pas.
               if (!exercise.tracksLoad) {
                 const last = entries.at(-1)
+                const ranged = exercise.targetRepsMin !== undefined && exercise.targetRepsMin < exercise.targetReps
                 return {
                   ...exercise,
                   lastLoad: null,
                   suggestedLoad: null,
-                  progressionCue: last?.allRepsCompleted ? ('bodyweight-top' as const) : null,
+                  progressionCue: ranged && last?.allRepsCompleted ? ('bodyweight-top' as const) : null,
                 }
               }
               const past = entries.filter((entry) => entry.load > 0)

@@ -21,8 +21,8 @@ export function loadControl(
 
 /** Consigne quand la charge ne peut plus monter (`ProgramExercise.progressionCue`). */
 export const CUE_TEXT: Record<ProgressionCue, string> = {
-  'dumbbell-max': 'Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas.',
-  'bodyweight-top': 'Haut de la fourchette atteint la dernière fois : passez à la variante plus dure.',
+  'dumbbell-max': 'Haltère au maximum : descente en 4 secondes et pause de 2 secondes au point le plus dur.',
+  'bodyweight-top': 'Haut de la fourchette atteint la dernière fois : passez à la variante « Plus dur » de la fiche.',
 }
 
 /** Unité de la charge : celle d'un seul haltère pour une paire (« Haltères »), des kilos sinon. */

@@ -206,6 +206,24 @@ test('au poids du corps, une série sous le haut de la fourchette : pas de consi
   expect(result.current.day!.exercises[0]).toMatchObject({ lastLoad: null, suggestedLoad: null, progressionCue: null })
 })
 
+test('au poids du corps sans fourchette (cible fixe de la version 1) : pas de consigne', async () => {
+  homeDay([{ ...plank, targetRepsMin: 40, targetReps: 40 }])
+  api.fetchLoadHistory.mockResolvedValue({ planche: [{ load: 0, allRepsCompleted: true, totalReps: 122 }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ progressionCue: null })
+})
+
+test('au poids du corps sans minimum connu : pas de consigne', async () => {
+  homeDay([{ ...plank, targetRepsMin: undefined, targetReps: 40 }])
+  api.fetchLoadHistory.mockResolvedValue({ planche: [{ load: 0, allRepsCompleted: true, totalReps: 122 }] })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ progressionCue: null })
+})
+
 test('une séance notée sans charge ne compte pas pour un exercice chargé', async () => {
   homeDay([goblet])
   api.fetchLoadHistory.mockResolvedValue({

@@ -137,6 +137,29 @@ test('la dernière séance au même total que la première de la série : stagna
   ).toEqual(['stagnation'])
 })
 
+test('un gain ancien ne couvre pas un plateau : les trois dernières séances comptent', () => {
+  expect(
+    detectSignals(
+      input({
+        exercises: [
+          goblet(['2026-11-16', 30], ['2026-11-23', 34], ['2026-11-30', 34], ['2026-12-07', 34], ['2026-12-14', 34]),
+        ],
+      }),
+    ),
+  ).toEqual([
+    {
+      kind: 'stagnation',
+      detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 12, sessions: 5, since: '2026-11-16' },
+    },
+  ])
+})
+
+test('un gain sur les trois dernières séances d une longue série : pas de stagnation', () => {
+  expect(
+    kinds({ exercises: [goblet(['2026-11-23', 30], ['2026-11-30', 30], ['2026-12-07', 30], ['2026-12-14', 31])] }),
+  ).toEqual([])
+})
+
 test('une séance de la série sans total de répétitions : la règle d avant s applique', () => {
   expect(
     kinds({ exercises: [goblet(['2026-11-30', 30], ['2026-12-07', undefined], ['2026-12-14', 33])] }),

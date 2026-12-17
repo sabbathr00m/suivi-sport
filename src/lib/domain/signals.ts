@@ -141,9 +141,11 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
   const streak = past.length - start
   if (streak < STAGNATION_SESSIONS) return []
 
-  // Double progression : des répétitions gagnées depuis la première séance de la série ne sont pas
-  // une stagnation. Sans le total de chaque séance de la série, la règle d'avant s'applique.
-  const totals = past.slice(start).map((entry) => entry.totalReps)
+  // Double progression : des répétitions gagnées sur les trois dernières séances ne sont pas une
+  // stagnation. Le total de la dernière se compare à celui de la première des trois, pas au début
+  // de la série : un gain ancien ne couvre pas un plateau qui dure. Sans le total de chacune des
+  // trois, la règle d'avant s'applique.
+  const totals = past.slice(-STAGNATION_SESSIONS).map((entry) => entry.totalReps)
   if (totals.every((total) => total !== undefined) && totals[totals.length - 1] > totals[0]) return []
 
   return [

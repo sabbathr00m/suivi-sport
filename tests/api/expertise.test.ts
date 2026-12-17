@@ -22,7 +22,7 @@ test('la fiche du coach donne la double progression et les vraies charges de l�
 })
 
 test('la fiche du coach dit quoi faire au maximum de l’haltère, et au poids du corps', () => {
-  expect(COACH_SHEET).toContain('descente en 4 secondes et pause de 2 secondes en bas')
+  expect(COACH_SHEET).toContain('descente en 4 secondes et pause de 2 secondes au point le plus dur')
   expect(COACH_SHEET).toContain('variante plus dure, sur une jambe ou sur un bras')
   expect(COACH_SHEET).toMatch(/[Aa]u poids du corps, au haut de la fourchette : la variante plus dure/)
 })

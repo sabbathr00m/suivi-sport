@@ -122,7 +122,7 @@
 - [ ] **Step 1: Write the failing tests**
   - Session on a `Haltère` exercise with `dumbbellLoads: [2, 4, 6, 8, 10, 12, 14]` and starting load 12: « Augmenter la charge » shows 14, again stays 14; « Diminuer » from 14 shows 12; hint reads `charges de l'haltère`.
   - Same exercise with `dumbbellLoads: []`: + from 12 gives 14,5 and hint `par pas de 2,5 kg`.
-  - `progressionCue: 'dumbbell-max'` with `lastLoad: 14`: the line `Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas.` is shown under « Dernière fois : 14 kg »; `'bodyweight-top'` on a bodyweight exercise shows `Haut de la fourchette atteint la dernière fois : passez à la variante plus dure.`; no line when the cue is null or missing.
+  - `progressionCue: 'dumbbell-max'` with `lastLoad: 14`: the line `Haltère au maximum : descente en 4 secondes et pause de 2 secondes au point le plus dur.` is shown under « Dernière fois : 14 kg »; `'bodyweight-top'` on a bodyweight exercise shows `Haut de la fourchette atteint la dernière fois : passez à la variante « Plus dur » de la fiche.`; no line when the cue is null or missing.
   - EditSetSheet on that exercise steps through the list the same way.
 - [ ] **Step 2: Run** `npx vitest run tests/features/session/SessionMode.test.tsx tests/features/session/EditSetSheet.test.tsx` — Expected: new tests FAIL.
 - [ ] **Step 3: Implement.** In `SessionMode`, `next = (value, direction) => stepLoad(value, direction, current.equipment, day.dumbbellLoads ?? [])`; hint `charges de l'haltère` when `current.equipment === 'Haltère'` and the list is not empty, otherwise `par pas de ${formatNumber(step)} kg`.
