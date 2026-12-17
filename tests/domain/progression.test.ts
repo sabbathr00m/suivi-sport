@@ -1,10 +1,15 @@
 import { expect, test } from 'vitest'
 import {
   DUMBBELL_INCREMENT_KG,
+  isDumbbell,
   LOAD_INCREMENT_KG,
   loadStep,
+  loadUnitOf,
   nextLoad,
   SECONDS_STEP,
+  SINGLE_DUMBBELL_EQUIPMENT,
+  stepLoad,
+  suggestLoad,
 } from '../../src/lib/domain/progression'
 
 let day = 0
@@ -47,4 +52,84 @@ test('pas de charge des haltères', () => {
 
 test('les exercices en durée avancent de 5 secondes', () => {
   expect(SECONDS_STEP).toBe(5)
+})
+
+// Un seul haltère réglable (lot 2, 17/12/2026) : les charges possibles sont une liste, inventée ici.
+const loads = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+const single = SINGLE_DUMBBELL_EQUIPMENT
+
+test('le matériel « haltère unique » a son nom exact', () => {
+  expect(SINGLE_DUMBBELL_EQUIPMENT).toBe('Haltère')
+})
+
+test('stepLoad avance et recule d’une charge possible de l’haltère', () => {
+  expect(stepLoad(12, 1, single, loads)).toBe(14)
+  expect(stepLoad(12, -1, single, loads)).toBe(10)
+})
+
+test('stepLoad ramène une charge saisie hors de la liste à la plus proche dans le sens demandé', () => {
+  expect(stepLoad(13, 1, single, loads)).toBe(14)
+  expect(stepLoad(13, -1, single, loads)).toBe(12)
+})
+
+test('stepLoad reste aux bornes de l’haltère', () => {
+  expect(stepLoad(20, 1, single, loads)).toBe(20)
+  expect(stepLoad(2, -1, single, loads)).toBe(2)
+  // Au-delà des bornes (un disque ajouté), la valeur saisie reste, sauf à revenir dans la liste.
+  expect(stepLoad(25, 1, single, loads)).toBe(25)
+  expect(stepLoad(25, -1, single, loads)).toBe(20)
+  expect(stepLoad(1, -1, single, loads)).toBe(1)
+  expect(stepLoad(1, 1, single, loads)).toBe(2)
+})
+
+test('stepLoad sans valeur part de la charge la plus légère', () => {
+  expect(stepLoad(null, 1, single, loads)).toBe(2)
+  expect(stepLoad(null, -1, single, loads)).toBe(2)
+})
+
+test('stepLoad retombe sur le pas de 2,5 kg sans liste ou pour un autre matériel', () => {
+  expect(stepLoad(12, 1, single, [])).toBe(14.5)
+  expect(stepLoad(40, 1, 'Machine', loads)).toBe(42.5)
+  expect(stepLoad(2.5, -1, 'Machine', [])).toBe(2.5)
+  expect(stepLoad(null, 1, 'Machine', [])).toBe(2.5)
+  expect(stepLoad(null, -1, 'Haltères', [])).toBe(2.5)
+})
+
+test('stepLoad lit une liste dans le désordre ou avec des doublons comme triée', () => {
+  expect(stepLoad(4, 1, single, [8, 4, 4, 6])).toBe(6)
+  expect(stepLoad(8, -1, single, [8, 4, 4, 6])).toBe(6)
+})
+
+test('suggestLoad propose la charge possible suivante après une séance validée', () => {
+  expect(suggestLoad([done(12)], single, loads)).toEqual({ load: 14, atMax: false })
+  expect(suggestLoad([done(13)], single, loads)).toEqual({ load: 14, atMax: false })
+})
+
+test('suggestLoad ne propose rien à la charge maximale de l’haltère, et le dit', () => {
+  expect(suggestLoad([done(20)], single, loads)).toEqual({ load: null, atMax: true })
+  expect(suggestLoad([done(22)], single, loads)).toEqual({ load: null, atMax: true })
+})
+
+test('suggestLoad ne propose rien sans séance validée', () => {
+  expect(suggestLoad([missed(12)], single, loads)).toEqual({ load: null, atMax: false })
+  expect(suggestLoad([missed(20)], single, loads)).toEqual({ load: null, atMax: false })
+  expect(suggestLoad([], single, loads)).toEqual({ load: null, atMax: false })
+})
+
+test('suggestLoad garde le pas de 2,5 kg sans liste ou pour un autre matériel', () => {
+  expect(suggestLoad([done(40)], 'Machine', loads)).toEqual({ load: 42.5, atMax: false })
+  expect(suggestLoad([done(12)], single, [])).toEqual({ load: 14.5, atMax: false })
+})
+
+test('unité de la charge : par haltère pour une paire, en kilos pour un haltère unique', () => {
+  expect(loadUnitOf('Haltères')).toBe('kg par haltère')
+  expect(loadUnitOf('Haltère')).toBe('kg')
+  expect(loadUnitOf('Machine')).toBe('kg')
+})
+
+test('isDumbbell reconnaît l’haltère unique et la paire', () => {
+  expect(isDumbbell('Haltère')).toBe(true)
+  expect(isDumbbell('Haltères')).toBe(true)
+  expect(isDumbbell('Machine')).toBe(false)
+  expect(isDumbbell('Poids du corps')).toBe(false)
 })
