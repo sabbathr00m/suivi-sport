@@ -580,6 +580,66 @@
   background: var(--fond-page);
 }
 
+/* ---------- Fiche du mouvement (lot 2) ---------- */
+/* Les deux photos dans la même case, en fondu ; côte à côte avec « Réduire les animations ». */
+.fiche__photos {
+  display: grid;
+}
+
+.fiche__photos > .fiche__photo {
+  grid-area: 1 / 1;
+  transition: opacity 0.4s ease;
+}
+
+.fiche__photos--cote {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px;
+}
+
+.fiche__photos--cote > .fiche__photo {
+  grid-area: auto;
+  transition: none;
+}
+
+.fiche__photo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.fiche__photo--cachee {
+  opacity: 0;
+}
+
+.fiche__photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--fond-carte-2);
+}
+
+.fiche__photo figcaption {
+  color: var(--texte-secondaire);
+  font-size: var(--t-note);
+  text-align: center;
+}
+
+.fiche__consignes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.fiche__credit {
+  font-size: var(--t-note);
+}
+
 /* ---------- Coquille, en-têtes et barre d'onglets ---------- */
 .ecran[hidden] {
   display: none;

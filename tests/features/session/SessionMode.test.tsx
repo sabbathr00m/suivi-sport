@@ -641,3 +641,23 @@ test('la correction d’une série suit aussi les charges de l’haltère', asyn
 
   expect(updateSet).toHaveBeenCalledWith(hook.value.sets[0].key, { loadKg: 14, reps: 10 })
 })
+
+test('l’exercice en cours qui a une fiche propose « Voir le mouvement »', async () => {
+  const user = userEvent.setup()
+  setHook({ day: homeDay([goblet({ slug: 'goblet-squat' })]) })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Voir le mouvement' }))
+
+  const sheet = screen.getByRole('dialog', { name: 'Goblet squat' })
+  expect(within(sheet).getByAltText('Goblet squat, début du mouvement')).toBeInTheDocument()
+  await user.click(within(sheet).getByRole('button', { name: 'Fermer' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test.each([undefined, 'inconnu'])('sans fiche (slug %s), pas de « Voir le mouvement »', (slug) => {
+  setHook({ day: homeDay([goblet({ slug })]) })
+  show()
+
+  expect(screen.queryByRole('button', { name: 'Voir le mouvement' })).not.toBeInTheDocument()
+})

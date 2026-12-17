@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { guideFor, type Guide } from '../../lib/domain/guides'
 import { SECONDS_STEP } from '../../lib/domain/progression'
 import { sessionProgress } from '../../lib/domain/training'
 import { parisDay } from '../../lib/domain/week'
@@ -10,6 +11,7 @@ import type { ChatContext } from '../chat/types'
 import { EditSetSheet } from './EditSetSheet'
 import { CUE_TEXT, loadControl, loadUnit, startingLoad, targetSentence } from './exerciseText'
 import { FinishedCard } from './FinishedCard'
+import { GuideSheet } from './GuideSheet'
 import { NextExercises } from './NextExercises'
 import { SetDots } from './SetDots'
 import { Stepper } from './Stepper'
@@ -77,12 +79,15 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
   // `reselect` : la série du bandeau était la dernière prévue d'un exercice choisi hors de l'ordre.
   const [toast, setToast] = useState<{ id: number; exerciseId: string; text: string; reselect: boolean } | null>(null)
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  // Fiche du mouvement ouverte (« Voir le mouvement »).
+  const [shownGuide, setShownGuide] = useState<Guide | null>(null)
   // Caché (retour aux onglets, par un bouton ou par le geste du système), le mode séance reste
   // monté : sa feuille et sa confirmation se ferment, sinon la feuille laisserait figée la page
   // affichée à sa place, et toutes deux reviendraient à la réouverture. Exercice et réglages restent.
-  if (!visible && (editing !== null || confirmingEnd)) {
+  if (!visible && (editing !== null || confirmingEnd || shownGuide !== null)) {
     setEditing(null)
     setConfirmingEnd(false)
+    setShownGuide(null)
   }
   const dismissToast = useCallback(() => setToast(null), [])
   // Chaque validation a son bandeau : un nouveau numéro relance le délai d'annulation.
@@ -260,6 +265,7 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
   const dumbbellLoads = day.dumbbellLoads ?? []
   const control = loadControl(current?.equipment ?? '', dumbbellLoads)
   const cue = current?.progressionCue ? CUE_TEXT[current.progressionCue] : null
+  const currentGuide = guideFor(current?.slug)
 
   return screen(
     <>
@@ -278,6 +284,11 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
             <div className="exercice-en-cours__textes">
               <h2 id="exercice-en-cours">{current.name}</h2>
               <p className="texte-secondaire">{targetSentence(current)}</p>
+              {currentGuide && (
+                <LinkButton className="exercice-en-cours__fiche" onClick={() => setShownGuide(currentGuide)}>
+                  Voir le mouvement
+                </LinkButton>
+              )}
             </div>
             <SetDots sets={currentSets} target={current.targetSets} onSelect={setEditing} />
             {(current.tracksLoad || cue) && (
@@ -375,6 +386,8 @@ export function SessionMode({ date, visible = true, onBack, onOpenAssistant }: P
           <PrimaryButton onClick={(event) => validate(event.timeStamp)}>Valider la série {currentSets.length + 1}</PrimaryButton>
         </div>
       )}
+
+      {shownGuide && <GuideSheet guide={shownGuide} onClose={() => setShownGuide(null)} />}
 
       {editing && editedExercise && (
         <EditSetSheet

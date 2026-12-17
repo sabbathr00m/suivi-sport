@@ -403,3 +403,9 @@ button.serie::before {
   margin-top: 4px;
   color: var(--texte-principal);
 }
+
+/* « Voir le mouvement », sous la cible : calé à gauche, sans décaler le texte. */
+.exercice-en-cours__fiche {
+  align-self: flex-start;
+  margin-left: -4px;
+}
