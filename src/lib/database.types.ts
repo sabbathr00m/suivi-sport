@@ -42,10 +42,6 @@ type ProfileRow = {
   available_equipment: string[] | null
   created_at: string
   updated_at: string
-  /** Charges possibles de l'haltère, triées (0009_maison) ; vide quand on ne les connaît pas. */
-  dumbbell_loads: number[]
-  /** Matériel disponible (0009_maison) ; `null` : tout le matériel. */
-  available_equipment: string[] | null
 }
 
 type ExerciseRow = {
@@ -274,8 +270,6 @@ export type Database = {
         | 'available_equipment'
         | 'created_at'
         | 'updated_at'
-        | 'dumbbell_loads'
-        | 'available_equipment'
       >
       exercises: Table<
         ExerciseRow,
