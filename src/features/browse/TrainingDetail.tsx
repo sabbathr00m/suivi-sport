@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { BarChart, type Bar } from '../../charts/BarChart'
 import { LineChart, type Point } from '../../charts/LineChart'
-import { DUMBBELL_EQUIPMENT } from '../../lib/domain/progression'
+import { loadUnitOf } from '../../lib/domain/progression'
 import { seriesOf } from '../../lib/domain/series'
 import { loadPoints, sessionsPerWeek } from '../../lib/domain/training'
 import { addDays, isoWeekday, parisDay } from '../../lib/domain/week'
@@ -46,11 +46,11 @@ function useTrainingHistory(since: string): Reading & { reload(): void } {
 }
 
 /** « 4 × 10 à 82,5 kg », « 3 séries de 8 à 10 répétitions, 12 kg par haltère ». */
-function sessionLine(sets: PastSet[], dumbbells: boolean): string {
+function sessionLine(sets: PastSet[], unit: string): string {
   const reps = sets.map((set) => set.reps)
   const [low, high] = [Math.min(...reps), Math.max(...reps)]
   const load = Math.max(...sets.map((set) => set.loadKg ?? 0))
-  const weight = `${formatNumber(load)} kg${dumbbells ? ' par haltère' : ''}`
+  const weight = `${formatNumber(load)} ${unit}`
   return low === high ? `${sets.length} × ${low} à ${weight}` : `${sets.length} séries de ${low} à ${high} répétitions, ${weight}`
 }
 
@@ -124,7 +124,7 @@ export function TrainingDetail({ date, backLabel = 'Parcourir', onBack }: Props)
         id,
         name: history?.names[id] ?? 'Exercice',
         points: seriesOf(loadPoints(loads[id]), since, today),
-        last: `${formatDayLong(lastDay)} · ${sessionLine(lastSets, history?.equipment[id] === DUMBBELL_EQUIPMENT)}`,
+        last: `${formatDayLong(lastDay)} · ${sessionLine(lastSets, loadUnitOf(history?.equipment[id] ?? ''))}`,
       }
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'))

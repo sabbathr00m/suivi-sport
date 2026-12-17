@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Bar } from '../../charts/BarChart'
-import { DUMBBELL_EQUIPMENT } from '../../lib/domain/progression'
+import { loadUnitOf } from '../../lib/domain/progression'
 import { PROTEIN_FLOOR_G } from '../../lib/domain/protein'
 import { recoveryOf, type Recovery } from '../../lib/domain/recovery'
 import { nextProgramDay, programStart, type OrderedSession } from '../../lib/domain/schedule'
@@ -34,6 +34,7 @@ import { useMeasurements } from '../measurements/useMeasurements'
 import { fetchFirstNutritionDay, type Meal } from '../nutrition/nutritionApi'
 import { useNutritionDay } from '../nutrition/useNutritionDay'
 import { useReviewStatus } from '../review/useReviewStatus'
+import { repsRange } from '../session/exerciseText'
 import type { ProgramDaySummary } from '../session/sessionApi'
 import type { ProgramDay, ProgramExercise } from '../session/types'
 import { useProgram } from '../session/useProgram'
@@ -147,19 +148,19 @@ const STAGE_LABEL: Record<StageKey, string> = {
 
 const lowerFirst = (text: string) => (text ? `${text[0].toLowerCase()}${text.slice(1)}` : text)
 
-/** « 4 × 10 », « 3 × 40 s », « 3 × 10 par jambe ». */
+/** « 4 × 10 », « 3 × 40 s », « 3 × 10 par jambe », « 4 × 8-12 ». */
 function targetOf(exercise: ProgramExercise): string {
   const unit = exercise.unit === 'seconds' ? ' s' : ''
   const note = exercise.note?.trim() ?? ''
   // « Secondes » ne fait que répéter l'unité.
   const extra = note && !(exercise.unit === 'seconds' && /^secondes?$/i.test(note)) ? ` ${lowerFirst(note)}` : ''
-  return `${exercise.targetSets} × ${exercise.targetReps}${unit}${extra}`
+  return `${exercise.targetSets} × ${repsRange(exercise, '-')}${unit}${extra}`
 }
 
 /** Charge proposée et ce qui la justifie : « 82,5 kg » et « +2,5 kg ». */
 function loadOf(exercise: ProgramExercise): { load: string; note: string } {
   if (!exercise.tracksLoad) return { load: 'poids du corps', note: '' }
-  const unit = exercise.equipment === DUMBBELL_EQUIPMENT ? 'kg par haltère' : 'kg'
+  const unit = loadUnitOf(exercise.equipment)
   const { lastLoad, suggestedLoad } = exercise
   if (suggestedLoad !== null) {
     const load = `${formatNumber(suggestedLoad)} ${unit}`

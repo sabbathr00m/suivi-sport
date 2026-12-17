@@ -1,10 +1,16 @@
-import { DUMBBELL_EQUIPMENT } from '../../lib/domain/progression'
+import { loadUnitOf } from '../../lib/domain/progression'
 import { formatNumber } from '../../lib/format'
 import type { ProgramExercise } from './types'
 
-/** Unité de la charge : celle d'un seul haltère pour le matériel « Haltères ». */
+/** Unité de la charge : celle d'un seul haltère pour une paire (« Haltères »), des kilos sinon. */
 export function loadUnit(exercise: ProgramExercise): string {
-  return exercise.equipment === DUMBBELL_EQUIPMENT ? 'kg par haltère' : 'kg'
+  return loadUnitOf(exercise.equipment)
+}
+
+/** « 8-12 » ou « 8 à 12 » selon `separator`, ou « 10 » sans fourchette. */
+export function repsRange(exercise: Pick<ProgramExercise, 'targetReps' | 'targetRepsMin'>, separator: string): string {
+  const { targetRepsMin: low, targetReps: high } = exercise
+  return low !== undefined && low < high ? `${low}${separator}${high}` : `${high}`
 }
 
 /** Note du programme utile à la cible : « par jambe » ; « Secondes » ne fait que répéter l'unité. */
@@ -14,15 +20,15 @@ function noteOf(exercise: ProgramExercise): string {
   return ` ${note[0].toLowerCase()}${note.slice(1)}`
 }
 
-/** « 4 séries de 10 répétitions », « 3 séries de 40 s », « 3 séries de 10 répétitions par jambe ». */
+/** « 4 séries de 10 répétitions », « 3 séries de 30 à 45 s », « 3 séries de 8 à 12 répétitions par jambe ». */
 export function targetSentence(exercise: ProgramExercise): string {
   const unit = exercise.unit === 'seconds' ? 's' : 'répétitions'
-  return `${exercise.targetSets} séries de ${exercise.targetReps} ${unit}${noteOf(exercise)}`
+  return `${exercise.targetSets} séries de ${repsRange(exercise, ' à ')} ${unit}${noteOf(exercise)}`
 }
 
-/** Forme courte de la liste À suivre : « 3 × 12 », « 3 × 40 s ». */
+/** Forme courte de la liste À suivre : « 3 × 12 », « 4 × 8-12 », « 3 × 30-45 s ». */
 export function targetShort(exercise: ProgramExercise): string {
-  return `${exercise.targetSets} × ${exercise.targetReps}${exercise.unit === 'seconds' ? ' s' : ''}`
+  return `${exercise.targetSets} × ${repsRange(exercise, '-')}${exercise.unit === 'seconds' ? ' s' : ''}`
 }
 
 /** Charge de départ : la charge proposée, sinon celle de la dernière fois, sinon rien. */

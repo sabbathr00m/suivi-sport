@@ -732,3 +732,28 @@ test('pendant la séance, aujourd’hui se coche avec le décompte, même arrêt
   expect(stopped.status).toBe('arretee')
   expect(stopped.session?.week[0].state).toBe('faite')
 })
+
+test('programme maison : fourchette de répétitions et charge d’un haltère unique', () => {
+  const home: ProgramDay = {
+    ...MONDAY_A,
+    exercises: [
+      exercise('goblet', 'Goblet squat', 4, 12, { targetRepsMin: 8, lastLoad: 12, suggestedLoad: 14, equipment: 'Haltère' }),
+      exercise('fentes', 'Fentes arrière', 3, 12, { targetRepsMin: 8, note: 'Par jambe', lastLoad: 10, equipment: 'Haltère' }),
+      exercise('planche', 'Gainage planche', 3, 45, {
+        targetRepsMin: 30,
+        unit: 'seconds',
+        tracksLoad: false,
+        equipment: 'Poids du corps',
+      }),
+    ],
+  }
+  const model = buildTodayModel({ ...monday(), log: { day: home, sets: [] } })
+  expect(model.session?.exercises).toEqual([
+    { name: 'Goblet squat', target: '4 × 8-12', load: '14 kg', note: '+2 kg' },
+    { name: 'Fentes arrière', target: '3 × 8-12 par jambe', load: '10 kg', note: 'comme la dernière fois' },
+    { name: 'Gainage planche', target: '3 × 30-45 s', load: 'poids du corps', note: '' },
+  ])
+  expect(model.headline.subtitle).toBe(
+    '3 exercices. Goblet squat : 14 kg proposés, vous avez validé vos 4 séries la dernière fois.',
+  )
+})

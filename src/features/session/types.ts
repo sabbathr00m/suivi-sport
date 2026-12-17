@@ -1,9 +1,14 @@
 export type ProgramExercise = {
   exerciseId: string
+  /** Identifiant lisible du catalogue (`squat-goblet`) : il relie l'exercice à sa fiche du mouvement. */
+  slug?: string
   name: string
   position: number
   targetSets: number
+  /** Haut de la fourchette de répétitions (ou de secondes) : la cible qui valide une série. */
   targetReps: number
+  /** Bas de la fourchette ; absent, ou égal à `targetReps`, il n'y a pas de fourchette. */
+  targetRepsMin?: number
   unit: 'reps' | 'seconds'
   /** Faux pour un exercice au poids du corps : pas de charge à saisir. */
   tracksLoad: boolean

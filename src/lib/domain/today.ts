@@ -7,7 +7,7 @@ import {
   formatTimeOfDay,
   weekdayName,
 } from '../format.js'
-import { DUMBBELL_EQUIPMENT } from './progression.js'
+import { loadUnitOf } from './progression.js'
 import type { Recovery } from './recovery.js'
 import { addDays, daysBetween, parisDay } from './week.js'
 
@@ -93,7 +93,7 @@ function progressionText(list: TodayExercise[]): string | null {
       candidate.suggestedLoad !== null && candidate.lastLoad !== null && candidate.suggestedLoad > candidate.lastLoad,
   )
   if (!exercise || exercise.suggestedLoad === null) return null
-  const unit = exercise.equipment === DUMBBELL_EQUIPMENT ? 'kg par haltère' : 'kg'
+  const unit = loadUnitOf(exercise.equipment)
   return `${capitalize(exercise.name)} : ${formatNumber(exercise.suggestedLoad)} ${unit} proposés, vous avez validé vos ${exercise.targetSets} séries la dernière fois.`
 }
 
