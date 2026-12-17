@@ -127,12 +127,24 @@ export function applyGuards(proposal: Proposal, context: GuardContext): GuardRes
         context.firstSessionDay === null ||
         daysBetween(context.firstSessionDay, context.today) < BEGINNER_PERIOD_DAYS
       if (beginner) return refuse('beginner_period')
-      const allowed = replacementCandidates(proposal.target, context.catalogue, context.availableEquipment).some(
+      const allowed = swapCandidates(proposal.target, context).some(
         (candidate) => candidate.slug === proposal.change.replacementSlug,
       )
       return allowed ? ACCEPT : refuse('replacement_not_allowed')
     }
   }
+}
+
+/**
+ * Remplaçants permis pour un exercice du programme : ceux du catalogue (`replacementCandidates`),
+ * sans les exercices déjà au programme. Sinon le même exercice reviendrait deux fois dans une
+ * séance, ou sur deux jours avec deux cibles différentes.
+ */
+export function swapCandidates(slug: string, context: GuardContext): CatalogueExercise[] {
+  const inProgram = new Set(context.program.map((exercise) => exercise.slug))
+  return replacementCandidates(slug, context.catalogue, context.availableEquipment).filter(
+    (candidate) => !inProgram.has(candidate.slug),
+  )
 }
 
 /** Tant que la récupération est mauvaise, aucune hausse de charge ni de volume. */

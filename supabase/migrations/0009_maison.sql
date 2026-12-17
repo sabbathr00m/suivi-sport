@@ -196,6 +196,15 @@ begin
     if not found then
       raise exception 'Exercice de remplacement inconnu.';
     end if;
+    -- Un remplaçant déjà au programme y serait deux fois (même garde que l'API, swapCandidates).
+    if exists (
+      select 1
+        from public.program_exercises pe
+        join public.program_days d on d.id = pe.program_day_id
+        where d.program_version_id = v_active.id and pe.exercise_id = v_replacement_id
+    ) then
+      raise exception 'Ce remplaçant fait déjà partie du programme.';
+    end if;
     update public.program_exercises pe
       set exercise_id = v_replacement_id
       from public.program_days d
@@ -417,6 +426,13 @@ begin
       where user_id = u.user_id and is_active;
     update public.program_versions set is_active = true
       where id = v_version_id;
+
+    -- Les propositions encore en attente visaient le programme de la salle : elles n'ont plus
+    -- d'objet, et accept_proposal les refuserait de toute façon (changement de moins de deux
+    -- semaines). Elles sont retirées plutôt que marquées refusées : Brayan ne les a pas refusées,
+    -- et trois refus font taire une proposition (silencedKeys). La cible de protéines reste.
+    delete from public.proposals
+      where user_id = u.user_id and status = 'pending' and type <> 'protein_target';
 
     -- Le matériel de la maison ; les charges de l'haltère attendent la réponse de Brayan.
     insert into public.profile (user_id) values (u.user_id)

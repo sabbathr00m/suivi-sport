@@ -5,6 +5,7 @@ import {
   givesCalorieNumbers,
   mentionsPainOrInjury,
   recoveryGuard,
+  swapCandidates,
   type GuardContext,
 } from '../../api/_lib/guards'
 import type { Proposal } from '../../api/_lib/schemas'
@@ -141,6 +142,20 @@ test('une proposition de refonte des exercices est refusée pendant la période 
 
 test('après la période débutant, un remplaçant prévu par le catalogue est permis', () => {
   expect(applyGuards(swap('hack-squat'), context())).toEqual({ ok: true })
+})
+
+test('un remplaçant déjà au programme est refusé : il y serait deux fois', () => {
+  const base = context()
+  const withGoblet = context({
+    program: [
+      ...base.program,
+      { ...base.program[0], slug: 'goblet-squat', name: 'Goblet squat', equipment: 'Haltère' },
+    ],
+  })
+
+  expect(applyGuards(swap('goblet-squat'), withGoblet)).toEqual({ ok: false, reason: 'replacement_not_allowed' })
+  expect(applyGuards(swap('hack-squat'), withGoblet)).toEqual({ ok: true })
+  expect(swapCandidates('presse-cuisses', withGoblet).map((candidate) => candidate.slug)).toEqual(['hack-squat'])
 })
 
 test('un remplaçant hors catalogue ou d un autre groupe musculaire est refusé', () => {

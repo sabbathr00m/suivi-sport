@@ -1,7 +1,6 @@
 import { formatNumber, formatSigned } from '../src/lib/format.js'
 import { isExpired, proposalKey, silencedKeys, type ProposalRecord } from '../src/lib/domain/proposals.js'
 import { MIN_MEASURED_DAYS, SHORT_NIGHT_HOURS, type HealthStats } from '../src/lib/domain/health.js'
-import { replacementCandidates } from '../src/lib/domain/replacements.js'
 import { RECOVERY_SIGNALS, TRIGGER_SIGNALS, type Signal } from '../src/lib/domain/signals.js'
 import { addDays, parisDay } from '../src/lib/domain/week.js'
 import { hasData, reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyReview.js'
@@ -17,6 +16,7 @@ import {
   PROGRAM_CHANGE_MIN_DAYS,
   PROTEIN_FLOOR_G,
   recoveryGuard,
+  swapCandidates,
   type GuardContext,
 } from './_lib/guards.js'
 import { supabaseReviewStore, type DiscardedProposal } from './_lib/reviewStore.js'
@@ -202,7 +202,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
       'Remplaçants permis :',
       ...guard.program.map(
         (exercise) =>
-          `- ${exercise.slug} → ${replacementCandidates(exercise.slug, guard.catalogue, guard.availableEquipment)
+          `- ${exercise.slug} → ${swapCandidates(exercise.slug, guard)
             .map((candidate) => candidate.slug)
             .join(', ')}`,
       ),
