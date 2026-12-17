@@ -213,7 +213,13 @@ charges de l'haltère, douleurs). Règles :
   conduite à tenir au maximum de l'haltère (tempo, pause, variante sur une jambe), séries par côté.
 - Contexte du coach (`coachContext`) : le matériel disponible et les charges de l'haltère ; la
   fourchette y est déjà.
-- Remplaçants : `replacementCandidates` reçoit le matériel disponible et écarte le reste.
+- Remplaçants : `replacementCandidates` reçoit le matériel disponible et écarte le reste. Dans le
+  bilan, un remplaçant déjà au programme est aussi écarté (`swapCandidates`, et la même garde dans
+  `accept_proposal`) : il y serait deux fois (seconde relecture du 17/12).
+- Carte d'une proposition de volume : sur une fourchette, elle montre la fourchette qui sera gardée
+  (« Passer à 4 séries de 11 à 15 »), comme `accept_proposal` l'applique.
+- Fiche d'expert : la règle de repos du programme maison (90 s sur les deux premiers exercices,
+  60 s ensuite).
 - Garde-fous du bilan (`api/_lib/guards.ts`) : pour un exercice `Haltère` avec une liste connue, une
   proposition de charge doit être une charge de la liste, au plus un palier au-dessus ou au-dessous
   de la dernière charge (la règle des 20 % ne s'applique pas : un palier de 2 kg sur 8 kg fait 25 %).
@@ -228,7 +234,9 @@ Ajouts seulement, dans l'ordre :
 3. Données, pour chaque utilisateur qui a un programme actif (un seul aujourd'hui), de façon
    idempotente (rien si une version maison existe déjà) : nouveaux exercices (`on conflict do
    nothing`), version suivante du programme avec ses 4 jours, leurs exercices et leurs
-   échauffements, activée à la place de l'ancienne ; profil mis à jour (charges et matériel).
+   échauffements, activée à la place de l'ancienne ; profil mis à jour (charges et matériel). Les
+   propositions encore en attente, sauf la cible de protéines, sont retirées : elles visaient le
+   programme de la salle, et les marquer refusées compterait des refus que Brayan n'a pas faits.
 4. `src/lib/database.types.ts` mis à jour à la main pour les nouvelles colonnes.
 
 Compatibilité arrière : l'ancien code (96fed50) lit la version 2 sans erreur ; il affiche « kg » pour
