@@ -11,8 +11,9 @@ type Props = {
 }
 
 /** Amorces proposées avant le premier message, dans le contexte d'une séance (conception, §8.3). */
-// Plus aucun jour n'est prévu (séance suivante, 30/11) : pas d'amorce « Séance manquée ».
-export const QUICK_PROMPTS = ['La machine est prise', 'Écart au repas'] as const
+// Plus aucun jour n'est prévu (séance suivante, 30/11) : pas d'amorce « Séance manquée ». À la
+// maison (lot 2), plus de machine prise : un exercice se remplace quand il gêne ou que le matériel manque.
+export const QUICK_PROMPTS = ['Remplacer cet exercice', 'Écart au repas'] as const
 
 const ACTION_LABELS: Record<ChatAction['type'], string> = {
   declare_deviation: 'Déclarer un écart aujourd’hui',

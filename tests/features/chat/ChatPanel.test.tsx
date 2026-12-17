@@ -89,10 +89,10 @@ test('une amorce envoie son texte', async () => {
   renderPanel()
 
   // Plus aucun jour n'est prévu (séance suivante, 30/11) : l'amorce « Séance manquée » n'a plus de sens.
-  expect(QUICK_PROMPTS).toEqual(['La machine est prise', 'Écart au repas'])
-  await user.click(screen.getByRole('button', { name: 'La machine est prise' }))
+  expect(QUICK_PROMPTS).toEqual(['Remplacer cet exercice', 'Écart au repas'])
+  await user.click(screen.getByRole('button', { name: 'Remplacer cet exercice' }))
 
-  expect(send).toHaveBeenCalledWith('La machine est prise')
+  expect(send).toHaveBeenCalledWith('Remplacer cet exercice')
 })
 
 test('les amorces disparaissent après le premier message', () => {
@@ -100,7 +100,7 @@ test('les amorces disparaissent après le premier message', () => {
 
   renderPanel()
 
-  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remplacer cet exercice' })).not.toBeInTheDocument()
 })
 
 test('pas d’amorce de séance pour une proposition', () => {
@@ -108,7 +108,7 @@ test('pas d’amorce de séance pour une proposition', () => {
 
   renderPanel(proposal)
 
-  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remplacer cet exercice' })).not.toBeInTheDocument()
   expect(screen.getByText('Posez vos questions sur cette proposition, puis décidez dans le bilan.')).toBeInTheDocument()
 })
 
@@ -204,7 +204,7 @@ test('pendant l’attente de la réponse, rien ne part en double', () => {
   renderPanel()
 
   expect(screen.getByRole('button', { name: 'Envoyer' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'La machine est prise' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Remplacer cet exercice' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Hack squat (machine)' })).toBeDisabled()
   expect(screen.getByRole('status')).toHaveTextContent('L’assistant répond…')
 })
@@ -244,7 +244,7 @@ test('une question proposée attend dans le champ, à la place des amorces, sans
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue(
     'Que dit ma variabilité cardiaque de ma récupération ?',
   )
-  expect(screen.queryByRole('button', { name: 'La machine est prise' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remplacer cet exercice' })).not.toBeInTheDocument()
   // Le champ ne montre qu'une ligne : la question se relit en entier dans la feuille.
   expect(
     screen.getByText(
@@ -272,6 +272,6 @@ test('sans question proposée, le champ est vide et les amorces restent', () => 
   renderPanel({ ...asked, exerciseId: 'ex-presse', draft: undefined })
 
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
-  expect(screen.getByRole('button', { name: 'La machine est prise' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remplacer cet exercice' })).toBeInTheDocument()
   expect(screen.queryByText(/^Question proposée/)).not.toBeInTheDocument()
 })

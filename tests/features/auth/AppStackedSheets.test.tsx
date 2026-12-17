@@ -138,7 +138,7 @@ test('le profil ouvert, le mode séance rouvert d’un geste avant, l’assistan
   await waitFor(() => expect(screen.getByRole('button', { name: 'Valider la série 1' })).toBeVisible())
   expect(screen.queryByRole('dialog', { name: 'Profil' })).not.toBeInTheDocument()
 
-  // L'assistant du mode séance (« La machine est prise »).
+  // L'assistant du mode séance (« Remplacer cet exercice »).
   await user.click(screen.getByRole('button', { name: 'Assistant' }))
   expect(screen.getByRole('dialog', { name: 'Assistant' })).toBeVisible()
 
