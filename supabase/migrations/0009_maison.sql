@@ -236,9 +236,10 @@ grant execute on function public.accept_proposal(uuid) to authenticated;
 -- Données du programme maison (version 2)
 -- ---------------------------------------------------------------------------
 
--- Annexe de la conception (programme proposé le 17/12). Hypothèse tant que Brayan n'a pas confirmé
--- son matériel : ni banc ni barre de traction, charges de l'haltère inconnues (dumbbell_loads reste
--- vide et l'app garde le pas de 2,5 kg). À revoir avec ses réponses avant d'appliquer la migration.
+-- Annexe de la conception (programme proposé le 17/12). L'haltère de Brayan (réponse du 17/12) :
+-- une barre d'environ 1 kg, deux disques de 2 kg et quatre de 1 kg, chargés de la même façon des
+-- deux côtés, soit 1, 3, 5, 7 ou 9 kg. Hypothèse tant qu'il n'a pas répondu sur le reste : ni banc
+-- ni barre de traction.
 --
 -- Pour chaque utilisateur qui a un programme actif et pas encore de version « Programme maison » :
 -- les exercices maison entrent au catalogue, la version suivante du programme (4 jours, avec
@@ -260,7 +261,7 @@ declare
       { "label": "Squats à vide, lents", "dose": "10 répétitions", "guide": "squat-poids-du-corps" },
       { "label": "Fentes avec rotation du buste", "dose": "5 par côté", "guide": "fente-rotation" },
       { "label": "Ponts fessiers", "dose": "10 répétitions", "guide": "pont-fessier" },
-      { "label": "Série d’approche", "dose": "10 répétitions du premier exercice, à la moitié de la charge", "guide": null }
+      { "label": "Série d’approche", "dose": "10 répétitions du premier exercice, par côté s’il se fait d’un côté, à environ la moitié de la charge", "guide": null }
     ]
   }$json$;
   v_warmup_upper_a jsonb := $json${
@@ -310,7 +311,7 @@ begin
         where m.user_id = pv.user_id and m.note like 'Programme maison%'
       )
   loop
-    -- Catalogue. Les 15 premiers exercices sont ceux du programme ; les suivants sont des
+    -- Catalogue. Les 13 premiers exercices sont ceux du programme ; les suivants sont des
     -- remplaçants et des variantes. Ceux de la version 1 au poids du corps (pompes, gainages,
     -- relevé de jambes, dead bug) servent tels quels.
     insert into public.exercises
@@ -322,8 +323,6 @@ begin
           array['squat-sumo-haltere', 'squat-bulgare']),
         ('fentes-arriere-goblet', 'Fentes arrière, haltère contre la poitrine', 'Quadriceps et fessiers', 'Haltère', true,
           array['squat-bulgare', 'step-up-haltere']),
-        ('pont-fessier-leste', 'Pont fessier, haltère sur les hanches', 'Fessiers', 'Haltère', true,
-          array['pont-fessier-une-jambe']),
         ('mollets-une-jambe', 'Mollets sur une jambe, sur une marche', 'Mollets', 'Haltère', true,
           '{}'::text[]),
         ('rowing-un-bras', 'Rowing un bras', 'Dos', 'Haltère', true,
@@ -334,26 +333,31 @@ begin
           '{}'::text[]),
         ('extension-triceps-deux-mains', 'Extension triceps au-dessus de la tête', 'Triceps', 'Haltère', true,
           array['kickback-triceps']),
-        ('sdt-roumain-haltere', 'Soulevé de terre roumain, haltère à deux mains', 'Ischio-jambiers', 'Haltère', true,
-          array['sdt-une-jambe']),
+        ('sdt-une-jambe', 'Soulevé de terre sur une jambe', 'Ischio-jambiers', 'Haltère', true,
+          array['sdt-roumain-haltere']),
         ('squat-bulgare', 'Squat bulgare, pied arrière sur une chaise', 'Quadriceps et fessiers', 'Haltère', true,
           array['fentes-arriere-goblet', 'step-up-haltere']),
         ('pont-fessier-une-jambe', 'Pont fessier sur une jambe', 'Fessiers', 'Poids du corps', false,
           array['pont-fessier-leste']),
-        ('developpe-sol-un-bras', 'Développé au sol un bras', 'Pectoraux', 'Haltère', true,
-          array['pompes']),
         ('pullover-sol', 'Pull-over au sol, haltère à deux mains', 'Dos', 'Haltère', true,
           array['rowing-un-bras']),
         ('oiseau-un-bras', 'Oiseau un bras, buste penché', 'Arrière d''épaules', 'Haltère', true,
           '{}'::text[]),
         ('curl-un-bras', 'Curl un bras', 'Biceps', 'Haltère', true,
           array['curl-marteau-un-bras']),
-        -- Remplaçants et variantes (hors programme)
+        -- Remplaçants et variantes (hors programme). Le pont lesté, le soulevé de terre roumain et
+        -- le développé au sol sont sortis du programme : à 9 kg au plus, ils deviendraient vite
+        -- trop légers (revue du 17/12, § 5.5 ter de la conception).
+        ('pont-fessier-leste', 'Pont fessier, haltère sur les hanches', 'Fessiers', 'Haltère', true,
+          array['pont-fessier-une-jambe']),
+        ('sdt-roumain-haltere', 'Soulevé de terre roumain, haltère à deux mains', 'Ischio-jambiers', 'Haltère', true,
+          array['sdt-une-jambe']),
+        ('developpe-sol-un-bras', 'Développé au sol un bras', 'Pectoraux', 'Haltère', true,
+          array['pompes']),
         ('pompes-inclinees', 'Pompes, mains sur une chaise', 'Pectoraux', 'Poids du corps', false, '{}'::text[]),
         ('pompes-pieds-sureleves', 'Pompes, pieds sur une chaise', 'Pectoraux', 'Poids du corps', false, '{}'::text[]),
         ('squat-sumo-haltere', 'Squat sumo, haltère entre les jambes', 'Quadriceps et fessiers', 'Haltère', true, '{}'::text[]),
         ('step-up-haltere', 'Montée sur une marche', 'Quadriceps et fessiers', 'Haltère', true, '{}'::text[]),
-        ('sdt-une-jambe', 'Soulevé de terre sur une jambe', 'Ischio-jambiers', 'Haltère', true, '{}'::text[]),
         ('curl-marteau-un-bras', 'Curl marteau un bras', 'Biceps', 'Haltère', true, '{}'::text[]),
         ('kickback-triceps', 'Kickback triceps', 'Triceps', 'Haltère', true, '{}'::text[]),
         ('squat-poids-du-corps', 'Squat au poids du corps', 'Quadriceps', 'Poids du corps', false, '{}'::text[])
@@ -384,31 +388,32 @@ begin
 
     insert into public.program_exercises
       (user_id, program_day_id, exercise_id, position, target_sets, target_reps_min, target_reps_max, note)
-    -- Un exercice présent deux jours (le rowing) y a la même cible : le suivi des séances, le bilan
-    -- et accept_proposal raisonnent par exercice, pas par jour.
+    -- Un exercice présent deux jours (rowing, pompes, pont fessier sur une jambe) y a la même
+    -- cible : le suivi des séances, le bilan et accept_proposal raisonnent par exercice, pas par
+    -- jour. Fourchettes hautes et descentes lentes : l'haltère ne dépasse pas 9 kg.
     select u.user_id, d.id, e.id, p.position, p.target_sets, p.reps_min, p.reps_max, p.note
     from (
       values
-        (1, 1, 'squat-goblet', 4, 8, 12, null),
+        (1, 1, 'squat-goblet', 3, 12, 20, 'Lentes, descente en 3 s'),
         (1, 2, 'fentes-arriere-goblet', 3, 8, 12, 'Par jambe'),
-        (1, 3, 'pont-fessier-leste', 3, 10, 15, null),
-        (1, 4, 'mollets-une-jambe', 3, 12, 20, 'Par jambe'),
+        (1, 3, 'mollets-une-jambe', 3, 12, 20, 'Par jambe'),
+        (1, 4, 'pont-fessier-une-jambe', 3, 10, 15, 'Par jambe'),
         (1, 5, 'gainage-planche', 3, 30, 45, null),
-        (2, 1, 'pompes', 4, 8, 15, null),
-        (2, 2, 'rowing-un-bras', 4, 8, 12, 'Par bras'),
-        (2, 3, 'developpe-epaules-un-bras', 3, 8, 12, 'Par bras'),
-        (2, 4, 'elevation-laterale-un-bras', 3, 12, 15, 'Par bras'),
-        (2, 5, 'extension-triceps-deux-mains', 3, 10, 15, null),
-        (3, 1, 'sdt-roumain-haltere', 4, 8, 12, null),
+        (2, 1, 'pompes', 3, 8, 15, null),
+        (2, 2, 'rowing-un-bras', 3, 12, 20, 'Par bras, 1 s de pause en haut'),
+        (2, 3, 'developpe-epaules-un-bras', 3, 8, 15, 'Par bras'),
+        (2, 4, 'elevation-laterale-un-bras', 3, 12, 20, 'Par bras'),
+        (2, 5, 'extension-triceps-deux-mains', 3, 12, 20, 'Lentes, descente en 3 s'),
+        (3, 1, 'sdt-une-jambe', 3, 8, 12, 'Par jambe, l’autre main sur une chaise'),
         (3, 2, 'squat-bulgare', 3, 8, 12, 'Par jambe'),
         (3, 3, 'pont-fessier-une-jambe', 3, 10, 15, 'Par jambe'),
         (3, 4, 'gainage-lateral', 3, 30, 45, 'Par côté'),
         (3, 5, 'releve-de-jambes', 3, 10, 15, null),
-        (4, 1, 'rowing-un-bras', 4, 8, 12, 'Par bras'),
-        (4, 2, 'developpe-sol-un-bras', 3, 8, 12, 'Par bras'),
-        (4, 3, 'pullover-sol', 3, 10, 15, null),
-        (4, 4, 'oiseau-un-bras', 3, 12, 15, 'Par bras'),
-        (4, 5, 'curl-un-bras', 3, 10, 12, 'Par bras')
+        (4, 1, 'rowing-un-bras', 3, 12, 20, 'Par bras, 1 s de pause en haut'),
+        (4, 2, 'pompes', 3, 8, 15, null),
+        (4, 3, 'pullover-sol', 3, 12, 20, 'Lentes, descente en 3 s'),
+        (4, 4, 'oiseau-un-bras', 3, 12, 20, 'Par bras'),
+        (4, 5, 'curl-un-bras', 3, 8, 15, 'Par bras')
     ) as p (weekday, position, slug, target_sets, reps_min, reps_max, note)
     join public.program_days d
       on d.program_version_id = v_version_id and d.weekday = p.weekday
@@ -434,11 +439,12 @@ begin
     delete from public.proposals
       where user_id = u.user_id and status = 'pending' and type <> 'protein_target';
 
-    -- Le matériel de la maison ; les charges de l'haltère attendent la réponse de Brayan.
+    -- Le matériel de la maison et les charges possibles de l'haltère.
     insert into public.profile (user_id) values (u.user_id)
       on conflict (user_id) do nothing;
     update public.profile
-      set available_equipment = array['Haltère', 'Poids du corps']
+      set available_equipment = array['Haltère', 'Poids du corps'],
+          dumbbell_loads = array[1, 3, 5, 7, 9]::numeric(5, 2)[]
       where user_id = u.user_id;
   end loop;
 end;

@@ -126,7 +126,8 @@ photos livrés avec l'app, pas des données de Brayan.
   tableau non vide et `minutes` un entier positif. Le client valide la forme à la lecture et ignore
   une routine mal formée plutôt que de planter.
 - La série d'approche est une étape de l'échauffement, sans fiche (« Série d'approche », « 10
-  répétitions au premier exercice, à la moitié de la charge »).
+  répétitions du premier exercice, par côté s'il se fait d'un côté, à environ la moitié de la
+  charge » : la moitié exacte n'existe pas toujours sur l'haltère).
 - Écran de séance :
   - En tête, tant qu'aucune série n'est enregistrée aujourd'hui et que l'échauffement n'est ni fait ni
     passé : carte « Échauffement · 5 min », liste d'étapes à cocher (vraies cases à cocher, nom et
@@ -175,8 +176,9 @@ charges de l'haltère, douleurs). Règles :
 - Ordre et jours : 4 jours de rang 1 à 4, comme la version 1 ; la montée en charge (2, 3 puis 4
   séances par semaine depuis la première séance) ne change pas.
 - Un exercice présent deux jours y a exactement la même cible (séries, fourchette, note) : le suivi
-  des séances, le bilan et `accept_proposal` raisonnent par exercice, pas par jour. Le rowing un bras
-  passe donc à 4 × 8-12 les deux jours (relecture du 17/12).
+  des séances, le bilan et `accept_proposal` raisonnent par exercice, pas par jour. Trois exercices
+  sont dans ce cas depuis le § 5.5 ter : le rowing un bras, les pompes et le pont fessier sur une
+  jambe.
 
 ### 5.5 bis Décisions prises après la relecture de la conception (choix de Claude)
 
@@ -204,6 +206,76 @@ charges de l'haltère, douleurs). Règles :
 - **Ordre des séances.** La version 2 reprend l'ordre là où la version 1 s'est arrêtée (rang du
   dernier jour fait), comme aujourd'hui après une nouvelle version ; le verrou de 14 jours du bilan
   repart de son activation.
+
+### 5.5 ter Programme revu pour l'haltère de Brayan (1 à 9 kg, 17/12)
+
+Brayan a répondu le 17/12 : une barre d'environ 1 kg, deux disques de 2 kg et quatre de 1 kg,
+chargés pareil des deux côtés, soit 1, 3, 5, 7 ou 9 kg. À 9 kg au plus, plusieurs lignes de
+l'annexe auraient été validées au maximum en quelques séances, puis seraient restées trop légères
+jusqu'à la fin de la garde des 90 jours (pas de changement d'exercice avant fin février 2027
+environ). Revue faite par deux avis indépendants puis un arbitrage (choix de Claude) :
+
+- Fourchettes plus hautes sur les lignes légères (12-20) et descente lente notée sur la ligne
+  (« Lentes, descente en 3 s ») : à charge légère, la croissance musculaire demande des séries
+  longues, proches de l'échec. Rowing : 3 × 12-20, 1 s de pause en haut, les deux jours.
+- Fourchettes élargies sur les petits muscles (élévation latérale et oiseau 12-20, curl 8-15,
+  développé épaules 8-15) : un palier de 2 kg y fait 29 à 67 % de plus, la fourchette doit
+  l'absorber.
+- Sortis du programme, gardés au catalogue comme remplaçants : le pont fessier lesté (pont sur une
+  jambe à la place, les deux jours du bas), le soulevé de terre roumain à deux mains (soulevé de
+  terre sur une jambe, l'autre main sur une chaise) et le développé au sol un bras (pompes, les deux
+  jours du haut).
+- `suggestLoad` : une fois le maximum validé, `atMax` reste vrai tant que la dernière séance est au
+  maximum, même non validée ; la descente lente fait d'abord perdre des répétitions. Une hausse de
+  volume ne l'efface pas (voir plus bas, `validatedThen`).
+- Fiche d'expert : à 9 kg, le tempo, puis le volume par le bilan (haut de fourchette jusqu'à 30,
+  puis une série de plus jusqu'à 6), la variante plus dure seulement après les trois premiers mois ;
+  finir sous le bas de la fourchette après un palier est normal ; séries légères arrêtées à une ou
+  deux répétitions de l'échec.
+- Durée : environ 45 minutes avec l'échauffement et le retour au calme pour les séances du haut du
+  corps, un peu moins pour le bas. Si c'est trop long, retirer d'abord une série aux élévations
+  latérales et à l'oiseau.
+
+Décisions de la relecture de cette révision (17/12 au soir, choix de Claude) :
+
+- **Signal « Haltère au maximum »** (`dumbbell_max`, `src/lib/domain/signals.ts`). Sans lui, le
+  bilan ne pouvait rien proposer à 9 kg : une séance validée ne fait jamais de stagnation, et sans
+  signal déclencheur toute proposition est écartée. Il part quand la dernière séance d'un exercice
+  à l'haltère unique est à sa charge la plus lourde et validée, et qu'au moins deux séances l'ont été
+  à cette charge (la première à tempo normal, la seconde avec la descente lente), face à la cible
+  d'aujourd'hui : après une hausse de volume, il faut de nouveau deux séances validées. Il déclenche
+  le bilan (`TRIGGER_SIGNALS`) et dit le total des répétitions de la dernière séance. Le bilan
+  propose alors un « volume » : haut de la fourchette relevé de 4 ou 5 répétitions (30 au plus),
+  puis, à partir de 25, une série de plus (6 au plus). Un seul changement de programme toutes les
+  deux semaines, comme avant.
+- **Stagnation au maximum.** Une stagnation à la charge la plus lourde, déjà validée avant la
+  série, porte `atDumbbellMax` : le bilan ne propose pas de charge plus basse (la consigne de
+  tempo disparaîtrait de l'écran), mais une série de plus, ou rien. Seconde relecture : le bilan
+  juge aussi chaque séance face à la cible de sa propre version (`validatedThen`, lu comme dans
+  `fetchLoadHistory`, par les jours de programme des séances lues), pour la série de la stagnation
+  comme pour cette mention ; et « déjà validée au maximum » se lit sur les 500 dernières séries à
+  cette charge (`maxValidated`), comme l'écran de séance, et non sur les six semaines du bilan.
+  Une hausse de volume ne fait donc plus d'une séance validée une séance manquée.
+- **Validation face à la cible de sa séance.** `fetchLoadHistory` lit aussi la cible de chaque
+  exercice dans chaque version (`program_exercises`, filtrée sur les exercices de la séance) ;
+  `summarizeHistory` en tire `validatedThen`. `suggestLoad` s'en sert pour `atMax` : une hausse de
+  volume acceptée n'efface plus la consigne de tempo. La charge proposée et le signal « Haltère au
+  maximum » jugent toujours face à la cible d'aujourd'hui ; la stagnation, face à celle de chaque
+  séance (voir le point précédent).
+- **Consignes des lignes lues par le coach et le bilan.** `note` (« Lentes, descente en 3 s »,
+  « Par bras »…) entre dans le contexte du coach et dans le message du bilan, avec la fourchette
+  entière ; un exercice présent deux jours n'y figure qu'une fois.
+- **Variante plus dure : limite connue, à régler avant la fin des trois premiers mois.** Un
+  remplacement (`accept_proposal`, branche `exercise_swap`) ne change que l'exercice de la ligne :
+  séries, fourchette et consigne restent. Passer d'un exercice à deux mains à un exercice sur une
+  jambe (goblet squat vers montée sur une marche) garderait une consigne sans « Par jambe », et
+  l'inverse (soulevé de terre sur une jambe vers le roumain) une consigne « Par jambe » fausse. Le
+  goblet squat n'a donc pas de variante sur une jambe au catalogue pour l'instant (le squat bulgare
+  est déjà au programme), et la fiche d'expert dit « seulement là où le catalogue en a une ». Les
+  remplacements étant fermés pendant les 90 premiers jours, la règle sur la consigne et la
+  fourchette d'une ligne remplacée se décidera avec le lot 4 (le chat modifie le programme).
+- **Pompes.** La fiche donne l'échelle entière : mains sur une chaise sous 8 au sol, puis au sol,
+  puis pieds sur la chaise.
 
 ### 5.6 Coach et bilan
 
@@ -259,53 +331,59 @@ Compatibilité arrière : l'ancien code (96fed50) lit la version 2 sans erreur ;
 
 ## 8. Questions ouvertes (à Brayan)
 
-- Charges de l'haltère : minimum, maximum, paliers.
+- Charges de l'haltère : réponse du 17/12. Une barre en métal d'environ 1 kg (« au moins 1 kg »),
+  deux disques de 2 kg et quatre de 1 kg, chargés pareil des deux côtés : 1, 3, 5, 7 ou 9 kg. La
+  migration les enregistre dans `profile.dumbbell_loads`. Le maximum de 9 kg a conduit à revoir
+  l'annexe (§ 5.5 ter).
 - Banc, barre de traction, élastiques.
 - Douleur ou mouvement à éviter.
 
 Sans réponse, le code de 5.1 à 5.4 et 5.6 avance ; seule la partie données de la migration (5.5 et
 5.7, étape 3) attend.
 
-## Annexe : programme proposé à Brayan le 17/12 (hypothèse : ni banc ni barre)
+## Annexe : programme proposé à Brayan le 17/12, revu pour un haltère de 1 à 9 kg (hypothèse : ni banc ni barre)
 
 Repos : 90 s sur les deux premiers exercices, 60 s ensuite, sans pause entre les deux côtés.
 
 | Jour | # | Slug | Exercice | Séries × répétitions | Note |
 |---|---|---|---|---|---|
-| 1 Bas du corps A | 1 | squat-goblet | Goblet squat | 4 × 8-12 | |
+| 1 Bas du corps A | 1 | squat-goblet | Goblet squat | 3 × 12-20 | Lentes, descente en 3 s |
 | | 2 | fentes-arriere-goblet | Fentes arrière, haltère contre la poitrine | 3 × 8-12 | Par jambe |
-| | 3 | pont-fessier-leste | Pont fessier, haltère sur les hanches | 3 × 10-15 | |
-| | 4 | mollets-une-jambe | Mollets sur une jambe, sur une marche | 3 × 12-20 | Par jambe |
+| | 3 | mollets-une-jambe | Mollets sur une jambe, sur une marche | 3 × 12-20 | Par jambe |
+| | 4 | pont-fessier-une-jambe | Pont fessier sur une jambe | 3 × 10-15 | Par jambe |
 | | 5 | gainage-planche | Gainage planche (v1) | 3 × 30-45 s | |
-| 2 Haut du corps A | 1 | pompes | Pompes (v1) | 4 × 8-15 | |
-| | 2 | rowing-un-bras | Rowing un bras, main sur une chaise | 4 × 8-12 | Par bras |
-| | 3 | developpe-epaules-un-bras | Développé épaules un bras, debout | 3 × 8-12 | Par bras |
-| | 4 | elevation-laterale-un-bras | Élévation latérale un bras | 3 × 12-15 | Par bras |
-| | 5 | extension-triceps-deux-mains | Extension triceps au-dessus de la tête | 3 × 10-15 | |
-| 3 Bas du corps B | 1 | sdt-roumain-haltere | Soulevé de terre roumain, haltère à deux mains | 4 × 8-12 | |
+| 2 Haut du corps A | 1 | pompes | Pompes (v1) | 3 × 8-15 | |
+| | 2 | rowing-un-bras | Rowing un bras, main sur une chaise | 3 × 12-20 | Par bras, 1 s de pause en haut |
+| | 3 | developpe-epaules-un-bras | Développé épaules un bras, debout | 3 × 8-15 | Par bras |
+| | 4 | elevation-laterale-un-bras | Élévation latérale un bras | 3 × 12-20 | Par bras |
+| | 5 | extension-triceps-deux-mains | Extension triceps au-dessus de la tête | 3 × 12-20 | Lentes, descente en 3 s |
+| 3 Bas du corps B | 1 | sdt-une-jambe | Soulevé de terre sur une jambe | 3 × 8-12 | Par jambe, l’autre main sur une chaise |
 | | 2 | squat-bulgare | Squat bulgare, pied arrière sur une chaise | 3 × 8-12 | Par jambe |
 | | 3 | pont-fessier-une-jambe | Pont fessier sur une jambe | 3 × 10-15 | Par jambe |
 | | 4 | gainage-lateral | Gainage latéral (v1) | 3 × 30-45 s | Par côté |
 | | 5 | releve-de-jambes | Relevé de jambes (v1) | 3 × 10-15 | |
-| 4 Haut du corps B | 1 | rowing-un-bras | Rowing un bras | 4 × 8-12 | Par bras |
-| | 2 | developpe-sol-un-bras | Développé au sol un bras | 3 × 8-12 | Par bras |
-| | 3 | pullover-sol | Pull-over au sol, haltère à deux mains | 3 × 10-15 | |
-| | 4 | oiseau-un-bras | Oiseau un bras, buste penché | 3 × 12-15 | Par bras |
-| | 5 | curl-un-bras | Curl un bras | 3 × 10-12 | Par bras |
+| 4 Haut du corps B | 1 | rowing-un-bras | Rowing un bras | 3 × 12-20 | Par bras, 1 s de pause en haut |
+| | 2 | pompes | Pompes (v1) | 3 × 8-15 | |
+| | 3 | pullover-sol | Pull-over au sol, haltère à deux mains | 3 × 12-20 | Lentes, descente en 3 s |
+| | 4 | oiseau-un-bras | Oiseau un bras, buste penché | 3 × 12-20 | Par bras |
+| | 5 | curl-un-bras | Curl un bras | 3 × 8-15 | Par bras |
 
 Remplaçants et variantes au catalogue (avec fiche) : dead-bug (v1), pompes-inclinees,
 pompes-pieds-sureleves, tractions (si barre), developpe-couche-un-bras (si banc), squat-sumo-haltere,
-step-up-haltere, sdt-une-jambe, curl-marteau-un-bras, kickback-triceps, squat-poids-du-corps.
+step-up-haltere, pont-fessier-leste, sdt-roumain-haltere, developpe-sol-un-bras,
+curl-marteau-un-bras, kickback-triceps, squat-poids-du-corps.
 
 Échauffement, 5 min. Bas du corps : jumping jacks 1 min (sans fiche) ; cercles de hanches, 10 par
 sens (cercles-hanches) ; squats à vide lents, 10 (squat-poids-du-corps) ; fentes avec rotation du
 buste, 5 par côté (fente-rotation) ; ponts fessiers, 10 (pont-fessier) ; série d'approche, 10
-répétitions au premier exercice à la moitié de la charge (sans fiche). Haut du corps : jumping jacks
+répétitions du premier exercice, par côté s'il se fait d'un côté, à environ la moitié de la charge
+(sans fiche). Haut du corps : jumping jacks
 1 min ; cercles de bras, 10 par sens (cercles-bras) ; dos rond, dos creux à quatre pattes, 8
 (chat-vache) ; pompes mains sur une chaise, 10 (pompes-inclinees) ; ouvertures de la poitrine bras
-tendus, 10 (ouverture-poitrine) ; série d'approche.
+tendus, 10 (ouverture-poitrine) ; série d'approche à la séance 4 seulement (la séance 2 commence par
+des pompes).
 
-Retour au calme, 4 min, 30 s par position et par côté. Bas du corps : quadriceps, pied arrière sur le
+Retour au calme, 5 min (bas du corps) ou 4 min (haut du corps), 30 s par position et par côté. Bas du corps : quadriceps, pied arrière sur le
 canapé (etirement-quadriceps) ; ischios assis (etirement-ischios) ; fléchisseur de hanche, un genou
 au sol (etirement-flechisseurs) ; fessier allongé (etirement-fessier) ; mollet contre un mur
 (etirement-mollet). Haut du corps : pectoraux et avant des épaules avec un manche à balai

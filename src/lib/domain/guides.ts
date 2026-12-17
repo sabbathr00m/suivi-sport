@@ -153,7 +153,7 @@ export const GUIDES: readonly Guide[] = [
       'Mains un peu plus larges que les épaules, corps gainé de la tête aux pieds.',
       'Descendez la poitrine près du sol, coudes à environ 45° du corps.',
       'Poussez le sol pour remonter, sans creuser le bas du dos.',
-      'Plus facile : mains sur une chaise. Plus dur : pieds sur la chaise.',
+      'Plus facile : mains sur une chaise, sous 8 au sol. Plus dur : au sol, puis pieds sur la chaise.',
     ],
   }),
   guide({
@@ -321,9 +321,9 @@ export const GUIDES: readonly Guide[] = [
   guide({
     key: 'sdt-une-jambe',
     name: 'Soulevé de terre sur une jambe',
-    photoNote: 'Sur la photo : un kettlebell ; à la maison, l’haltère.',
+    photoNote: 'Sur la photo : un kettlebell, sans appui ; à la maison, l’haltère et une main sur une chaise.',
     cues: [
-      'Debout sur une jambe, l’haltère dans la main opposée.',
+      'Debout sur une jambe, l’haltère dans la main opposée, l’autre main sur le dossier d’une chaise.',
       'Penchez le buste en tendant la jambe libre vers l’arrière, dos plat.',
       'Descendez jusqu’à sentir l’arrière de la cuisse s’étirer, bassin horizontal.',
       'Remontez en poussant la hanche vers l’avant.',

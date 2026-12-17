@@ -77,12 +77,16 @@ test('chaque exercice au poids du corps a une variante « Plus dur : … » dans
 })
 
 test('les exercices du programme maison ont tous leur fiche', () => {
+  // Les 17 exercices distincts du programme revu pour l’haltère de 1 à 9 kg (17/12/2026).
   const program = [
-    'squat-goblet', 'fentes-arriere-goblet', 'pont-fessier-leste', 'mollets-une-jambe', 'gainage-planche',
+    'squat-goblet', 'fentes-arriere-goblet', 'mollets-une-jambe', 'pont-fessier-une-jambe', 'gainage-planche',
     'pompes', 'rowing-un-bras', 'developpe-epaules-un-bras', 'elevation-laterale-un-bras', 'extension-triceps-deux-mains',
-    'sdt-roumain-haltere', 'squat-bulgare', 'pont-fessier-une-jambe', 'gainage-lateral', 'releve-de-jambes',
-    'developpe-sol-un-bras', 'pullover-sol', 'oiseau-un-bras', 'curl-un-bras',
+    'sdt-une-jambe', 'squat-bulgare', 'gainage-lateral', 'releve-de-jambes',
+    'pullover-sol', 'oiseau-un-bras', 'curl-un-bras',
   ]
+  // Sortis du programme, gardés comme remplaçants : leur fiche reste.
+  const replacements = ['pont-fessier-leste', 'sdt-roumain-haltere', 'developpe-sol-un-bras']
 
-  expect(program.filter((slug) => guideFor(slug) === null)).toEqual([])
+  expect(new Set(program).size).toBe(17)
+  expect([...program, ...replacements].filter((slug) => guideFor(slug) === null)).toEqual([])
 })
