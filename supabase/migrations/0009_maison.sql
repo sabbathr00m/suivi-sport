@@ -1,7 +1,7 @@
 -- Programme à la maison (docs/superpowers/specs/2026-12-17-programme-maison-design.md, §5.7).
 -- Ajouts seulement : l'app d'avant (96fed50) ignore les nouvelles colonnes et continue de
--- fonctionner sur une base migrée.
--- Cette première partie prépare le schéma ; les données du programme maison viennent à la fin.
+-- fonctionner sur une base migrée ; elle lit la version maison du programme sans erreur.
+-- La première partie prépare le schéma ; les données du programme maison viennent à la fin.
 
 -- ---------------------------------------------------------------------------
 -- Profil : l'haltère réglable et le matériel disponible
@@ -227,6 +227,201 @@ grant execute on function public.accept_proposal(uuid) to authenticated;
 -- Données du programme maison (version 2)
 -- ---------------------------------------------------------------------------
 
--- À COMPLÉTER (tâche 10 du plan) : le bloc de données du programme maison, version 2, s'ajoute
--- ici, une fois le matériel confirmé par Brayan. D'ici là, cette migration ne change aucune
--- donnée existante.
+-- Annexe de la conception (programme proposé le 17/12). Hypothèse tant que Brayan n'a pas confirmé
+-- son matériel : ni banc ni barre de traction, charges de l'haltère inconnues (dumbbell_loads reste
+-- vide et l'app garde le pas de 2,5 kg). À revoir avec ses réponses avant d'appliquer la migration.
+--
+-- Pour chaque utilisateur qui a un programme actif et pas encore de version « Programme maison » :
+-- les exercices maison entrent au catalogue, la version suivante du programme (4 jours, avec
+-- échauffement et retour au calme) remplace l'active, qui reste intacte et consultable, et le profil
+-- dit le matériel disponible. Rejouer ce bloc ne change rien.
+do $data$
+declare
+  u record;
+  v_version integer;
+  v_version_id uuid;
+  v_count integer;
+  -- Échauffements (5 min) et retours au calme : étapes { label, dose, guide }, guide = clé d'une
+  -- fiche du mouvement (src/lib/domain/guides.ts) ou null.
+  v_warmup_lower jsonb := $json${
+    "minutes": 5,
+    "steps": [
+      { "label": "Jumping jacks", "dose": "1 min", "guide": null },
+      { "label": "Cercles de hanches", "dose": "10 par sens", "guide": "cercles-hanches" },
+      { "label": "Squats à vide, lents", "dose": "10 répétitions", "guide": "squat-poids-du-corps" },
+      { "label": "Fentes avec rotation du buste", "dose": "5 par côté", "guide": "fente-rotation" },
+      { "label": "Ponts fessiers", "dose": "10 répétitions", "guide": "pont-fessier" },
+      { "label": "Série d’approche", "dose": "10 répétitions du premier exercice, à la moitié de la charge", "guide": null }
+    ]
+  }$json$;
+  v_warmup_upper_a jsonb := $json${
+    "minutes": 5,
+    "steps": [
+      { "label": "Jumping jacks", "dose": "1 min", "guide": null },
+      { "label": "Cercles de bras", "dose": "10 par sens", "guide": "cercles-bras" },
+      { "label": "Dos rond, dos creux à quatre pattes", "dose": "8 répétitions", "guide": "chat-vache" },
+      { "label": "Pompes, mains sur une chaise", "dose": "10 répétitions", "guide": "pompes-inclinees" },
+      { "label": "Ouvertures de la poitrine, bras tendus", "dose": "10 répétitions", "guide": "ouverture-poitrine" }
+    ]
+  }$json$;
+  v_warmup_upper_b jsonb;
+  v_cooldown_lower jsonb := $json${
+    "minutes": 5,
+    "steps": [
+      { "label": "Quadriceps, pied arrière sur le canapé", "dose": "30 s par jambe", "guide": "etirement-quadriceps" },
+      { "label": "Arrière des cuisses, assis", "dose": "30 s", "guide": "etirement-ischios" },
+      { "label": "Avant de la hanche, un genou au sol", "dose": "30 s par côté", "guide": "etirement-flechisseurs" },
+      { "label": "Fessier, allongé", "dose": "30 s par côté", "guide": "etirement-fessier" },
+      { "label": "Mollet contre un mur", "dose": "30 s par jambe", "guide": "etirement-mollet" }
+    ]
+  }$json$;
+  v_cooldown_upper jsonb := $json${
+    "minutes": 4,
+    "steps": [
+      { "label": "Pectoraux, avec un manche à balai", "dose": "30 s", "guide": "etirement-pectoraux" },
+      { "label": "Position de l’enfant", "dose": "30 s", "guide": "posture-enfant" },
+      { "label": "Triceps, coude derrière la tête", "dose": "30 s par bras", "guide": "etirement-triceps" },
+      { "label": "Épaule, bras croisé devant la poitrine", "dose": "30 s par bras", "guide": "etirement-epaule" }
+    ]
+  }$json$;
+begin
+  -- Le haut du corps B commence par un exercice chargé : il garde la série d'approche du bas du
+  -- corps. Le haut du corps A commence par des pompes, que les pompes inclinées préparent déjà.
+  v_warmup_upper_b := jsonb_set(
+    v_warmup_upper_a, '{steps}',
+    (v_warmup_upper_a -> 'steps') || (v_warmup_lower -> 'steps' -> -1)
+  );
+
+  for u in
+    select pv.user_id
+    from public.program_versions pv
+    where pv.is_active
+      and not exists (
+        select 1 from public.program_versions m
+        where m.user_id = pv.user_id and m.note like 'Programme maison%'
+      )
+  loop
+    -- Catalogue. Les 15 premiers exercices sont ceux du programme ; les suivants sont des
+    -- remplaçants et des variantes. Ceux de la version 1 au poids du corps (pompes, gainages,
+    -- relevé de jambes, dead bug) servent tels quels.
+    insert into public.exercises
+      (user_id, slug, name, muscle_group, equipment, unit, tracks_load, alternative_slugs)
+    select u.user_id, e.slug, e.name, e.muscle_group, e.equipment, 'reps', e.tracks_load, e.alternatives
+    from (
+      values
+        ('squat-goblet', 'Goblet squat', 'Quadriceps', 'Haltère', true,
+          array['squat-sumo-haltere', 'squat-bulgare']),
+        ('fentes-arriere-goblet', 'Fentes arrière, haltère contre la poitrine', 'Quadriceps et fessiers', 'Haltère', true,
+          array['squat-bulgare', 'step-up-haltere']),
+        ('pont-fessier-leste', 'Pont fessier, haltère sur les hanches', 'Fessiers', 'Haltère', true,
+          array['pont-fessier-une-jambe']),
+        ('mollets-une-jambe', 'Mollets sur une jambe, sur une marche', 'Mollets', 'Haltère', true,
+          '{}'::text[]),
+        ('rowing-un-bras', 'Rowing un bras', 'Dos', 'Haltère', true,
+          array['pullover-sol']),
+        ('developpe-epaules-un-bras', 'Développé épaules un bras, debout', 'Épaules', 'Haltère', true,
+          array['pompes-pieds-sureleves']),
+        ('elevation-laterale-un-bras', 'Élévation latérale un bras', 'Épaules', 'Haltère', true,
+          '{}'::text[]),
+        ('extension-triceps-deux-mains', 'Extension triceps au-dessus de la tête', 'Triceps', 'Haltère', true,
+          array['kickback-triceps']),
+        ('sdt-roumain-haltere', 'Soulevé de terre roumain, haltère à deux mains', 'Ischio-jambiers', 'Haltère', true,
+          array['sdt-une-jambe']),
+        ('squat-bulgare', 'Squat bulgare, pied arrière sur une chaise', 'Quadriceps et fessiers', 'Haltère', true,
+          array['fentes-arriere-goblet', 'step-up-haltere']),
+        ('pont-fessier-une-jambe', 'Pont fessier sur une jambe', 'Fessiers', 'Poids du corps', false,
+          array['pont-fessier-leste']),
+        ('developpe-sol-un-bras', 'Développé au sol un bras', 'Pectoraux', 'Haltère', true,
+          array['pompes']),
+        ('pullover-sol', 'Pull-over au sol, haltère à deux mains', 'Dos', 'Haltère', true,
+          array['rowing-un-bras']),
+        ('oiseau-un-bras', 'Oiseau un bras, buste penché', 'Arrière d''épaules', 'Haltère', true,
+          '{}'::text[]),
+        ('curl-un-bras', 'Curl un bras', 'Biceps', 'Haltère', true,
+          array['curl-marteau-un-bras']),
+        -- Remplaçants et variantes (hors programme)
+        ('pompes-inclinees', 'Pompes, mains sur une chaise', 'Pectoraux', 'Poids du corps', false, '{}'::text[]),
+        ('pompes-pieds-sureleves', 'Pompes, pieds sur une chaise', 'Pectoraux', 'Poids du corps', false, '{}'::text[]),
+        ('squat-sumo-haltere', 'Squat sumo, haltère entre les jambes', 'Quadriceps et fessiers', 'Haltère', true, '{}'::text[]),
+        ('step-up-haltere', 'Montée sur une marche', 'Quadriceps et fessiers', 'Haltère', true, '{}'::text[]),
+        ('sdt-une-jambe', 'Soulevé de terre sur une jambe', 'Ischio-jambiers', 'Haltère', true, '{}'::text[]),
+        ('curl-marteau-un-bras', 'Curl marteau un bras', 'Biceps', 'Haltère', true, '{}'::text[]),
+        ('kickback-triceps', 'Kickback triceps', 'Triceps', 'Haltère', true, '{}'::text[]),
+        ('squat-poids-du-corps', 'Squat au poids du corps', 'Quadriceps', 'Poids du corps', false, '{}'::text[])
+    ) as e (slug, name, muscle_group, equipment, tracks_load, alternatives)
+    on conflict (user_id, slug) do nothing;
+
+    -- Version suivante, créée inactive : une seule version active à la fois (index unique
+    -- partiel), l'ancienne est désactivée avant que la nouvelle le soit.
+    select coalesce(max(version), 0) + 1 into v_version
+      from public.program_versions where user_id = u.user_id;
+
+    insert into public.program_versions (user_id, version, is_active, note)
+    values (
+      u.user_id, v_version, false,
+      'Programme maison 4 jours : un haltère réglable et le poids du corps. '
+      || 'Double progression : quand toutes les séries atteignent le haut de la fourchette, '
+      || 'passer à la charge suivante de l’haltère, ou à la variante plus dure au poids du corps. '
+      || 'Repos : 90 s sur les deux premiers exercices, 60 s ensuite.'
+    )
+    returning id into v_version_id;
+
+    insert into public.program_days (user_id, program_version_id, weekday, name, warmup, cooldown)
+    values
+      (u.user_id, v_version_id, 1, 'Bas du corps A', v_warmup_lower, v_cooldown_lower),
+      (u.user_id, v_version_id, 2, 'Haut du corps A', v_warmup_upper_a, v_cooldown_upper),
+      (u.user_id, v_version_id, 3, 'Bas du corps B', v_warmup_lower, v_cooldown_lower),
+      (u.user_id, v_version_id, 4, 'Haut du corps B', v_warmup_upper_b, v_cooldown_upper);
+
+    insert into public.program_exercises
+      (user_id, program_day_id, exercise_id, position, target_sets, target_reps_min, target_reps_max, note)
+    select u.user_id, d.id, e.id, p.position, p.target_sets, p.reps_min, p.reps_max, p.note
+    from (
+      values
+        (1, 1, 'squat-goblet', 4, 8, 12, null),
+        (1, 2, 'fentes-arriere-goblet', 3, 8, 12, 'Par jambe'),
+        (1, 3, 'pont-fessier-leste', 3, 10, 15, null),
+        (1, 4, 'mollets-une-jambe', 3, 12, 20, 'Par jambe'),
+        (1, 5, 'gainage-planche', 3, 30, 45, null),
+        (2, 1, 'pompes', 4, 8, 15, null),
+        (2, 2, 'rowing-un-bras', 3, 8, 12, 'Par bras'),
+        (2, 3, 'developpe-epaules-un-bras', 3, 8, 12, 'Par bras'),
+        (2, 4, 'elevation-laterale-un-bras', 3, 12, 15, 'Par bras'),
+        (2, 5, 'extension-triceps-deux-mains', 3, 10, 15, null),
+        (3, 1, 'sdt-roumain-haltere', 4, 8, 12, null),
+        (3, 2, 'squat-bulgare', 3, 8, 12, 'Par jambe'),
+        (3, 3, 'pont-fessier-une-jambe', 3, 10, 15, 'Par jambe'),
+        (3, 4, 'gainage-lateral', 3, 30, 45, 'Par côté'),
+        (3, 5, 'releve-de-jambes', 3, 10, 15, null),
+        (4, 1, 'rowing-un-bras', 4, 8, 12, 'Par bras'),
+        (4, 2, 'developpe-sol-un-bras', 3, 8, 12, 'Par bras'),
+        (4, 3, 'pullover-sol', 3, 10, 15, null),
+        (4, 4, 'oiseau-un-bras', 3, 12, 15, 'Par bras'),
+        (4, 5, 'curl-un-bras', 3, 10, 12, 'Par bras')
+    ) as p (weekday, position, slug, target_sets, reps_min, reps_max, note)
+    join public.program_days d
+      on d.program_version_id = v_version_id and d.weekday = p.weekday
+    join public.exercises e
+      on e.user_id = u.user_id and e.slug = p.slug;
+
+    -- Un exercice de la version 1 absent du catalogue ferait une ligne de moins sans bruit :
+    -- mieux vaut que la migration échoue entière.
+    get diagnostics v_count = row_count;
+    if v_count <> 20 then
+      raise exception 'Programme maison incomplet : % exercices sur 20.', v_count;
+    end if;
+
+    update public.program_versions set is_active = false
+      where user_id = u.user_id and is_active;
+    update public.program_versions set is_active = true
+      where id = v_version_id;
+
+    -- Le matériel de la maison ; les charges de l'haltère attendent la réponse de Brayan.
+    insert into public.profile (user_id) values (u.user_id)
+      on conflict (user_id) do nothing;
+    update public.profile
+      set available_equipment = array['Haltère', 'Poids du corps']
+      where user_id = u.user_id;
+  end loop;
+end;
+$data$;
