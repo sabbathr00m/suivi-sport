@@ -269,7 +269,7 @@ declare
     "minutes": 5,
     "steps": [
       { "label": "Quadriceps, pied arrière sur le canapé", "dose": "30 s par jambe", "guide": "etirement-quadriceps" },
-      { "label": "Arrière des cuisses, assis", "dose": "30 s", "guide": "etirement-ischios" },
+      { "label": "Arrière des cuisses, assis", "dose": "30 s par jambe", "guide": "etirement-ischios" },
       { "label": "Avant de la hanche, un genou au sol", "dose": "30 s par côté", "guide": "etirement-flechisseurs" },
       { "label": "Fessier, allongé", "dose": "30 s par côté", "guide": "etirement-fessier" },
       { "label": "Mollet contre un mur", "dose": "30 s par jambe", "guide": "etirement-mollet" }
@@ -375,6 +375,8 @@ begin
 
     insert into public.program_exercises
       (user_id, program_day_id, exercise_id, position, target_sets, target_reps_min, target_reps_max, note)
+    -- Un exercice présent deux jours (le rowing) y a la même cible : le suivi des séances, le bilan
+    -- et accept_proposal raisonnent par exercice, pas par jour.
     select u.user_id, d.id, e.id, p.position, p.target_sets, p.reps_min, p.reps_max, p.note
     from (
       values
@@ -384,7 +386,7 @@ begin
         (1, 4, 'mollets-une-jambe', 3, 12, 20, 'Par jambe'),
         (1, 5, 'gainage-planche', 3, 30, 45, null),
         (2, 1, 'pompes', 4, 8, 15, null),
-        (2, 2, 'rowing-un-bras', 3, 8, 12, 'Par bras'),
+        (2, 2, 'rowing-un-bras', 4, 8, 12, 'Par bras'),
         (2, 3, 'developpe-epaules-un-bras', 3, 8, 12, 'Par bras'),
         (2, 4, 'elevation-laterale-un-bras', 3, 12, 15, 'Par bras'),
         (2, 5, 'extension-triceps-deux-mains', 3, 10, 15, null),

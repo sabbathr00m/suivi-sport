@@ -104,7 +104,7 @@ photos livrés avec l'app, pas des données de Brayan.
   la valeur dit « charges de l'haltère » au lieu de « par pas de 2,5 kg » quand la liste est connue.
   La saisie au clavier accepte toute valeur > 0 (Brayan peut avoir ajouté un disque).
 - Haltère au maximum avec toutes les séries validées : sous le rappel « Dernière fois », la ligne
-  « Haltère au maximum : descente en 4 secondes et pause de 2 secondes en bas. »
+  « Haltère au maximum : descente en 4 secondes et pause de 2 secondes au point le plus dur. »
 
 ### 5.2 Fourchettes de répétitions
 
@@ -174,6 +174,9 @@ charges de l'haltère, douleurs). Règles :
   réutilisés tels quels.
 - Ordre et jours : 4 jours de rang 1 à 4, comme la version 1 ; la montée en charge (2, 3 puis 4
   séances par semaine depuis la première séance) ne change pas.
+- Un exercice présent deux jours y a exactement la même cible (séries, fourchette, note) : le suivi
+  des séances, le bilan et `accept_proposal` raisonnent par exercice, pas par jour. Le rowing un bras
+  passe donc à 4 × 8-12 les deux jours (relecture du 17/12).
 
 ### 5.5 bis Décisions prises après la relecture de la conception (choix de Claude)
 
@@ -190,12 +193,14 @@ charges de l'haltère, douleurs). Règles :
 - **Stagnation et double progression.** Rester trois séances à la même charge en gagnant des
   répétitions est la double progression, pas une stagnation. Le signal devient : trois séances de
   suite à la même charge, aucune validée, et pas plus de répétitions au total à la dernière qu'à la
-  première de la série. `LoadHistoryEntry` gagne `totalReps` (somme des répétitions de la séance).
+  première des trois dernières (un gain ancien ne couvre pas un plateau qui dure ; précisé après la
+  relecture du 17/12). `LoadHistoryEntry` gagne `totalReps` (somme des répétitions de la séance).
 - **Poids du corps au haut de la fourchette.** Quand toutes les séries de la dernière séance d'un
   exercice au poids du corps atteignent le haut de la fourchette, l'écran de séance affiche « Haut de
-  la fourchette atteint la dernière fois : passez à la variante plus dure. » La variante se lit dans
-  la fiche du mouvement (consigne de l'exercice). L'historique de la séance inclut pour cela les
-  séries sans charge (sans changer celui du bilan ni de Parcourir, qui les ignorent toujours).
+  la fourchette atteint la dernière fois : passez à la variante « Plus dur » de la fiche. » Chaque
+  fiche d'un exercice au poids du corps a une consigne « Plus dur : … ». Sans fourchette (cible fixe
+  de la version 1), pas de consigne. L'historique de la séance inclut pour cela les séries sans
+  charge (sans changer celui du bilan ni de Parcourir, qui les ignorent toujours).
 - **Ordre des séances.** La version 2 reprend l'ordre là où la version 1 s'est arrêtée (rang du
   dernier jour fait), comme aujourd'hui après une nouvelle version ; le verrou de 14 jours du bilan
   repart de son activation.
@@ -265,7 +270,7 @@ Repos : 90 s sur les deux premiers exercices, 60 s ensuite, sans pause entre les
 | | 4 | mollets-une-jambe | Mollets sur une jambe, sur une marche | 3 × 12-20 | Par jambe |
 | | 5 | gainage-planche | Gainage planche (v1) | 3 × 30-45 s | |
 | 2 Haut du corps A | 1 | pompes | Pompes (v1) | 4 × 8-15 | |
-| | 2 | rowing-un-bras | Rowing un bras, main sur une chaise | 3 × 8-12 | Par bras |
+| | 2 | rowing-un-bras | Rowing un bras, main sur une chaise | 4 × 8-12 | Par bras |
 | | 3 | developpe-epaules-un-bras | Développé épaules un bras, debout | 3 × 8-12 | Par bras |
 | | 4 | elevation-laterale-un-bras | Élévation latérale un bras | 3 × 12-15 | Par bras |
 | | 5 | extension-triceps-deux-mains | Extension triceps au-dessus de la tête | 3 × 10-15 | |
