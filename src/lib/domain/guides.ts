@@ -193,7 +193,7 @@ export const GUIDES: readonly Guide[] = [
     aliases: ['extension-triceps-nuque-haltere'],
     name: 'Extension triceps au-dessus de la tête',
     cues: [
-      'Tenez l’haltère à deux mains par un disque, bras tendus au-dessus de la tête.',
+      'Disques de l’haltère bien serrés, tenez-le à deux mains par un disque, bras tendus au-dessus de la tête.',
       'Descendez l’haltère derrière la tête en pliant seulement les coudes.',
       'Coudes serrés, pointés vers le plafond.',
       'Remontez jusqu’aux bras tendus, sans creuser le dos.',
@@ -215,7 +215,7 @@ export const GUIDES: readonly Guide[] = [
     name: 'Pull-over au sol, haltère à deux mains',
     photoNote: 'Sur la photo : allongé sur un banc ; à la maison, au sol, genoux pliés.',
     cues: [
-      'Allongé au sol, genoux pliés, l’haltère tenu à deux mains au-dessus de la poitrine.',
+      'Allongé au sol, genoux pliés, l’haltère aux disques bien serrés tenu à deux mains au-dessus de la poitrine.',
       'Bras presque tendus, descendez l’haltère derrière la tête en arc de cercle.',
       'Arrêtez-vous avant que le bas du dos ne se décolle du sol.',
       'Ramenez l’haltère au-dessus de la poitrine en serrant le dos.',

@@ -268,6 +268,15 @@ test('la question proposée part par « Envoyer », modifiée ou non, puis le ch
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
 })
 
+test('sans exercice ouvert, pas d’amorce « Remplacer cet exercice »', () => {
+  setHook({ exercise: null })
+
+  renderPanel({ ...context, exerciseId: null })
+
+  expect(screen.queryByRole('button', { name: 'Remplacer cet exercice' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Écart au repas' })).toBeInTheDocument()
+})
+
 test('sans question proposée, le champ est vide et les amorces restent', () => {
   renderPanel({ ...asked, exerciseId: 'ex-presse', draft: undefined })
 

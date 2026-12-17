@@ -47,6 +47,10 @@ export function ChatPanel({ context, title, onClose }: Props) {
   const alternatives = exercise?.alternatives ?? []
   // Une question proposée remplace les amorces.
   const showPrompts = context.kind === 'session' && messages.length === 0 && proposed === ''
+  // « Remplacer cet exercice » n'a de sens qu'avec un exercice ouvert.
+  const prompts = QUICK_PROMPTS.filter(
+    (prompt) => prompt !== 'Remplacer cet exercice' || (context.kind === 'session' && context.exerciseId !== null),
+  )
 
   return (
     <Sheet
@@ -92,7 +96,7 @@ export function ChatPanel({ context, title, onClose }: Props) {
 
       {showPrompts && (
         <ul className="assistant__choix">
-          {QUICK_PROMPTS.map((prompt) => (
+          {prompts.map((prompt) => (
             <li key={prompt}>
               <button type="button" className="choix" disabled={pending} onClick={() => submit(prompt)}>
                 {prompt}

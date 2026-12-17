@@ -17,6 +17,7 @@ test('la fiche du coach donne la double progression et les vraies charges de l�
   expect(COACH_SHEET).toContain('double progression')
   expect(COACH_SHEET).toContain('au haut de la fourchette')
   expect(COACH_SHEET).toContain('seules ses charges possibles existent')
+  expect(COACH_SHEET).toContain('90 secondes entre les séries des deux premiers exercices de la séance, 60 secondes ensuite')
   expect(COACH_SHEET).not.toContain('+2,5 kg dès qu’une séance est validée')
   expect(COACH_SHEET).not.toContain('en salle')
 })
