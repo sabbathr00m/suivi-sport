@@ -344,3 +344,34 @@ test('le matériel sans charges connues, ou les charges seules, sont dits tels q
   expect(loadsOnly).toContain('- Charges de l’haltère : 2,5 à 7,5 kg (2,5 ; 5 ; 7,5).')
   expect(loadsOnly).not.toContain('Matériel')
 })
+
+test('la consigne d’une ligne du programme (tempo, côté) est donnée au coach', () => {
+  const program = snapshot.program!
+  const withNote: CoachSnapshot = {
+    ...snapshot,
+    program: {
+      ...program,
+      days: [
+        {
+          name: 'Bas du corps A',
+          exercises: [
+            {
+              name: 'Goblet squat',
+              sets: 3,
+              repsMin: 12,
+              repsMax: 20,
+              unit: 'reps',
+              tracksLoad: true,
+              lastLoadKg: 9,
+              note: 'Lentes, descente en 3 s',
+            },
+          ],
+        },
+      ],
+    },
+  }
+
+  expect(describeCoach(withNote)).toContain(
+    'Bas du corps A : Goblet squat 3 × 12-20 (Lentes, descente en 3 s), dernière charge 9 kg.',
+  )
+})

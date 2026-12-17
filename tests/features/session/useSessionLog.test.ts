@@ -177,6 +177,22 @@ test('à la charge la plus lourde mais une série manquée : ni charge ni consig
   expect(result.current.day!.exercises[0]).toMatchObject({ suggestedLoad: null, progressionCue: null })
 })
 
+test('au maximum validé, une hausse de volume du bilan garde la consigne de tempo', async () => {
+  // Le bilan a relevé la cible : la séance validée au maximum ne l’est plus face à la nouvelle,
+  // mais elle l’était face à la sienne. La descente lente continue.
+  homeDay([goblet])
+  api.fetchLoadHistory.mockResolvedValue({
+    goblet: [
+      { load: 20, allRepsCompleted: false, validatedThen: true },
+      { load: 20, allRepsCompleted: false, validatedThen: false },
+    ],
+  })
+
+  const { result } = await ready()
+
+  expect(result.current.day!.exercises[0]).toMatchObject({ suggestedLoad: null, progressionCue: 'dumbbell-max' })
+})
+
 test('une charge fixée par une proposition acceptée l’emporte sur l’haltère', async () => {
   homeDay([{ ...goblet, targetLoadKg: 10 }])
   api.fetchLoadHistory.mockResolvedValue({

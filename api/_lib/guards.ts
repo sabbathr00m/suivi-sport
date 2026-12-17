@@ -43,6 +43,10 @@ export type ProgramExerciseInfo = {
   targetReps: number
   /** Charge de la dernière séance, ou `null` si l'exercice n'a jamais été fait. */
   lastLoadKg: number | null
+  /** Bas de la fourchette de répétitions, quand on le connaît. */
+  targetRepsMin?: number
+  /** Consigne de la ligne du programme (« Par bras », « Lentes, descente en 3 s »…), s'il y en a une. */
+  note?: string | null
 }
 
 /** Ce que les garde-fous lisent en base : jamais ce que le client ou le modèle affirment. */

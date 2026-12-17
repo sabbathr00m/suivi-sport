@@ -9,6 +9,11 @@ export type LoadHistoryEntry = {
   versionCreatedAt?: string
   /** Répétitions (ou secondes) de toutes les séries de la séance, quand on les connaît. */
   totalReps?: number
+  /**
+   * Séance validée face à la cible de sa propre version du programme, quand on la connaît.
+   * `allRepsCompleted` juge face à la cible d'aujourd'hui, qu'une proposition de volume a pu relever.
+   */
+  validatedThen?: boolean
 }
 
 /**
@@ -92,7 +97,11 @@ export function stepLoad(
 export type LoadSuggestion = {
   /** Charge à proposer pour la prochaine séance, ou `null`. */
   load: number | null
-  /** La dernière séance est validée à la charge la plus lourde de l'haltère : plus rien au-dessus. */
+  /**
+   * L'haltère est au maximum : la dernière séance est à sa charge la plus lourde, et une séance à
+   * cette charge a été validée, face à la cible de sa propre version (une hausse de volume venue
+   * ensuite ne l'efface pas). Plus rien au-dessus : la consigne de tempo prend le relais.
+   */
   atMax: boolean
 }
 
@@ -108,7 +117,14 @@ export function suggestLoad(
   const list = possibleLoads(equipment, dumbbellLoads)
   if (list.length === 0) return { load: nextLoad(history, loadStep(equipment)), atMax: false }
   const last = history.at(-1)
-  if (!last || !last.allRepsCompleted) return { load: null, atMax: false }
+  if (!last) return { load: null, atMax: false }
+  // Une fois le maximum validé, la consigne reste : la descente lente qu'elle demande fait d'abord
+  // perdre des répétitions, et la séance suivante, non validée, ne doit pas l'effacer. Le bilan
+  // relève ensuite le volume : la validation se juge alors face à la cible de sa propre séance.
+  const max = list[list.length - 1]
+  const atMax =
+    last.load >= max && history.some((entry) => entry.load >= max && (entry.validatedThen ?? entry.allRepsCompleted))
+  if (!last.allRepsCompleted) return { load: null, atMax }
   const next = list.find((value) => value > last.load)
   return next === undefined ? { load: null, atMax: true } : { load: next, atMax: false }
 }

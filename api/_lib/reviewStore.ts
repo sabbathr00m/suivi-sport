@@ -143,7 +143,7 @@ export function reviewStoreFrom(db: SupabaseClient<Database>): ReviewStore {
 
       const days = await db
         .from('program_days')
-        .select('program_exercises(exercise_id, target_sets, target_reps_max)')
+        .select('program_exercises(exercise_id, target_sets, target_reps_min, target_reps_max, note)')
         .eq('program_version_id', version.data.id)
       if (days.error) throw days.error
       const rows = days.data.flatMap((day) => day.program_exercises)
@@ -164,7 +164,9 @@ export function reviewStoreFrom(db: SupabaseClient<Database>): ReviewStore {
             unit: exercise.unit,
             targetSets: row.target_sets,
             targetReps: row.target_reps_max,
+            targetRepsMin: row.target_reps_min,
             lastLoadKg: loads.get(row.exercise_id) ?? null,
+            note: row.note,
           },
         ]
       })

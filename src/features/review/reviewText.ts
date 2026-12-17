@@ -93,8 +93,14 @@ export function workoutLabel(kind: string): string {
 export function signalText(signal: Signal): string {
   switch (signal.kind) {
     case 'stagnation': {
-      const { exercise, sessions, loadKg } = signal.detail
-      return `${exercise} : ${sessions} séances de suite à ${formatNumber(loadKg)} kg sans valider`
+      const { exercise, sessions, loadKg, atDumbbellMax } = signal.detail
+      const atMax = atDumbbellMax ? ', avec la descente lente' : ''
+      return `${exercise} : ${sessions} séances de suite à ${formatNumber(loadKg)} kg sans valider${atMax}`
+    }
+    case 'dumbbell_max': {
+      // L'haltère ne monte plus : le bilan peut ajouter du volume.
+      const { exercise, loadKg, validatedSessions } = signal.detail
+      return `${exercise} : ${formatNumber(loadKg)} kg validés ${validatedSessions} fois, le maximum de l’haltère`
     }
     case 'protein_deficit': {
       const { missedDays, loggedDays } = signal.detail

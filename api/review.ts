@@ -33,6 +33,8 @@ const RULES = `Bilan hebdomadaire. Vous êtes le coach de Brayan, qui reprend la
 Forme d’une proposition :
 - kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse. Pour un exercice à l’haltère, la charge est l’une des charges possibles de l’haltère, données avec le programme : un palier plus bas plutôt que 10 %.
 - kind "volume" : nouvelles séries et répétitions cibles, dans change.sets et change.reps (des secondes pour un gainage). change.reps est le haut de la fourchette ; le bas suit en gardant le même écart.
+- Haltère au maximum (signal « Haltère au maximum ») : la charge ne peut plus monter, l’exercice progresse par le volume. Proposez un "volume" sur cet exercice : le haut de la fourchette relevé de 4 ou 5 répétitions (30 au plus), séries inchangées ; quand il est déjà à 25 ou plus, une série de plus (6 au plus), répétitions inchangées.
+- Une stagnation à la charge la plus lourde de l’haltère, déjà validée (le signal le précise), vient de la descente lente demandée ensuite : ne proposez pas de charge plus basse, qui effacerait cette consigne de l’écran ; proposez plutôt une série de plus, ou rien.
 - kind "protein_target" : nouvelle cible quotidienne de protéines en grammes, dans change.grams, avec target "protein".
 - kind "exercise_swap" : remplacer un exercice par l’un de ses remplaçants permis, dans change.replacementSlug.
 - target : l’identifiant d’un exercice du programme actif, ou "protein".
@@ -102,8 +104,16 @@ function systemPrompt(guard: GuardContext, history: ProposalRecord[], signals: S
 function describeSignal(signal: Signal): string {
   switch (signal.kind) {
     case 'stagnation': {
-      const { exercise, slug, sessions, loadKg, since } = signal.detail
-      return `Stagnation : ${exercise} (${slug}), ${sessions} séances de suite à ${fr(loadKg)} kg sans valider toutes les séries, depuis le ${longDay(since)}.`
+      const { exercise, slug, sessions, loadKg, since, atDumbbellMax } = signal.detail
+      const atMax = atDumbbellMax
+        ? ' C’est la charge la plus lourde de l’haltère, déjà validée : la descente lente est en cours.'
+        : ''
+      return `Stagnation : ${exercise} (${slug}), ${sessions} séances de suite à ${fr(loadKg)} kg sans valider toutes les séries, depuis le ${longDay(since)}.${atMax}`
+    }
+    case 'dumbbell_max': {
+      const { exercise, slug, loadKg, validatedSessions, totalReps } = signal.detail
+      const reps = totalReps === undefined ? '' : ` (${totalReps} répétitions au total à la dernière)`
+      return `Haltère au maximum : ${exercise} (${slug}), ${validatedSessions} séances validées à ${fr(loadKg)} kg, la charge la plus lourde de l’haltère, dont la dernière${reps}.`
     }
     // Période du bilan (décision du 30/11/2026) : la dernière semaine complète, du lundi au
     // dimanche ; l'assiduité, sur les deux dernières, face aux objectifs de séances.
@@ -163,6 +173,9 @@ function describeHealth(health: HealthStats): string[] {
 function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext): string {
   const { sessions, protein, weight, waist } = summary
   const equipment = describeEquipment({ available: guard.availableEquipment, dumbbellLoads: guard.dumbbellLoads })
+  // Un exercice qui revient deux jours (le rowing, les pompes du programme maison) a la même cible :
+  // une ligne suffit, sinon le modèle croirait à deux exercices.
+  const program = [...new Map(guard.program.map((exercise) => [exercise.slug, exercise])).values()]
   const lines = [
     `Période : du ${longDay(summary.from)} au ${longDay(summary.to)}.`,
     '',
@@ -181,14 +194,21 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
     ...(summary.health ? describeHealth(summary.health) : []),
     '',
     `Programme actif, en place depuis le ${longDay(guard.programSince)} :`,
-    ...guard.program.map((exercise) => {
+    ...program.map((exercise) => {
       const unit = exercise.unit === 'seconds' ? ' s' : ''
       const load = !exercise.tracksLoad
         ? 'sans charge'
         : exercise.lastLoadKg === null
           ? 'jamais fait'
           : `dernière charge ${fr(exercise.lastLoadKg)} kg`
-      return `- ${exercise.slug} : ${exercise.name} (${exercise.equipment}), ${exercise.targetSets} × ${exercise.targetReps}${unit}, ${load}`
+      // La fourchette entière, et la consigne de la ligne (tempo, côté) : 3 × 20 à 9 kg ne se juge
+      // pas de la même façon avec une descente en 3 s (relecture du 17/12/2026).
+      const reps =
+        exercise.targetRepsMin !== undefined && exercise.targetRepsMin < exercise.targetReps
+          ? `${exercise.targetRepsMin}-${exercise.targetReps}`
+          : `${exercise.targetReps}`
+      const note = exercise.note ? ` (${exercise.note})` : ''
+      return `- ${exercise.slug} : ${exercise.name} (${exercise.equipment}), ${exercise.targetSets} × ${reps}${unit}${note}, ${load}`
     }),
     // Le matériel de Brayan et les charges de son haltère (programme maison, 17/12/2026).
     ...(equipment === null ? [] : [equipment]),
@@ -200,7 +220,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
   if (!beginner) {
     lines.push(
       'Remplaçants permis :',
-      ...guard.program.map(
+      ...program.map(
         (exercise) =>
           `- ${exercise.slug} → ${swapCandidates(exercise.slug, guard)
             .map((candidate) => candidate.slug)

@@ -90,3 +90,23 @@ test('avec l’option, une séance chargée garde sa charge et ignore ses série
 
   expect(history.presse).toEqual([{ day: '2026-11-09', load: 40, allRepsCompleted: false, totalReps: 10 }])
 })
+
+test('une séance porte aussi sa validation face à la cible de sa propre version, quand on la connaît', () => {
+  const own = { targetSets: 2, targetReps: 8 }
+  const history = summarizeHistory(
+    [
+      { exerciseId: 'presse', sessionDate: '2026-11-02', loadKg: 40, reps: 8, sessionTarget: own },
+      { exerciseId: 'presse', sessionDate: '2026-11-02', loadKg: 40, reps: 8, sessionTarget: own },
+      { exerciseId: 'presse', sessionDate: '2026-11-09', loadKg: 40, reps: 8 },
+      { exerciseId: 'presse', sessionDate: '2026-11-09', loadKg: 40, reps: 8 },
+    ],
+    targets,
+  )
+
+  // Face à la cible d’aujourd’hui (2 × 10), aucune n’est validée ; face à la sienne (2 × 8), la
+  // première l’est. Sans cible connue, rien n’est dit.
+  expect(history.presse).toEqual([
+    { day: '2026-11-02', load: 40, allRepsCompleted: false, validatedThen: true, totalReps: 16 },
+    { day: '2026-11-09', load: 40, allRepsCompleted: false, totalReps: 16 },
+  ])
+})

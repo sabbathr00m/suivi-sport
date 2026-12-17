@@ -96,7 +96,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
           db
             .from('program_days')
             .select(
-              'name, weekday, program_versions!inner(created_at, is_active), program_exercises(position, target_sets, target_reps_min, target_reps_max, exercise_id, exercises(name, tracks_load, unit))',
+              'name, weekday, program_versions!inner(created_at, is_active), program_exercises(position, target_sets, target_reps_min, target_reps_max, note, exercise_id, exercises(name, tracks_load, unit))',
             )
             .eq('program_versions.is_active', true)
             .order('weekday'),
@@ -260,6 +260,7 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
                               unit: exercise.exercises.unit,
                               tracksLoad: exercise.exercises.tracks_load,
                               lastLoadKg: loads.get(exercise.exercise_id) ?? null,
+                              note: exercise.note,
                             },
                           ]
                         : [],

@@ -1,8 +1,8 @@
 import type { Routine } from '../../lib/domain/routines'
 
 /**
- * Consigne de progression sous l'exercice : `'dumbbell-max'`, la dernière séance est validée à la
- * charge la plus lourde de l'haltère ; `'bodyweight-top'`, un exercice au poids du corps validé en
+ * Consigne de progression sous l'exercice : `'dumbbell-max'`, la dernière séance est à la charge la
+ * plus lourde de l'haltère, déjà validée une fois (`suggestLoad`) ; `'bodyweight-top'`, un exercice au poids du corps validé en
  * haut de la fourchette à la dernière séance.
  */
 export type ProgressionCue = 'dumbbell-max' | 'bodyweight-top'

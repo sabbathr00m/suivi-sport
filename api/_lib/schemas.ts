@@ -101,6 +101,17 @@ const SignalSchema = z.discriminatedUnion('kind', [
       loadKg: z.number().min(0).max(1000),
       sessions: count,
       since: day,
+      atDumbbellMax: z.boolean().optional(),
+    }),
+  }),
+  z.object({
+    kind: z.literal('dumbbell_max'),
+    detail: z.object({
+      slug,
+      exercise: z.string().max(120),
+      loadKg: z.number().min(0).max(1000),
+      validatedSessions: count,
+      totalReps: z.int().min(0).max(10_000).optional(),
     }),
   }),
   z.object({

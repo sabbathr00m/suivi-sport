@@ -59,6 +59,17 @@ const db = vi.hoisted(() => {
       })),
     }))
 
+  /** Lignes de chaque version du programme, comme les lit fetchLoadHistory pour la cible de chaque séance. */
+  const programExerciseRows = (): Row[] =>
+    state.programDays.flatMap((day) =>
+      day.exercises.map((exercise) => ({
+        program_day_id: day.id,
+        exercise_id: exercise.exerciseId,
+        target_sets: exercise.targetSets,
+        target_reps_max: exercise.targetReps,
+      })),
+    )
+
   const sessionRows = (): Row[] =>
     [...state.sessions.values()].map((session) => ({
       session_date: session.day,
@@ -93,7 +104,7 @@ const db = vi.hoisted(() => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     const table = url.pathname.split('/').at(-1)
     let rows =
-      table === 'profile' ? [] : table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : table === 'session_sets' ? setRows() : null
+      table === 'profile' ? [] : table === 'program_days' ? programDayRows() : table === 'sessions' ? sessionRows() : table === 'session_sets' ? setRows() : table === 'program_exercises' ? programExerciseRows() : null
     if (!rows) return Response.json({ message: `Table inattendue : ${table}` }, { status: 500 })
     for (const [column, condition] of url.searchParams) {
       if (['select', 'order', 'limit', 'offset'].includes(column)) continue

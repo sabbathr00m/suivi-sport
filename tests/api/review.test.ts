@@ -701,3 +701,67 @@ test('une charge de l’haltère deux paliers plus haut est écartée par le cod
 
   expect(body.proposals).toMatchObject([{ kind: 'load', target: 'squat-goblet', change: { loadKg: 6 } }])
 })
+
+test('haltère au maximum : le signal déclenche le bilan, décrit au modèle, et une hausse de volume passe', async () => {
+  const atMax: Signal = {
+    kind: 'dumbbell_max',
+    detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 12, validatedSessions: 2, totalReps: 50 },
+  }
+  const more: Proposal = {
+    kind: 'volume',
+    target: 'squat-goblet',
+    change: { sets: 4, reps: 17 },
+    rationale: 'Deux séances validées à 12 kg, la charge la plus lourde.',
+  }
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [more] }))
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  const { status, body } = await review({ signals: [atMax], summary })
+
+  expect(status).toBe(200)
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages[0].content).toContain(
+    'Haltère au maximum : Goblet squat (squat-goblet), 2 séances validées à 12 kg, la charge la plus lourde de l’haltère, dont la dernière (50 répétitions au total à la dernière).',
+  )
+  expect(request.system).toContain('Haltère au maximum (signal « Haltère au maximum »)')
+  expect(request.system).not.toContain('ne proposez aucun ajustement')
+  expect(body.proposals).toMatchObject([{ kind: 'volume', target: 'squat-goblet', change: { sets: 4, reps: 17 } }])
+})
+
+test('une stagnation au maximum déjà validé de l’haltère est dite au modèle', async () => {
+  const tempo: Signal = {
+    kind: 'stagnation',
+    detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 12, sessions: 3, since: '2026-11-30', atDumbbellMax: true },
+  }
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review({ signals: [tempo], summary })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.messages[0].content).toContain('C’est la charge la plus lourde de l’haltère, déjà validée : la descente lente est en cours.')
+  expect(request.system).toContain('ne proposez pas de charge plus basse')
+})
+
+test('le modèle voit la fourchette et la consigne de chaque ligne, et un exercice de deux jours une seule fois', async () => {
+  const base = homeGuard()
+  const rowing = {
+    ...base.program[0],
+    slug: 'rowing-un-bras',
+    name: 'Rowing un bras',
+    muscleGroup: 'Dos',
+    targetSets: 3,
+    targetReps: 20,
+    targetRepsMin: 12,
+    note: 'Par bras, 1 s de pause en haut',
+  }
+  store = memoryStore({ guard: { ...base, program: [...base.program, rowing, rowing] } })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review()
+
+  const content = anthropic.callModel.mock.calls[0][1].messages[0].content as string
+  const line = '- rowing-un-bras : Rowing un bras (Haltère), 3 × 12-20 (Par bras, 1 s de pause en haut), dernière charge 8 kg'
+  expect(content.split('\n').filter((row) => row === line)).toHaveLength(1)
+})

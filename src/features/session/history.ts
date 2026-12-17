@@ -9,6 +9,11 @@ export type PastSet = {
   performedAt?: string
   /** Instant (ISO) où la version du programme de sa séance a pris effet, quand on le connaît. */
   versionCreatedAt?: string
+  /**
+   * Cible de l'exercice dans la version du programme de sa séance, quand on la connaît : une
+   * proposition de volume relève la cible d'aujourd'hui, pas celle des séances déjà faites.
+   */
+  sessionTarget?: { targetSets: number; targetReps: number }
 }
 
 export type ExerciseTargets = Record<string, { targetSets: number; targetReps: number }>
@@ -44,7 +49,9 @@ export type SummaryOptions = {
  * Résume les séries passées en une entrée par séance et par exercice, en ordre
  * chronologique. La charge retenue est la plus lourde de la séance ; la séance est
  * validée quand elle compte au moins les séries prévues, toutes à la cible de reps
- * (le haut de la fourchette). Une série sans charge ne compte pas dans une séance chargée.
+ * (le haut de la fourchette) d'aujourd'hui ; `validatedThen` dit la même chose face à la cible de
+ * sa propre version, quand les séries la portent. Une série sans charge ne compte pas dans une
+ * séance chargée.
  */
 export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets, options: SummaryOptions = {}): LoadHistory {
   const bySession = new Map<string, PastSet[]>()
@@ -68,6 +75,13 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets, opti
       target !== undefined &&
       sessionSets.length >= target.targetSets &&
       sessionSets.every((set) => set.reps >= target.targetReps)
+    // Face à la cible de sa propre version, quand on la connaît : « le maximum de l'haltère a été
+    // validé » ne doit pas s'effacer parce qu'un bilan a relevé la cible depuis (relecture du 17/12).
+    const own = sessionSets[0].sessionTarget
+    const validatedThen =
+      own === undefined
+        ? undefined
+        : sessionSets.length >= own.targetSets && sessionSets.every((set) => set.reps >= own.targetReps)
 
     history[exerciseId] = [
       ...(history[exerciseId] ?? []),
@@ -75,6 +89,7 @@ export function summarizeHistory(sets: PastSet[], targets: ExerciseTargets, opti
         day: sessionDate,
         load: Math.max(...sessionSets.map((set) => set.loadKg ?? 0)),
         allRepsCompleted,
+        ...(validatedThen === undefined ? {} : { validatedThen }),
         totalReps: sessionSets.reduce((total, set) => total + set.reps, 0),
         ...timesOf(sessionSets),
       },

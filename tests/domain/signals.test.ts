@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import {
   detectSignals,
   morningTrend,
+  TRIGGER_SIGNALS,
   type ExerciseHistory,
   type NutritionRecord,
   type SessionRecord,
@@ -407,3 +408,150 @@ test('morningTrend : quatre pesées hebdomadaires sur trois semaines, ou 18 jour
   expect(morningTrend(daily(19))).toBeLessThan(0)
 })
 
+
+// --- Haltère au maximum (relecture du 17/12/2026) : la charge ne monte plus, le volume prend le relais ---
+
+const atNine = (
+  ...entries: [day: string, load: number, validated: boolean, totalReps?: number][]
+): ExerciseHistory => ({
+  slug: 'squat-goblet',
+  name: 'Goblet squat',
+  maxLoadKg: 9,
+  entries: entries.map(([day, load, allRepsCompleted, totalReps]) => ({
+    day,
+    load,
+    allRepsCompleted,
+    ...(totalReps === undefined ? {} : { totalReps }),
+  })),
+})
+
+test('deux séances validées à la charge la plus lourde de l’haltère, la dernière comprise : signal', () => {
+  const signals = detectSignals(
+    input({ exercises: [atNine(['2026-12-03', 9, true, 60], ['2026-12-10', 9, false, 48], ['2026-12-17', 9, true, 62])] }),
+  )
+
+  expect(signals).toEqual([
+    {
+      kind: 'dumbbell_max',
+      detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 9, validatedSessions: 2, totalReps: 62 },
+    },
+  ])
+})
+
+test('haltère au maximum : une seule séance validée, ou la dernière manquée, ou sous le maximum : rien', () => {
+  expect(kinds({ exercises: [atNine(['2026-12-10', 9, false], ['2026-12-17', 9, true])] })).toEqual([])
+  expect(kinds({ exercises: [atNine(['2026-12-03', 9, true], ['2026-12-10', 9, true], ['2026-12-17', 9, false])] })).toEqual([])
+  expect(kinds({ exercises: [atNine(['2026-12-10', 7, true], ['2026-12-17', 7, true])] })).toEqual([])
+  // Charges de l’haltère inconnues, ou autre matériel : pas de maximum.
+  const unknown = { ...atNine(['2026-12-10', 9, true], ['2026-12-17', 9, true]), maxLoadKg: undefined }
+  expect(kinds({ exercises: [unknown] })).toEqual([])
+})
+
+test('haltère au maximum : une dernière séance de plus de deux semaines n’est plus signalée', () => {
+  expect(kinds({ exercises: [atNine(['2026-11-26', 9, true], ['2026-12-03', 9, true])] })).toEqual([])
+})
+
+test('le signal « haltère au maximum » déclenche les propositions du bilan', () => {
+  expect(TRIGGER_SIGNALS).toContain('dumbbell_max')
+})
+
+test('une stagnation au maximum de l’haltère, déjà validé, le dit au bilan', () => {
+  const signals = detectSignals(
+    input({
+      exercises: [
+        atNine(
+          ['2026-11-26', 9, true, 60],
+          ['2026-12-03', 9, false, 45],
+          ['2026-12-10', 9, false, 47],
+          ['2026-12-17', 9, false, 45],
+        ),
+      ],
+    }),
+  )
+
+  expect(signals).toEqual([
+    {
+      kind: 'stagnation',
+      detail: {
+        slug: 'squat-goblet',
+        exercise: 'Goblet squat',
+        loadKg: 9,
+        sessions: 3,
+        since: '2026-12-03',
+        atDumbbellMax: true,
+      },
+    },
+  ])
+})
+
+test('une stagnation au maximum jamais validé reste une stagnation ordinaire', () => {
+  const signals = detectSignals(
+    input({ exercises: [atNine(['2026-12-03', 9, false, 45], ['2026-12-10', 9, false, 44], ['2026-12-17', 9, false, 45])] }),
+  )
+
+  expect(signals).toMatchObject([{ kind: 'stagnation', detail: { loadKg: 9, sessions: 3 } }])
+  expect(signals[0].kind === 'stagnation' && signals[0].detail.atDumbbellMax).toBeFalsy()
+})
+
+// Une hausse de volume relève la cible d’aujourd’hui : une séance validée sous sa propre version le
+// reste (validatedThen), dans la série comme pour la mention « au maximum » (relecture du 17/12/2026).
+const raisedAtNine = (
+  ...entries: [day: string, validatedThen: boolean, totalReps: number][]
+): ExerciseHistory => ({
+  slug: 'squat-goblet',
+  name: 'Goblet squat',
+  maxLoadKg: 9,
+  entries: entries.map(([day, validatedThen, totalReps]) => ({
+    day,
+    load: 9,
+    allRepsCompleted: false,
+    validatedThen,
+    totalReps,
+  })),
+})
+
+test('après une hausse de volume, les séances validées sous l’ancienne cible ne font pas une stagnation', () => {
+  // Validées à 3 × 20, puis la cible passe à 3 × 25 : deux séances depuis, sans la valider.
+  expect(
+    kinds({ exercises: [raisedAtNine(['2026-11-30', true, 60], ['2026-12-07', true, 60], ['2026-12-14', false, 60], ['2026-12-17', false, 59])] }),
+  ).toEqual([])
+})
+
+test('après une hausse de volume, une stagnation au maximum garde sa mention', () => {
+  const signals = detectSignals(
+    input({
+      exercises: [
+        raisedAtNine(
+          ['2026-11-23', true, 60],
+          ['2026-11-30', true, 60],
+          ['2026-12-07', false, 60],
+          ['2026-12-14', false, 58],
+          ['2026-12-17', false, 60],
+        ),
+      ],
+    }),
+  )
+
+  expect(signals).toEqual([
+    {
+      kind: 'stagnation',
+      detail: {
+        slug: 'squat-goblet',
+        exercise: 'Goblet squat',
+        loadKg: 9,
+        sessions: 3,
+        since: '2026-12-07',
+        atDumbbellMax: true,
+      },
+    },
+  ])
+})
+
+test('le maximum validé avant les six semaines du bilan garde la mention « au maximum »', () => {
+  // La séance validée est sortie de la fenêtre ; l’historique plus long le dit (maxValidated).
+  const plateau = { ...atNine(['2026-12-03', 9, false, 48], ['2026-12-10', 9, false, 47], ['2026-12-17', 9, false, 48]), maxValidated: true }
+
+  expect(detectSignals(input({ exercises: [plateau] }))).toMatchObject([
+    { kind: 'stagnation', detail: { loadKg: 9, sessions: 3, atDumbbellMax: true } },
+  ])
+})

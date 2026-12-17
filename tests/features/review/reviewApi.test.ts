@@ -75,6 +75,69 @@ test('un exercice présent deux jours n’entre qu’une fois dans le bilan (row
   expect(data.exercises.map((exercise) => exercise.slug)).toEqual(['rowing-un-bras'])
 })
 
+test('un exercice à l’haltère unique porte la charge la plus lourde de l’haltère ; les autres, non', async () => {
+  const goblet = { id: 'goblet', slug: 'squat-goblet', name: 'Goblet squat', tracks_load: true, equipment: 'Haltère' }
+  const presse = { id: 'presse', slug: 'presse-cuisses', name: 'Presse à cuisses', tracks_load: true, equipment: 'Machine' }
+  backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: ['1.00', '3.00', '5.00', '7.00', '9.00'] }]
+  backend.tables.program_days = [
+    {
+      weekday: 1,
+      program_versions: { is_active: true },
+      program_exercises: [
+        { target_sets: 3, target_reps_max: 20, exercises: goblet },
+        { target_sets: 3, target_reps_max: 10, exercises: presse },
+      ],
+    },
+  ]
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.exercises.find((exercise) => exercise.slug === 'squat-goblet')?.maxLoadKg).toBe(9)
+  expect(data.exercises.find((exercise) => exercise.slug === 'presse-cuisses')).not.toHaveProperty('maxLoadKg')
+
+  // Charges de l’haltère inconnues : pas de maximum.
+  backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: [] }]
+  const { data: unknown } = await fetchReviewData(TODAY)
+  expect(unknown.exercises.find((exercise) => exercise.slug === 'squat-goblet')).not.toHaveProperty('maxLoadKg')
+})
+
+test('le bilan juge chaque séance face à la cible de sa version, et lit plus loin les séances au maximum', async () => {
+  const goblet = { id: 'goblet', slug: 'squat-goblet', name: 'Goblet squat', tracks_load: true, equipment: 'Haltère' }
+  backend.tables.profile = [{ protein_target_g: 120, dumbbell_loads: [1, 3, 5, 7, 9] }]
+  // Aujourd’hui 3 × 25 ; la séance du 14 décembre était sous la version d’avant, à 3 × 20.
+  backend.tables.program_days = [
+    { weekday: 1, program_versions: { is_active: true }, program_exercises: [{ target_sets: 3, target_reps_max: 25, exercises: goblet }] },
+  ]
+  backend.tables.session_sets = [1, 2, 3].map((set) => ({
+    exercise_id: 'goblet',
+    load_kg: 9,
+    reps: 20,
+    performed_at: `2026-12-14T17:0${set}:00+00:00`,
+    sessions: { session_date: '2026-12-14', program_day_id: 'jour-v2' },
+  }))
+  backend.tables.program_exercises = [
+    { program_day_id: 'jour-v2', exercise_id: 'goblet', target_sets: 3, target_reps_max: 20 },
+  ]
+
+  try {
+    const { data } = await fetchReviewData(TODAY)
+
+    const exercise = data.exercises.find((candidate) => candidate.slug === 'squat-goblet')
+    expect(exercise?.entries).toMatchObject([{ day: '2026-12-14', load: 9, allRepsCompleted: false, validatedThen: true }])
+    expect(exercise?.maxValidated).toBe(true)
+    // Les séances au maximum se lisent sans la borne des six semaines, à la charge la plus lourde.
+    const atMax = backend.requests.find(
+      (url) => url.pathname.endsWith('/session_sets') && url.searchParams.get('load_kg') === 'gte.9',
+    )
+    expect(atMax?.searchParams.get('sessions.session_date')).toBe(`lt.${TODAY}`)
+    expect(backend.requests.find((url) => url.pathname.endsWith('/program_exercises'))?.searchParams.get('program_day_id')).toBe(
+      'in.(jour-v2)',
+    )
+  } finally {
+    backend.tables.program_exercises = []
+  }
+})
+
 test('les données de la montre et la dernière synchronisation non vide sont lues', async () => {
   Object.assign(backend.tables, {
     health_daily: [{ day: '2026-12-20', metric: 'steps', value: 9000 }],

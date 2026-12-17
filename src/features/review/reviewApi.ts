@@ -5,6 +5,7 @@ import { isHourlyAutomation } from '../../lib/domain/health'
 import { HEALTH_METRICS, type HealthMetric } from '../../lib/domain/healthMetrics'
 import { addDays, parisDay, parisInstant } from '../../lib/domain/week'
 import { reviewPeriod, type ReviewData, type WeekStats } from '../../lib/domain/weeklyReview'
+import { SINGLE_DUMBBELL_EQUIPMENT } from '../../lib/domain/progression'
 import { mergeByDay, morningWeighIns, weighInOf } from '../../lib/domain/weight'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory } from '../session/history'
@@ -40,6 +41,19 @@ export const HEALTH_LOOKBACK_DAYS = 63
  */
 const SYNC_WINDOW = 100
 
+/**
+ * Séries lues au plus à la charge la plus lourde de l'haltère, les plus récentes d'abord : autant
+ * que l'historique de l'écran de séance (RECENT_SETS de sessionApi).
+ */
+const AT_MAX_SETS = 500
+
+/** Une lecture de plus après les autres : ses lignes, ou son erreur, comme les lectures groupées. */
+async function readOrThrow<Row>(query: PromiseLike<{ data: Row[] | null; error: unknown }>): Promise<Row[]> {
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
 const isHealthMetric = (metric: string): metric is HealthMetric =>
   (HEALTH_METRICS as readonly string[]).includes(metric)
 
@@ -73,18 +87,19 @@ export async function fetchReviewData(today: string): Promise<{
       .limit(SYNC_WINDOW),
   ])
   const [profile, program, sessions, sets, nutrition, measurements, weighIns, tapes, catalogue] = await Promise.all([
-    supabase.from('profile').select('protein_target_g').single(),
+    // Les charges de l'haltère : à la plus lourde, le signal « Haltère au maximum » (17/12/2026).
+    supabase.from('profile').select('protein_target_g, dumbbell_loads').single(),
     supabase
       .from('program_days')
       .select(
         `weekday, program_versions!inner(is_active),
-         program_exercises(target_sets, target_reps_min, target_reps_max, exercises(id, slug, name, tracks_load))`,
+         program_exercises(target_sets, target_reps_min, target_reps_max, exercises(id, slug, name, tracks_load, equipment))`,
       )
       .eq('program_versions.is_active', true),
     supabase.from('sessions').select('session_date, program_day_id, status'),
     supabase
       .from('session_sets')
-      .select('exercise_id, load_kg, reps, sessions!inner(session_date)')
+      .select('exercise_id, load_kg, reps, sessions!inner(session_date, program_day_id)')
       .gte('sessions.session_date', since)
       .lt('sessions.session_date', today)
       // PostgREST coupe à 1000 lignes : si la fenêtre en compte plus, ce sont les séries les
@@ -122,21 +137,77 @@ export async function fetchReviewData(today: string): Promise<{
   const nightsSync = syncs.data.find((row) => !isHourlyAutomation(row.automation))
 
   const programExercises = program.data.flatMap((day) => day.program_exercises)
+  // La charge la plus lourde de l'haltère unique, si l'on connaît ses charges possibles.
+  // Comme les autres lectures (sessionApi, loads.ts) : un numeric peut arriver en texte.
+  const possibleLoads = (profile.data.dumbbell_loads ?? []).map(Number).filter((load) => Number.isFinite(load) && load > 0)
+  const maxDumbbellLoad = possibleLoads.length === 0 ? null : Math.max(...possibleLoads)
   const targets = Object.fromEntries(
     programExercises.map((row) => [
       row.exercises.id,
       { targetSets: row.target_sets, targetReps: row.target_reps_max },
     ]),
   )
-  const history = summarizeHistory(
-    sets.data.map((row) => ({
-      exerciseId: row.exercise_id,
-      sessionDate: row.sessions.session_date,
-      loadKg: row.load_kg,
-      reps: row.reps,
-    })),
-    targets,
+
+  // Déjà validé au maximum de l'haltère ? L'écran de séance le juge sur ses 500 dernières séries
+  // (une vingtaine de semaines) : le bilan lit aussi loin les séances à cette charge, au lieu de ses
+  // six semaines, pour dire la même chose (relecture du 17/12/2026).
+  const dumbbellIds = [
+    ...new Set(
+      programExercises
+        .filter((row) => row.exercises.tracks_load && row.exercises.equipment === SINGLE_DUMBBELL_EQUIPMENT)
+        .map((row) => row.exercises.id),
+    ),
+  ]
+  const atMaxSets =
+    maxDumbbellLoad === null || dumbbellIds.length === 0
+      ? []
+      : await readOrThrow(
+          supabase
+            .from('session_sets')
+            .select('exercise_id, load_kg, reps, sessions!inner(session_date, program_day_id)')
+            .in('exercise_id', dumbbellIds)
+            .gte('load_kg', maxDumbbellLoad)
+            .lt('sessions.session_date', today)
+            .order('performed_at', { ascending: false })
+            .limit(AT_MAX_SETS),
+        )
+
+  // Chaque séance se juge aussi face à la cible de sa propre version : une hausse de volume ne
+  // change pas après coup une séance validée en une séance manquée (relecture du 17/12/2026).
+  const dayIds = [
+    ...new Set(
+      [...sets.data, ...atMaxSets].flatMap((row) => (row.sessions.program_day_id ? [row.sessions.program_day_id] : [])),
+    ),
+  ]
+  const lines =
+    dayIds.length === 0
+      ? []
+      : await readOrThrow(
+          supabase
+            .from('program_exercises')
+            .select('program_day_id, exercise_id, target_sets, target_reps_max')
+            .in('program_day_id', dayIds),
+        )
+  const sessionTargets = new Map(
+    lines.map((line) => [
+      `${line.program_day_id}|${line.exercise_id}`,
+      { targetSets: line.target_sets, targetReps: line.target_reps_max },
+    ]),
   )
+  const pastSets = (rows: typeof sets.data) =>
+    rows.map((row) => {
+      const dayId = row.sessions.program_day_id
+      const sessionTarget = dayId ? sessionTargets.get(`${dayId}|${row.exercise_id}`) : undefined
+      return {
+        exerciseId: row.exercise_id,
+        sessionDate: row.sessions.session_date,
+        loadKg: row.load_kg,
+        reps: row.reps,
+        ...(sessionTarget ? { sessionTarget } : {}),
+      }
+    })
+  const history = summarizeHistory(pastSets(sets.data), targets)
+  const atMaxHistory = summarizeHistory(pastSets(atMaxSets), targets)
 
   const data: ReviewData = {
     today,
@@ -155,6 +226,14 @@ export async function fetchReviewData(today: string): Promise<{
         slug: exercise.slug,
         name: exercise.name,
         entries: history[exercise.id] ?? [],
+        ...(exercise.equipment === SINGLE_DUMBBELL_EQUIPMENT && maxDumbbellLoad !== null
+          ? {
+              maxLoadKg: maxDumbbellLoad,
+              maxValidated: (atMaxHistory[exercise.id] ?? []).some(
+                (entry) => entry.load >= maxDumbbellLoad && (entry.validatedThen ?? entry.allRepsCompleted),
+              ),
+            }
+          : {}),
       })),
     nutrition: nutrition.data.map((row) => ({
       day: row.day,

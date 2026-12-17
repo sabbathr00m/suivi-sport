@@ -54,7 +54,7 @@ test('au-delà de 1000 séries en base, la dernière charge reste celle de la de
 test('la lecture de l historique est bornée par l application, pas seulement par le serveur', async () => {
   await fetchLoadHistory(targets, '2026-11-30')
 
-  const limit = backend.requests.at(-1)?.searchParams.get('limit')
+  const limit = backend.requests.findLast((url) => url.pathname.endsWith('/session_sets'))?.searchParams.get('limit')
   expect(limit).not.toBeNull()
   expect(Number(limit)).toBeLessThanOrEqual(MAX_ROWS)
 })
@@ -349,4 +349,32 @@ test('l’historique de la séance compte aussi les exercices au poids du corps,
   const history = await fetchLoadHistory({ planche: { targetSets: 3, targetReps: 45 } }, '2026-12-17')
 
   expect(history.planche).toMatchObject([{ day: '2026-12-14', load: 0, allRepsCompleted: true, totalReps: 135 }])
+})
+
+test('une séance validée sous la cible de sa version le reste après une hausse de volume', async () => {
+  // Validée à 3 × 20 sous la version d’alors ; la version d’aujourd’hui demande 3 × 25.
+  backend.tables.session_sets = [20, 20, 20].map((reps, index) => ({
+    exercise_id: 'squat-goblet',
+    load_kg: 9,
+    reps,
+    performed_at: `2026-12-14T17:0${index}:00+00:00`,
+    sessions: { session_date: '2026-12-14', program_day_id: 'jour-v2', program_days: null },
+  }))
+  backend.tables.program_exercises = [
+    { program_day_id: 'jour-v2', exercise_id: 'squat-goblet', target_sets: 3, target_reps_max: 20 },
+    { program_day_id: 'jour-v3', exercise_id: 'squat-goblet', target_sets: 3, target_reps_max: 25 },
+  ]
+
+  try {
+    const history = await fetchLoadHistory({ 'squat-goblet': { targetSets: 3, targetReps: 25 } }, '2026-12-17')
+
+    expect(history['squat-goblet']).toMatchObject([
+      { day: '2026-12-14', load: 9, allRepsCompleted: false, validatedThen: true, totalReps: 60 },
+    ])
+    expect(
+      backend.requests.find((url) => url.pathname.endsWith('/program_exercises'))?.searchParams.get('exercise_id'),
+    ).toBe('in.(squat-goblet)')
+  } finally {
+    backend.tables.program_exercises = []
+  }
 })

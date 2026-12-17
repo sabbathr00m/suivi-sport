@@ -247,28 +247,49 @@ export async function fetchLoadHistory(targets: ExerciseTargets, day: string): P
   const exerciseIds = Object.keys(targets)
   if (exerciseIds.length === 0) return {}
 
-  const { data, error } = await supabase
-    .from('session_sets')
-    // La version du programme de chaque séance : une charge fixée par une proposition vaut jusqu'à la
-    // première séance de la nouvelle version, pas jusqu'à la fin de celle commencée avant (useSessionLog).
-    .select(
-      'exercise_id, load_kg, reps, performed_at, sessions!inner(session_date, program_days(program_versions(created_at)))',
-    )
-    .in('exercise_id', exerciseIds)
-    .lt('sessions.session_date', day)
-    .order('performed_at', { ascending: false })
-    .limit(RECENT_SETS)
+  const [{ data, error }, lines] = await Promise.all([
+    supabase
+      .from('session_sets')
+      // La version du programme de chaque séance : une charge fixée par une proposition vaut jusqu'à la
+      // première séance de la nouvelle version, pas jusqu'à la fin de celle commencée avant (useSessionLog).
+      .select(
+        'exercise_id, load_kg, reps, performed_at, sessions!inner(session_date, program_day_id, program_days(program_versions(created_at)))',
+      )
+      .in('exercise_id', exerciseIds)
+      .lt('sessions.session_date', day)
+      .order('performed_at', { ascending: false })
+      .limit(RECENT_SETS),
+    // La cible de ces exercices dans chaque version du programme : une séance validée au maximum de
+    // l'haltère le reste après une hausse de volume (relecture du 17/12/2026). Une ligne par version
+    // et par exercice, une version toutes les deux semaines au plus : bien moins de 1 000 lignes.
+    supabase
+      .from('program_exercises')
+      .select('program_day_id, exercise_id, target_sets, target_reps_max')
+      .in('exercise_id', exerciseIds),
+  ])
   if (error) throw error
+  if (lines.error) throw lines.error
+  const sessionTargets = new Map(
+    lines.data.map((line) => [
+      `${line.program_day_id}|${line.exercise_id}`,
+      { targetSets: line.target_sets, targetReps: line.target_reps_max },
+    ]),
+  )
 
   return summarizeHistory(
-    data.map((row) => ({
-      exerciseId: row.exercise_id,
-      sessionDate: row.sessions.session_date,
-      loadKg: row.load_kg,
-      reps: row.reps,
-      performedAt: row.performed_at,
-      versionCreatedAt: row.sessions.program_days?.program_versions?.created_at,
-    })),
+    data.map((row) => {
+      const dayId = row.sessions.program_day_id
+      const sessionTarget = dayId ? sessionTargets.get(`${dayId}|${row.exercise_id}`) : undefined
+      return {
+        exerciseId: row.exercise_id,
+        sessionDate: row.sessions.session_date,
+        loadKg: row.load_kg,
+        reps: row.reps,
+        performedAt: row.performed_at,
+        versionCreatedAt: row.sessions.program_days?.program_versions?.created_at,
+        ...(sessionTarget ? { sessionTarget } : {}),
+      }
+    }),
     targets,
     // L'écran de séance tire du poids du corps la consigne « variante plus dure ».
     { includeBodyweight: true },

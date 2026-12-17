@@ -110,6 +110,32 @@ test('suggestLoad ne propose rien à la charge maximale de l’haltère, et le d
   expect(suggestLoad([done(22)], single, loads)).toEqual({ load: null, atMax: true })
 })
 
+test('au maximum validé, la consigne reste quand la descente lente fait perdre des répétitions', () => {
+  // Maximum validé, puis séance au maximum non validée (tempo) : la consigne ne s'efface pas.
+  expect(suggestLoad([done(20), missed(20)], single, loads)).toEqual({ load: null, atMax: true })
+  expect(suggestLoad([done(20), missed(20), missed(20)], single, loads)).toEqual({ load: null, atMax: true })
+  // Jamais validé au maximum : pas de consigne.
+  expect(suggestLoad([done(18), missed(20)], single, loads)).toEqual({ load: null, atMax: false })
+  // Redescendu sous le maximum : la progression normale reprend.
+  expect(suggestLoad([done(20), missed(18)], single, loads)).toEqual({ load: null, atMax: false })
+  expect(suggestLoad([done(20), done(18)], single, loads)).toEqual({ load: 20, atMax: false })
+})
+
+test('au maximum, une hausse de volume du bilan n’efface pas la consigne de tempo', () => {
+  // Validée au maximum sous l’ancienne cible (validatedThen), non validée face à la nouvelle.
+  const raised = (validatedThen: boolean | undefined) => ({
+    day: '2026-12-10',
+    load: 20,
+    allRepsCompleted: false,
+    ...(validatedThen === undefined ? {} : { validatedThen }),
+  })
+  expect(suggestLoad([raised(true), missed(20)], single, loads)).toEqual({ load: null, atMax: true })
+  // Jamais validée, ni alors ni aujourd’hui : pas de consigne.
+  expect(suggestLoad([raised(false), missed(20)], single, loads)).toEqual({ load: null, atMax: false })
+  // Cible de la séance inconnue : on juge face à celle d’aujourd’hui, comme avant.
+  expect(suggestLoad([raised(undefined), missed(20)], single, loads)).toEqual({ load: null, atMax: false })
+})
+
 test('suggestLoad ne propose rien sans séance validée', () => {
   expect(suggestLoad([missed(12)], single, loads)).toEqual({ load: null, atMax: false })
   expect(suggestLoad([missed(20)], single, loads)).toEqual({ load: null, atMax: false })

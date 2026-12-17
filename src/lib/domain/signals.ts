@@ -17,6 +17,14 @@ export const STAGNATION_SESSIONS = 3
 /** Une stagnation n'est signalée que si sa dernière séance date de moins de 2 semaines. */
 export const STAGNATION_MAX_AGE_DAYS = 14
 
+/**
+ * Haltère au maximum (relecture du 17/12/2026) : à la charge la plus lourde de l'haltère, la
+ * charge ne peut plus monter. Deux séances validées à cette charge, la dernière comprise : la
+ * première à tempo normal, la seconde avec la descente lente que l'écran demande ensuite. Le bilan
+ * peut alors proposer du volume.
+ */
+export const MAX_VALIDATED_SESSIONS = 2
+
 /** Déficit protéines : cible manquée au moins 3 jours sur les 7 derniers. */
 export const PROTEIN_WINDOW_DAYS = 7
 export const PROTEIN_MISSED_DAYS = 3
@@ -45,7 +53,22 @@ export type SessionRecord = {
 }
 
 /** Séances passées d'un exercice à charge, en ordre chronologique. */
-export type ExerciseHistory = { slug: string; name: string; entries: LoadHistoryEntry[] }
+export type ExerciseHistory = {
+  slug: string
+  name: string
+  entries: LoadHistoryEntry[]
+  /**
+   * Charge la plus lourde de l'haltère, pour un exercice à l'haltère unique dont on connaît les
+   * charges possibles ; absente sinon.
+   */
+  maxLoadKg?: number
+  /**
+   * Une séance à cette charge a été validée, face à la cible de sa propre version, sur l'historique
+   * de l'écran de séance (plus long que les six semaines du bilan) : l'écran montre alors la
+   * consigne de tempo.
+   */
+  maxValidated?: boolean
+}
 
 export type NutritionRecord = {
   day: string
@@ -72,7 +95,30 @@ export type SignalInput = {
 export type Signal =
   | {
       kind: 'stagnation'
-      detail: { slug: string; exercise: string; loadKg: number; sessions: number; since: string }
+      detail: {
+        slug: string
+        exercise: string
+        loadKg: number
+        sessions: number
+        since: string
+        /**
+         * La série est à la charge la plus lourde de l'haltère, déjà validée avant elle : la
+         * descente lente demandée ensuite fait d'abord perdre des répétitions.
+         */
+        atDumbbellMax?: boolean
+      }
+    }
+  | {
+      kind: 'dumbbell_max'
+      detail: {
+        slug: string
+        exercise: string
+        loadKg: number
+        /** Séances validées à cette charge, la dernière comprise. */
+        validatedSessions: number
+        /** Répétitions de toutes les séries de la dernière séance, quand on les connaît. */
+        totalReps?: number
+      }
     }
   | {
       kind: 'protein_deficit'
@@ -102,6 +148,7 @@ export type SignalKind = Signal['kind']
 /** Signaux qui déclenchent un bilan avec propositions. */
 export const TRIGGER_SIGNALS: readonly SignalKind[] = [
   'stagnation',
+  'dumbbell_max',
   'protein_deficit',
   'low_adherence',
   'weight_plateau',
@@ -114,6 +161,7 @@ const round = (value: number, digits: number) => Number(value.toFixed(digits))
 export function detectSignals(input: SignalInput): Signal[] {
   return [
     ...input.exercises.flatMap((exercise) => stagnation(exercise, input.today)),
+    ...input.exercises.flatMap((exercise) => dumbbellMax(exercise, input.today)),
     ...proteinDeficit(input),
     ...lowAdherence(input),
     ...weightPlateau(input),
@@ -122,6 +170,9 @@ export function detectSignals(input: SignalInput): Signal[] {
   ]
 }
 
+/** Validée face à la cible de sa propre version quand on la connaît, sinon face à celle d'aujourd'hui. */
+const validated = (entry: LoadHistoryEntry) => entry.validatedThen ?? entry.allRepsCompleted
+
 function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
   const past = exercise.entries
     .filter((entry) => entry.day < today)
@@ -129,13 +180,10 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
   const last = past.at(-1)
   if (!last || daysBetween(last.day, today) > STAGNATION_MAX_AGE_DAYS) return []
 
-  // Série finale de séances à la même charge, aucune validée.
+  // Série finale de séances à la même charge, aucune validée. Une séance validée face à la cible
+  // de sa propre version l'arrête, même si une hausse de volume l'a relevée depuis.
   let start = past.length
-  while (
-    start > 0 &&
-    past[start - 1].load === last.load &&
-    !past[start - 1].allRepsCompleted
-  ) {
+  while (start > 0 && past[start - 1].load === last.load && !validated(past[start - 1])) {
     start--
   }
   const streak = past.length - start
@@ -148,6 +196,14 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
   const totals = past.slice(-STAGNATION_SESSIONS).map((entry) => entry.totalReps)
   if (totals.every((total) => total !== undefined) && totals[totals.length - 1] > totals[0]) return []
 
+  // À la charge la plus lourde de l'haltère, déjà validée : la descente lente fait baisser les
+  // répétitions, et une charge plus basse l'effacerait de l'écran. Le bilan le sait.
+  const max = exercise.maxLoadKg
+  const atDumbbellMax =
+    max !== undefined &&
+    last.load >= max &&
+    (exercise.maxValidated === true || past.slice(0, start).some((entry) => entry.load >= max && validated(entry)))
+
   return [
     {
       kind: 'stagnation',
@@ -157,6 +213,40 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
         loadKg: last.load,
         sessions: streak,
         since: past[start].day,
+        ...(atDumbbellMax ? { atDumbbellMax: true } : {}),
+      },
+    },
+  ]
+}
+
+/**
+ * Haltère au maximum : la dernière séance est à la charge la plus lourde de l'haltère et validée,
+ * et au moins MAX_VALIDATED_SESSIONS séances l'ont été à cette charge. Validée s'entend ici face à
+ * la cible d'aujourd'hui (`allRepsCompleted`) : après une hausse de volume, il faut de nouveau deux
+ * séances validées avant d'en proposer une autre.
+ */
+function dumbbellMax(exercise: ExerciseHistory, today: string): Signal[] {
+  const max = exercise.maxLoadKg
+  if (max === undefined) return []
+  const past = exercise.entries
+    .filter((entry) => entry.day < today)
+    .sort((a, b) => a.day.localeCompare(b.day))
+  const last = past.at(-1)
+  if (!last || daysBetween(last.day, today) > STAGNATION_MAX_AGE_DAYS) return []
+  if (last.load < max || !last.allRepsCompleted) return []
+
+  const validated = past.filter((entry) => entry.load >= max && entry.allRepsCompleted).length
+  if (validated < MAX_VALIDATED_SESSIONS) return []
+
+  return [
+    {
+      kind: 'dumbbell_max',
+      detail: {
+        slug: exercise.slug,
+        exercise: exercise.name,
+        loadKg: last.load,
+        validatedSessions: validated,
+        ...(last.totalReps === undefined ? {} : { totalReps: last.totalReps }),
       },
     },
   ]

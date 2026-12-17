@@ -24,8 +24,12 @@ test('la fiche du coach donne la double progression et les vraies charges de l�
 
 test('la fiche du coach dit quoi faire au maximum de l’haltère, et au poids du corps', () => {
   expect(COACH_SHEET).toContain('descente en 4 secondes et pause de 2 secondes au point le plus dur')
-  expect(COACH_SHEET).toContain('variante plus dure, sur une jambe ou sur un bras')
-  expect(COACH_SHEET).toMatch(/[Aa]u poids du corps, au haut de la fourchette : la variante plus dure/)
+  expect(COACH_SHEET).toContain('Une variante plus dure, sur une jambe ou sur un bras, ne vient qu’après les trois premiers mois')
+  expect(COACH_SHEET).toContain('le bilan reçoit le signal « Haltère au maximum » et peut relever le haut de la fourchette (30 répétitions au plus)')
+  expect(COACH_SHEET).toContain('seulement là où le catalogue en a une')
+  expect(COACH_SHEET).toContain('à la charge la plus lourde de l’haltère, déjà validée, c’est la descente lente qui fait baisser les répétitions')
+  expect(COACH_SHEET).toMatch(/[Aa]u poids du corps, au haut de la fourchette : la variante « Plus dur » de la fiche/)
+  expect(COACH_SHEET).toContain('finir sous le bas de la fourchette est normal')
 })
 
 test('la fiche du coach dit la stagnation de la double progression', () => {

@@ -60,6 +60,8 @@ export type CoachSnapshot = {
         tracksLoad: boolean
         /** Charge de la dernière séance de l'exercice, ou `null` s'il n'en a aucune. */
         lastLoadKg: number | null
+        /** Consigne de la ligne du programme (« Par bras », « Lentes, descente en 3 s »…), s'il y en a une. */
+        note?: string | null
       }[]
     }[]
   } | null
@@ -283,7 +285,9 @@ function describeProgram({ program }: CoachSnapshot): string[] {
           : exercise.lastLoadKg === null
             ? 'aucune charge notée'
             : `dernière charge ${fr(exercise.lastLoadKg)} kg`
-        return `${exercise.name} ${exercise.sets} × ${reps}${unit}, ${load}`
+        // La consigne de la ligne (tempo, côté, appui) : le coach la répète au lieu d'en inventer une.
+        const note = exercise.note ? ` (${exercise.note})` : ''
+        return `${exercise.name} ${exercise.sets} × ${reps}${unit}${note}, ${load}`
       })
       return `  - ${day.name} : ${exercises.join(' ; ')}.`
     }),
