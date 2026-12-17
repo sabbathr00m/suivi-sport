@@ -43,9 +43,15 @@ const SYNC_WINDOW = 100
 const isHealthMetric = (metric: string): metric is HealthMetric =>
   (HEALTH_METRICS as readonly string[]).includes(metric)
 
-export async function fetchReviewData(
-  today: string,
-): Promise<{ data: ReviewData; names: Record<string, string> }> {
+export async function fetchReviewData(today: string): Promise<{
+  data: ReviewData
+  names: Record<string, string>
+  /**
+   * Écart entre le bas et le haut de la fourchette de répétitions, par exercice du programme actif :
+   * une proposition de volume fixe le haut, le bas garde cet écart (accept_proposal).
+   */
+  repSpans?: Record<string, number>
+}> {
   const since = addDays(today, -LOOKBACK_DAYS)
   const healthSince = addDays(today, -HEALTH_LOOKBACK_DAYS)
   // Lues en même temps que le reste ; un échec ici fait échouer le bilan, comme les autres lectures.
@@ -72,7 +78,7 @@ export async function fetchReviewData(
       .from('program_days')
       .select(
         `weekday, program_versions!inner(is_active),
-         program_exercises(target_sets, target_reps_max, exercises(id, slug, name, tracks_load))`,
+         program_exercises(target_sets, target_reps_min, target_reps_max, exercises(id, slug, name, tracks_load))`,
       )
       .eq('program_versions.is_active', true),
     supabase.from('sessions').select('session_date, program_day_id, status'),
@@ -141,12 +147,14 @@ export async function fetchReviewData(
       programDayId: row.program_day_id,
       status: row.status,
     })),
-    exercises: programExercises
-      .filter((row) => row.exercises.tracks_load)
-      .map((row) => ({
-        slug: row.exercises.slug,
-        name: row.exercises.name,
-        entries: history[row.exercises.id] ?? [],
+    // Un exercice par entrée, même s'il revient deux jours (le rowing du programme maison) : sinon
+    // ses signaux sortiraient en double.
+    exercises: [...new Map(programExercises.map((row) => [row.exercises.id, row.exercises])).values()]
+      .filter((exercise) => exercise.tracks_load)
+      .map((exercise) => ({
+        slug: exercise.slug,
+        name: exercise.name,
+        entries: history[exercise.id] ?? [],
       })),
     nutrition: nutrition.data.map((row) => ({
       day: row.day,
@@ -179,7 +187,10 @@ export async function fetchReviewData(
     },
   }
   const names = Object.fromEntries(catalogue.data.map((row) => [row.slug, row.name]))
-  return { data, names }
+  const repSpans = Object.fromEntries(
+    programExercises.map((row) => [row.exercises.slug, row.target_reps_max - row.target_reps_min]),
+  )
+  return { data, names, repSpans }
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)

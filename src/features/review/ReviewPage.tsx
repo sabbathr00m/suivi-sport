@@ -231,7 +231,7 @@ export function ReviewPage({ date, active, onOpenProfile, onDiscuss }: Props) {
                 key={proposal.id}
                 proposal={proposal}
                 category={proposalCategory(proposal, review.names)}
-                headline={proposalHeadline(proposal, review.names, stats.protein.targetG)}
+                headline={proposalHeadline(proposal, review.names, stats.protein.targetG, review.repSpans)}
                 onAccept={() => void review.accept(proposal.id)}
                 onRefuse={() => void review.refuse(proposal.id)}
                 onDiscuss={() =>
@@ -239,7 +239,7 @@ export function ReviewPage({ date, active, onOpenProfile, onDiscuss }: Props) {
                     kind: 'proposal',
                     proposalId: proposal.id,
                     proposalKind: proposal.kind,
-                    title: proposalTitle(proposal, review.names),
+                    title: proposalTitle(proposal, review.names, review.repSpans),
                     rationale: proposal.rationale,
                   })
                 }

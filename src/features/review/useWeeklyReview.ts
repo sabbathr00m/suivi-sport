@@ -29,6 +29,8 @@ export type ReviewState = {
   signals: Signal[]
   /** Nom des exercices par identifiant, pour lire les propositions. */
   names: Record<string, string>
+  /** Écart de la fourchette de répétitions par exercice du programme, pour lire une proposition de volume. */
+  repSpans: Record<string, number>
   proposals: ReviewProposal[]
   /** Vrai pendant que le serveur établit le bilan de la semaine. */
   generating: boolean
@@ -101,6 +103,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
   const [weekWeighIn, setWeekWeighIn] = useState<number | null>(null)
   const [signals, setSignals] = useState<Signal[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
+  const [repSpans, setRepSpans] = useState<Record<string, number>>({})
   const [proposals, setProposals] = useState<ReviewProposal[]>([])
   const [generating, setGenerating] = useState(false)
   const [generationError, setGenerationError] = useState<string | null>(null)
@@ -128,7 +131,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
     }
 
     async function load() {
-      const [{ data, names: exerciseNames }, { pending, history }, reviewed] = await Promise.all([
+      const [{ data, names: exerciseNames, repSpans: spans = {} }, { pending, history }, reviewed] = await Promise.all([
         api.fetchReviewData(today),
         api.fetchProposals(),
         api.fetchReview(weekOf),
@@ -149,6 +152,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
       setWeekWeighIn(periodWeighIns.at(-1)?.value ?? null)
       setSignals(detected)
       setNames(exerciseNames)
+      setRepSpans(spans)
       // Une décision confirmée par la base ne redevient jamais « en attente » : la liste, lue avant elle
       // (retour sur l'onglet, puis « Accepter » aussitôt), ne remet pas la carte à décider. Une carte
       // dont la décision est en route garde son attente : sa réponse la complétera.
@@ -330,6 +334,7 @@ export function useWeeklyReview(date: Date, enabled = true): ReviewState {
     weekWeighIn,
     signals,
     names,
+    repSpans,
     proposals,
     generating,
     generationError,

@@ -3,14 +3,29 @@ import { SHORT_NIGHT_HOURS, SLEEP_TARGET_HOURS, type HealthStats } from '../../l
 import type { Signal } from '../../lib/domain/signals'
 import { formatCount, formatHours, formatNumber, formatSigned } from '../../lib/format'
 
+/**
+ * Répétitions visées après une proposition de volume : `reps` devient le haut de la fourchette, et
+ * le bas garde l'écart d'avant sans descendre sous 1, comme accept_proposal. Sans écart connu (ou
+ * nul), une seule valeur.
+ */
+function repsAfter(reps: number, span: number | undefined): { min: number; max: number } {
+  return { min: Math.max(1, reps - (span ?? 0)), max: reps }
+}
+
 /** Intitulé d'une proposition : sur quoi elle porte, et le changement proposé. */
-export function proposalTitle(proposal: ProposalContent, names: Record<string, string>): string {
+export function proposalTitle(
+  proposal: ProposalContent,
+  names: Record<string, string>,
+  repSpans: Record<string, number> = {},
+): string {
   const name = names[proposal.target] ?? proposal.target
   switch (proposal.kind) {
     case 'load':
       return `Charge de travail · ${name} : ${formatNumber(proposal.change.loadKg)} kg`
-    case 'volume':
-      return `Volume · ${name} : ${proposal.change.sets} × ${proposal.change.reps}`
+    case 'volume': {
+      const { min, max } = repsAfter(proposal.change.reps, repSpans[proposal.target])
+      return `Volume · ${name} : ${proposal.change.sets} × ${min === max ? max : `${min}-${max}`}`
+    }
     case 'protein_target':
       return `Cible de protéines : ${proposal.change.grams} g par jour`
     case 'exercise_swap': {
@@ -35,12 +50,16 @@ export function proposalHeadline(
   proposal: ProposalContent,
   names: Record<string, string>,
   proteinTargetG: number | null,
+  repSpans: Record<string, number> = {},
 ): string {
   switch (proposal.kind) {
     case 'load':
       return `Passer à ${formatNumber(proposal.change.loadKg)} kg`
-    case 'volume':
-      return `Passer à ${proposal.change.sets} séries de ${proposal.change.reps}`
+    case 'volume': {
+      // Programme maison : une fourchette, « Passer à 4 séries de 11 à 15 ».
+      const { min, max } = repsAfter(proposal.change.reps, repSpans[proposal.target])
+      return `Passer à ${proposal.change.sets} séries de ${min === max ? max : `${min} à ${max}`}`
+    }
     case 'protein_target':
       return proteinTargetG === null
         ? `Passer à ${proposal.change.grams} g par jour`

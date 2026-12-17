@@ -79,6 +79,7 @@ function setHook(overrides: Partial<ReviewState> = {}) {
     weekWeighIn: 90.2,
     signals: [stagnation],
     names: { 'presse-cuisses': 'Presse à cuisses' },
+    repSpans: {},
     proposals: [deload],
     generating: false,
     generationError: null,

@@ -54,6 +54,7 @@ vi.mock('../../../src/features/review/useWeeklyReview', () => ({
     weekWeighIn: null,
     signals: [],
     names: {},
+    repSpans: {},
     proposals: [],
     generating: false,
     generationError: null,

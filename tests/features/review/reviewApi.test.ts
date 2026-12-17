@@ -62,6 +62,19 @@ test('au-delà de 1000 séries sur six semaines, le bilan voit les séances les 
   expect(mondayExercise?.entries.at(-1)).toMatchObject({ day: '2026-12-14', load: 35 })
 })
 
+test('un exercice présent deux jours n’entre qu’une fois dans le bilan (rowing du programme maison)', async () => {
+  const rowing = { id: 'rowing', slug: 'rowing-un-bras', name: 'Rowing un bras', tracks_load: true }
+  const line = { target_sets: 4, target_reps_max: 12, exercises: rowing }
+  backend.tables.program_days = [
+    { weekday: 2, program_versions: { is_active: true }, program_exercises: [line] },
+    { weekday: 4, program_versions: { is_active: true }, program_exercises: [line] },
+  ]
+
+  const { data } = await fetchReviewData(TODAY)
+
+  expect(data.exercises.map((exercise) => exercise.slug)).toEqual(['rowing-un-bras'])
+})
+
 test('les données de la montre et la dernière synchronisation non vide sont lues', async () => {
   Object.assign(backend.tables, {
     health_daily: [{ day: '2026-12-20', metric: 'steps', value: 9000 }],
