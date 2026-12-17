@@ -1,11 +1,11 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Database, Json, ProposalStatus } from '../../src/lib/database.types.js'
 import type { ProposalRecord } from '../../src/lib/domain/proposals.js'
 import type { Signal } from '../../src/lib/domain/signals.js'
 import { parisDay } from '../../src/lib/domain/week.js'
 import type { WeekStats } from '../../src/lib/domain/weeklyReview.js'
 import type { GuardContext, ProgramExerciseInfo } from './guards.js'
-import { lastLoads } from './loads.js'
+import { availableEquipmentOf, dumbbellLoadsOf, lastLoads } from './loads.js'
 import { ProposalSchema, type Proposal } from './schemas.js'
 
 export type ReviewRecord = { id: string; weekOf: string; createdAt: string; commentary: string[] }
@@ -79,11 +79,16 @@ export function supabaseReviewStore(token: string): ReviewStore {
   if (!url || !key) {
     throw new Error('VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY manquante côté serveur.')
   }
-  const db = createClient<Database>(url, key, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  })
+  return reviewStoreFrom(
+    createClient<Database>(url, key, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    }),
+  )
+}
 
+/** Accès à la base sur un client déjà construit : celui de l'appelant, ou celui d'un test. */
+export function reviewStoreFrom(db: SupabaseClient<Database>): ReviewStore {
   return {
     async findReview(weekOf) {
       const { data, error } = await db
@@ -125,7 +130,8 @@ export function supabaseReviewStore(token: string): ReviewStore {
           .order('session_date')
           .limit(1)
           .maybeSingle(),
-        db.from('profile').select('protein_target_g').single(),
+        // Le matériel de Brayan et les charges de son haltère (programme maison, 17/12/2026).
+        db.from('profile').select('protein_target_g, dumbbell_loads, available_equipment').single(),
         db.from('proposals').select('type, content, status, proposed_on'),
       ])
       for (const result of [version, catalogue, firstSession, profile, proposals]) {
@@ -153,6 +159,7 @@ export function supabaseReviewStore(token: string): ReviewStore {
             slug: exercise.slug,
             name: exercise.name,
             muscleGroup: exercise.muscle_group,
+            equipment: exercise.equipment,
             tracksLoad: exercise.tracks_load,
             unit: exercise.unit,
             targetSets: row.target_sets,
@@ -176,6 +183,8 @@ export function supabaseReviewStore(token: string): ReviewStore {
             equipment: exercise.equipment,
             alternativeSlugs: exercise.alternative_slugs,
           })),
+          dumbbellLoads: dumbbellLoadsOf(profile.data.dumbbell_loads),
+          availableEquipment: availableEquipmentOf(profile.data.available_equipment),
         },
         history: proposals.data.map((row) => ({
           kind: row.type,

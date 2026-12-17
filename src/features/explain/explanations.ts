@@ -62,7 +62,7 @@ export const EXPLANATIONS: Record<StatTopic, Explanation> = {
     reading:
       'Sur Aujourd’hui, c’est la charge proposée pour la séance, avec l’écart à la dernière fois ; dans Parcourir, chaque point de la courbe est la série la plus lourde d’une séance.',
     levers:
-      'Elle monte de 2,5 kg dès qu’une séance est validée, toutes ses séries à la cible ; sinon, elle reste la même, sauf si vous acceptez un ajustement proposé par le bilan. Trois séances de suite à la même charge sans valider font un point d’attention dans le bilan, qui peut alors proposer de redescendre un peu pour repartir.',
+      'Elle passe au palier suivant dès qu’une séance est validée, toutes ses séries au haut de la fourchette : la charge possible juste au-dessus pour votre haltère, 2,5 kg de plus sinon. D’ici là, elle reste la même et vous gagnez des répétitions, sauf si vous acceptez un ajustement proposé par le bilan. Trois séances de suite à la même charge, sans valider ni gagner de répétitions, font un point d’attention dans le bilan, qui peut alors proposer de redescendre un peu pour repartir.',
     question: 'Comment faire progresser mes charges dans les prochaines séances ?',
   },
   'proteines-jour': {

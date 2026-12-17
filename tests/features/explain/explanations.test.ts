@@ -153,8 +153,14 @@ test('Charges et Protéines du jour disent les mêmes règles que la fiche du co
   // La charge bouge aussi par un ajustement du bilan, accepté par Brayan, et peut redescendre.
   expect(levers).toContain('sauf si vous acceptez un ajustement proposé par le bilan')
   expect(levers).toContain('proposer de redescendre un peu pour repartir')
-  expect(COACH_SHEET).toContain(`+${formatNumber(LOAD_INCREMENT_KG)} kg dès qu’une séance est validée`)
-  expect(COACH_SHEET).toContain('Stagnation : trois séances de suite à la même charge sans valider ; on redescend')
+  // Double progression du programme maison (17/12/2026) : le palier de l'haltère, ou 2,5 kg.
+  expect(levers).toContain('Elle passe au palier suivant dès qu’une séance est validée, toutes ses séries au haut de la fourchette')
+  expect(COACH_SHEET).toContain('dès qu’une séance est validée, c’est-à-dire toutes ses séries au haut de la fourchette, la charge passe au palier suivant')
+  expect(COACH_SHEET).toContain(`le palier est de ${formatNumber(LOAD_INCREMENT_KG)} kg`)
+  expect(levers).toContain('Trois séances de suite à la même charge, sans valider ni gagner de répétitions')
+  expect(COACH_SHEET).toContain(
+    'Stagnation : trois séances de suite à la même charge, sans valider et sans gagner de répétitions au total ; on redescend',
+  )
   // La cible de protéines ne passe jamais sous le plancher.
   expect(textOf('proteines-jour')).toContain(`plancher de ${PROTEIN_FLOOR_G} g : votre cible ne descend jamais en dessous`)
   expect(COACH_SHEET).toContain(`elle ne descend jamais sous ${PROTEIN_FLOOR_G} g`)
@@ -195,7 +201,7 @@ test('les seuils de l’entraînement, des protéines et du corps cités suivent
   expect(textOf('seances-semaine')).toContain(`moins de ${Math.round(ADHERENCE_MIN_RATE * 100)} % des séances prévues`)
   expect(ADHERENCE_WINDOW_DAYS).toBe(14)
   expect(textOf('seances-semaine')).toContain('sur deux semaines complètes')
-  expect(textOf('charges')).toContain(`Elle monte de ${formatNumber(LOAD_INCREMENT_KG)} kg dès qu’une séance est validée`)
+  expect(textOf('charges')).toContain(`la charge possible juste au-dessus pour votre haltère, ${formatNumber(LOAD_INCREMENT_KG)} kg de plus sinon`)
   expect(STAGNATION_SESSIONS).toBe(3)
   expect(textOf('charges')).toContain('Trois séances de suite à la même charge')
   expect(textOf('proteines-semaine')).toContain(`les ${PROTEIN_WEEK_DAYS} derniers jours`)

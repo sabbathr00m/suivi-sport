@@ -85,6 +85,7 @@ const guard = (today: string): GuardContext => ({
       slug: 'presse-cuisses',
       name: 'Presse à cuisses',
       muscleGroup: 'Quadriceps',
+      equipment: 'Machine',
       tracksLoad: true,
       unit: 'reps',
       targetSets: 4,
@@ -95,6 +96,8 @@ const guard = (today: string): GuardContext => ({
   catalogue: [
     { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
   ],
+  dumbbellLoads: [],
+  availableEquipment: null,
 })
 
 const store: ReviewStore = {

@@ -1,3 +1,4 @@
+import { SINGLE_DUMBBELL_EQUIPMENT, stepLoad } from '../../src/lib/domain/progression.js'
 import { changesProgram } from '../../src/lib/domain/proposals.js'
 import { replacementCandidates, type CatalogueExercise } from '../../src/lib/domain/replacements.js'
 import { daysBetween } from '../../src/lib/domain/week.js'
@@ -17,7 +18,11 @@ export const PROTEIN_FLOOR_G = 100
 export const PROTEIN_CEILING_G = 250
 /** Spec §10 : pas de refonte du choix des exercices « pendant les premiers mois ». */
 export const BEGINNER_PERIOD_DAYS = 90
-/** Une charge ne bouge pas de plus de 20 % d'un coup, à la hausse comme à la baisse. */
+/**
+ * Une charge ne bouge pas de plus de 20 % d'un coup, à la hausse comme à la baisse. Sauf pour
+ * l'haltère unique aux charges connues : un palier de l'haltère, quel qu'il soit (2 kg sur 8 kg
+ * font 25 %).
+ */
 export const MAX_LOAD_CHANGE_RATIO = 0.2
 export const VOLUME_LIMITS = {
   sets: { min: 1, max: 6 },
@@ -30,6 +35,8 @@ export type ProgramExerciseInfo = {
   slug: string
   name: string
   muscleGroup: string
+  /** Matériel du catalogue : `Haltère` pour l'haltère unique du programme maison. */
+  equipment: string
   tracksLoad: boolean
   unit: 'reps' | 'seconds'
   targetSets: number
@@ -48,6 +55,10 @@ export type GuardContext = {
   proteinTargetG: number
   program: ProgramExerciseInfo[]
   catalogue: CatalogueExercise[]
+  /** Charges possibles de l'haltère, triées (`profile.dumbbell_loads`) ; vide quand on ne les connaît pas. */
+  dumbbellLoads: number[]
+  /** Matériel de Brayan (`profile.available_equipment`) ; `null` : tout le matériel est permis. */
+  availableEquipment: string[] | null
 }
 
 export type GuardResult = { ok: true } | { ok: false; reason: string }
@@ -83,8 +94,16 @@ export function applyGuards(proposal: Proposal, context: GuardContext): GuardRes
       if (!exercise.tracksLoad) return refuse('load_not_tracked')
       if (exercise.lastLoadKg === null) return refuse('no_load_history')
       const { loadKg } = proposal.change
-      if (loadKg === exercise.lastLoadKg) return refuse('no_change')
-      if (Math.abs(loadKg - exercise.lastLoadKg) > exercise.lastLoadKg * MAX_LOAD_CHANGE_RATIO) {
+      const last = exercise.lastLoadKg
+      if (loadKg === last) return refuse('no_change')
+      // L'haltère ne fait que ses charges possibles : un palier au-dessus ou au-dessous, rien d'autre.
+      if (exercise.equipment === SINGLE_DUMBBELL_EQUIPMENT && context.dumbbellLoads.length > 0) {
+        const neighbours = ([1, -1] as const).map((direction) =>
+          stepLoad(last, direction, exercise.equipment, context.dumbbellLoads),
+        )
+        return neighbours.includes(loadKg) ? ACCEPT : refuse('load_not_on_dumbbell_step')
+      }
+      if (Math.abs(loadKg - last) > last * MAX_LOAD_CHANGE_RATIO) {
         return refuse('load_change_too_large')
       }
       return ACCEPT
@@ -108,7 +127,7 @@ export function applyGuards(proposal: Proposal, context: GuardContext): GuardRes
         context.firstSessionDay === null ||
         daysBetween(context.firstSessionDay, context.today) < BEGINNER_PERIOD_DAYS
       if (beginner) return refuse('beginner_period')
-      const allowed = replacementCandidates(proposal.target, context.catalogue).some(
+      const allowed = replacementCandidates(proposal.target, context.catalogue, context.availableEquipment).some(
         (candidate) => candidate.slug === proposal.change.replacementSlug,
       )
       return allowed ? ACCEPT : refuse('replacement_not_allowed')

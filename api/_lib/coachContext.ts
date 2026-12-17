@@ -79,6 +79,12 @@ export type CoachSnapshot = {
   }
   lastReview: { weekOf: string; commentary: string[] } | null
   pendingProposals: PendingProposal[]
+  /**
+   * Matériel de Brayan (programme maison, 17/12/2026) : `available`, `null` quand il n'est pas
+   * renseigné (tout est permis) ; `dumbbellLoads`, les charges possibles de l'haltère, triées, vide
+   * quand on ne les connaît pas.
+   */
+  equipment: { available: string[] | null; dumbbellLoads: number[] }
 }
 
 /** Jours précédant la question que le coach voit en détail. */
@@ -284,6 +290,27 @@ function describeProgram({ program }: CoachSnapshot): string[] {
   ]
 }
 
+/** « 2 à 20 kg (2, 4, …, 20) », « 8 kg » pour une seule charge, `null` sans charge connue. */
+function describeDumbbellLoads(loads: number[]): string | null {
+  if (loads.length === 0) return null
+  if (loads.length === 1) return `${fr(loads[0], 2)} kg`
+  // Avec des décimales, la virgule française ne peut plus séparer les charges.
+  const separator = loads.every(Number.isInteger) ? ', ' : ' ; '
+  const listed = loads.map((load) => fr(load, 2)).join(separator)
+  return `${fr(loads[0], 2)} à ${fr(loads[loads.length - 1], 2)} kg (${listed})`
+}
+
+/**
+ * Le matériel de Brayan et les charges possibles de son haltère, en une ligne, ou `null` quand on
+ * ne sait rien des deux (programme maison, 17/12/2026). Commune au coach et au bilan.
+ */
+export function describeEquipment({ available, dumbbellLoads }: CoachSnapshot['equipment']): string | null {
+  const loads = describeDumbbellLoads(dumbbellLoads)
+  if (available === null) return loads === null ? null : `- Charges de l’haltère : ${loads}.`
+  const equipment = available.length === 0 ? 'aucun' : available.join(', ')
+  return `- Matériel : ${equipment}${loads === null ? '' : ` ; charges de l’haltère : ${loads}`}.`
+}
+
 function describeWatch({ watch }: CoachSnapshot): string {
   const { steps, sleepHours, restingHr, hrv } = watch
   if ([steps, sleepHours, restingHr, hrv].every((values) => values.length === 0)) {
@@ -384,6 +411,7 @@ function describeReviews({ lastReview, pendingProposals }: CoachSnapshot): strin
  * manque est dit comme tel, pour que le modèle ne l'invente pas.
  */
 export function describeCoach(snapshot: CoachSnapshot): string {
+  const equipment = describeEquipment(snapshot.equipment)
   return [
     `Données de Brayan, lues dans l’app le ${longDay(snapshot.today)} :`,
     ...describeProfile(snapshot),
@@ -393,6 +421,7 @@ export function describeCoach(snapshot: CoachSnapshot): string {
     ...describeWaists(snapshot),
     ...describeSessions(snapshot),
     describeTodaySets(snapshot),
+    ...(equipment === null ? [] : [equipment]),
     ...describeProgram(snapshot),
     describeWatch(snapshot),
     describeWatchToday(snapshot),

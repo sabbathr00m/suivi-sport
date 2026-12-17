@@ -34,3 +34,18 @@ export async function lastLoads(
   }
   return new Map([...latest].map(([id, { load }]) => [id, load]))
 }
+
+/**
+ * Charges possibles de l'haltère telles que la base les rend (`profile.dumbbell_loads`, programme
+ * maison du 17/12/2026) : des nombres positifs, triés, sans doublon ; vide quand rien n'est lu.
+ */
+export function dumbbellLoadsOf(value: unknown): number[] {
+  if (!Array.isArray(value)) return []
+  const loads = value.map(Number).filter((load) => Number.isFinite(load) && load > 0)
+  return [...new Set(loads)].sort((a, b) => a - b)
+}
+
+/** Matériel de Brayan (`profile.available_equipment`) ; `null` quand il n'est pas renseigné : tout est permis. */
+export function availableEquipmentOf(value: unknown): string[] | null {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null
+}

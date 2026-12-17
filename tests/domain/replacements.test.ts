@@ -51,3 +51,26 @@ test('une alternative absente du catalogue est ignorée', () => {
 test('un exercice inconnu du catalogue n a aucun remplaçant', () => {
   expect(slugs('inconnu')).toEqual([])
 })
+
+// Programme maison (lot 2, 17/12/2026) : les remplaçants ne sortent pas du matériel de Brayan.
+const home: CatalogueExercise[] = [
+  { slug: 'squat-goblet', name: 'Goblet squat', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: ['presse-cuisses', 'squat-bulgare', 'squat-poids-du-corps'] },
+  { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
+  { slug: 'squat-bulgare', name: 'Squat bulgare', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: [] },
+  { slug: 'squat-poids-du-corps', name: 'Squat au poids du corps', muscleGroup: 'Quadriceps', equipment: 'Poids du corps', alternativeSlugs: [] },
+  { slug: 'extension-poulie', name: 'Extension à la poulie', muscleGroup: 'Quadriceps', equipment: 'Poulie', alternativeSlugs: [] },
+  { slug: 'fentes-avant', name: 'Fentes avant', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: [] },
+]
+
+test('avec le matériel de Brayan, ni machine ni poulie ne sont proposées, alternatives comprises', () => {
+  expect(
+    replacementCandidates('squat-goblet', home, ['Haltère', 'Poids du corps']).map((candidate) => candidate.slug),
+  ).toEqual(['squat-bulgare', 'squat-poids-du-corps', 'fentes-avant'])
+})
+
+test('sans liste de matériel, tout le catalogue reste permis, comme avant', () => {
+  const all = ['presse-cuisses', 'squat-bulgare', 'squat-poids-du-corps', 'extension-poulie', 'fentes-avant']
+
+  expect(replacementCandidates('squat-goblet', home).map((candidate) => candidate.slug)).toEqual(all)
+  expect(replacementCandidates('squat-goblet', home, null).map((candidate) => candidate.slug)).toEqual(all)
+})

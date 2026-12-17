@@ -7,6 +7,7 @@ import { addDays, parisDay } from '../src/lib/domain/week.js'
 import { hasData, reviewPeriod, type WeekStats } from '../src/lib/domain/weeklyReview.js'
 import { callModel, type ModelReply } from './_lib/anthropic.js'
 import { bearerToken, verifyRequest } from './_lib/auth.js'
+import { describeEquipment } from './_lib/coachContext.js'
 import { COMMENTARY_MAX_LENGTH, keepCommentary } from './_lib/commentary.js'
 import { codeOf } from './_lib/errors.js'
 import { COACH_SHEET } from './_lib/expertise.js'
@@ -27,11 +28,11 @@ import {
   type Proposal,
 } from './_lib/schemas.js'
 
-const RULES = `Bilan hebdomadaire. Vous êtes le coach de Brayan, qui reprend la musculation en salle pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de commenter la semaine, d’interpréter les signaux et de proposer au plus trois ajustements, ou aucun si rien ne le justifie, en vous appuyant sur la fiche d’expert ci-dessus. Brayan acceptera ou refusera chacun.
+const RULES = `Bilan hebdomadaire. Vous êtes le coach de Brayan, qui reprend la musculation à la maison, avec un haltère réglable et le poids du corps, pour perdre du poids en gardant son muscle. Chaque semaine, l’application calcule des signaux à partir de ses données : ils sont exacts, ne les recalculez pas. Votre rôle est de commenter la semaine, d’interpréter les signaux et de proposer au plus trois ajustements, ou aucun si rien ne le justifie, en vous appuyant sur la fiche d’expert ci-dessus. Brayan acceptera ou refusera chacun.
 
 Forme d’une proposition :
-- kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse.
-- kind "volume" : nouvelles séries et répétitions cibles, dans change.sets et change.reps (des secondes pour un gainage).
+- kind "load" : nouvelle charge de travail d’un exercice, dans change.loadKg. Pour débloquer une stagnation, une baisse d’environ 10 % pour remonter est souvent plus utile qu’une hausse. Pour un exercice à l’haltère, la charge est l’une des charges possibles de l’haltère, données avec le programme : un palier plus bas plutôt que 10 %.
+- kind "volume" : nouvelles séries et répétitions cibles, dans change.sets et change.reps (des secondes pour un gainage). change.reps est le haut de la fourchette ; le bas suit en gardant le même écart.
 - kind "protein_target" : nouvelle cible quotidienne de protéines en grammes, dans change.grams, avec target "protein".
 - kind "exercise_swap" : remplacer un exercice par l’un de ses remplaçants permis, dans change.replacementSlug.
 - target : l’identifiant d’un exercice du programme actif, ou "protein".
@@ -48,7 +49,7 @@ Commentaire de la semaine (champ commentary, une chaîne par phrase) :
 Règles vérifiées par l’application, qui écartera toute proposition contraire :
 - Le programme ne change pas plus d’une fois toutes les deux semaines.
 - La cible de protéines ne descend jamais sous ${PROTEIN_FLOOR_G} g par jour.
-- Une charge ne varie pas de plus de 20 % d’un coup.
+- Une charge ne varie pas de plus de 20 % d’un coup. Pour un exercice à l’haltère dont les charges possibles sont données, la règle des 20 % est remplacée par celle-ci : la charge proposée est l’une de ces charges, au plus un palier au-dessus ou au-dessous de la dernière.
 - Pas de remplacement d’exercice pendant les trois premiers mois.
 - Rien sur les calories ; aucun conseil médical, aucun médicament ni complément alimentaire.`
 
@@ -161,6 +162,7 @@ function describeHealth(health: HealthStats): string[] {
 
 function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext): string {
   const { sessions, protein, weight, waist } = summary
+  const equipment = describeEquipment({ available: guard.availableEquipment, dumbbellLoads: guard.dumbbellLoads })
   const lines = [
     `Période : du ${longDay(summary.from)} au ${longDay(summary.to)}.`,
     '',
@@ -186,8 +188,10 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
         : exercise.lastLoadKg === null
           ? 'jamais fait'
           : `dernière charge ${fr(exercise.lastLoadKg)} kg`
-      return `- ${exercise.slug} : ${exercise.name}, ${exercise.targetSets} × ${exercise.targetReps}${unit}, ${load}`
+      return `- ${exercise.slug} : ${exercise.name} (${exercise.equipment}), ${exercise.targetSets} × ${exercise.targetReps}${unit}, ${load}`
     }),
+    // Le matériel de Brayan et les charges de son haltère (programme maison, 17/12/2026).
+    ...(equipment === null ? [] : [equipment]),
     `Cible de protéines actuelle : ${guard.proteinTargetG} g par jour.`,
   ]
 
@@ -198,7 +202,7 @@ function describeWeek(signals: Signal[], summary: WeekStats, guard: GuardContext
       'Remplaçants permis :',
       ...guard.program.map(
         (exercise) =>
-          `- ${exercise.slug} → ${replacementCandidates(exercise.slug, guard.catalogue)
+          `- ${exercise.slug} → ${replacementCandidates(exercise.slug, guard.catalogue, guard.availableEquipment)
             .map((candidate) => candidate.slug)
             .join(', ')}`,
       ),

@@ -32,6 +32,26 @@ test('le profil et ses repas récurrents sont lus, en écartant un repas mal for
   })
 })
 
+// Programme maison (lot 2, 17/12/2026) : le matériel et les charges de l'haltère sont dans le profil.
+test('le matériel de Brayan et les charges de son haltère sont lus avec le profil, triés', async () => {
+  seed({
+    profile: [{ ...profile, dumbbell_loads: [6, 2, 4, 4], available_equipment: ['Haltère', 'Poids du corps'] }],
+  })
+
+  const snapshot = await load()
+
+  expect(snapshot.equipment).toEqual({ available: ['Haltère', 'Poids du corps'], dumbbellLoads: [2, 4, 6] })
+  const read = backend.requests.find((url) => url.pathname.endsWith('/profile'))
+  expect(read?.searchParams.get('select')).toContain('dumbbell_loads')
+  expect(read?.searchParams.get('select')).toContain('available_equipment')
+})
+
+test('sans matériel renseigné, tout reste permis et l’haltère n’a pas de charges connues', async () => {
+  seed({ profile: [{ ...profile, dumbbell_loads: [], available_equipment: null }] })
+
+  expect((await load()).equipment).toEqual({ available: null, dumbbellLoads: [] })
+})
+
 test('les journées de protéines gardent leurs repas, leur cible et leur écart', async () => {
   seed({
     profile: [profile],

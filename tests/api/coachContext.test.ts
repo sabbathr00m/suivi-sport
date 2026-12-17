@@ -88,6 +88,7 @@ const snapshot: CoachSnapshot = {
   },
   lastReview: { weekOf: '2026-11-23', commentary: ['Trois séances sur quatre.', 'Protéines à 112 g de moyenne.'] },
   pendingProposals: [{ kind: 'load', target: 'presse-cuisses', change: { loadKg: 36 } }],
+  equipment: { available: ['Haltère', 'Poids du corps'], dumbbellLoads: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20] },
 }
 
 const empty: CoachSnapshot = {
@@ -104,6 +105,7 @@ const empty: CoachSnapshot = {
   watch: { steps: [], sleepHours: [], restingHr: [], hrv: [], today: null, lastSyncAt: null },
   lastReview: null,
   pendingProposals: [],
+  equipment: { available: null, dumbbellLoads: [] },
 }
 
 test('la moyenne des protéines ne compte que les jours saisis, ni les jours vides ni un écart sans saisie', () => {
@@ -317,4 +319,28 @@ test('sans aucune donnée, chaque rubrique le dit, sans chiffre inventé', () =>
   expect(text).toContain('Montre, aujourd’hui : rien reçu, aucun envoi de la montre pour l’instant.')
   expect(text).toContain('Dernier bilan : aucun pour l’instant.')
   expect(text).not.toMatch(/NaN|undefined|null/)
+})
+
+// Programme maison (lot 2, 17/12/2026) : le coach sait avec quel matériel Brayan s'entraîne.
+test('le matériel de Brayan et les charges de son haltère sont donnés', () => {
+  expect(describeCoach(snapshot)).toContain(
+    '- Matériel : Haltère, Poids du corps ; charges de l’haltère : 2 à 20 kg (2, 4, 6, 8, 10, 12, 14, 16, 18, 20).',
+  )
+})
+
+test('sans liste de matériel, aucune ligne « Matériel »', () => {
+  const text = describeCoach(empty)
+
+  expect(text).not.toContain('Matériel')
+  expect(text).not.toContain('haltère')
+})
+
+test('le matériel sans charges connues, ou les charges seules, sont dits tels quels', () => {
+  expect(
+    describeCoach({ ...snapshot, equipment: { available: ['Haltère', 'Poids du corps'], dumbbellLoads: [] } }),
+  ).toContain('- Matériel : Haltère, Poids du corps.')
+  const loadsOnly = describeCoach({ ...snapshot, equipment: { available: null, dumbbellLoads: [2.5, 5, 7.5] } })
+  // Avec des décimales, la virgule ne sépare plus les charges.
+  expect(loadsOnly).toContain('- Charges de l’haltère : 2,5 à 7,5 kg (2,5 ; 5 ; 7,5).')
+  expect(loadsOnly).not.toContain('Matériel')
 })

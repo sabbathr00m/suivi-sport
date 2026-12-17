@@ -11,3 +11,24 @@ test('la fiche du coach donne la règle des deux pesées par jour', () => {
   expect(COACH_SHEET).toContain('Le poids du soir n’est là que pour information')
   expect(COACH_SHEET).not.toContain('Pesée une fois par semaine')
 })
+
+// Programme maison (lot 2, 17/12/2026) : un seul haltère réglable, des fourchettes de répétitions.
+test('la fiche du coach donne la double progression et les vraies charges de l’haltère', () => {
+  expect(COACH_SHEET).toContain('double progression')
+  expect(COACH_SHEET).toContain('au haut de la fourchette')
+  expect(COACH_SHEET).toContain('seules ses charges possibles existent')
+  expect(COACH_SHEET).not.toContain('+2,5 kg dès qu’une séance est validée')
+  expect(COACH_SHEET).not.toContain('en salle')
+})
+
+test('la fiche du coach dit quoi faire au maximum de l’haltère, et au poids du corps', () => {
+  expect(COACH_SHEET).toContain('descente en 4 secondes et pause de 2 secondes en bas')
+  expect(COACH_SHEET).toContain('variante plus dure, sur une jambe ou sur un bras')
+  expect(COACH_SHEET).toMatch(/[Aa]u poids du corps, au haut de la fourchette : la variante plus dure/)
+})
+
+test('la fiche du coach dit la stagnation de la double progression', () => {
+  expect(COACH_SHEET).toContain(
+    'Stagnation : trois séances de suite à la même charge, sans valider et sans gagner de répétitions au total',
+  )
+})

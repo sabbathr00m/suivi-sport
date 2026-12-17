@@ -8,7 +8,11 @@ import { trendPoints, WEIGH_IN_TOLERANCE_DAYS, weightTrend, type DayPoint } from
 // Les fenêtres du bilan suivent sa semaine : la dernière semaine complète, du lundi au dimanche
 // (décision de Brayan du 30/11). La stagnation et le plateau lisent les séances et pesées passées.
 
-/** Stagnation : même charge sur 3 séances consécutives, sans les valider. */
+/**
+ * Stagnation : même charge sur 3 séances consécutives, sans les valider, et sans gagner de
+ * répétitions au total (double progression, lot 2 du 17/12/2026 : rester à la même charge en
+ * gagnant des répétitions, c'est progresser).
+ */
 export const STAGNATION_SESSIONS = 3
 /** Une stagnation n'est signalée que si sa dernière séance date de moins de 2 semaines. */
 export const STAGNATION_MAX_AGE_DAYS = 14
@@ -136,6 +140,11 @@ function stagnation(exercise: ExerciseHistory, today: string): Signal[] {
   }
   const streak = past.length - start
   if (streak < STAGNATION_SESSIONS) return []
+
+  // Double progression : des répétitions gagnées depuis la première séance de la série ne sont pas
+  // une stagnation. Sans le total de chaque séance de la série, la règle d'avant s'applique.
+  const totals = past.slice(start).map((entry) => entry.totalReps)
+  if (totals.every((total) => total !== undefined) && totals[totals.length - 1] > totals[0]) return []
 
   return [
     {

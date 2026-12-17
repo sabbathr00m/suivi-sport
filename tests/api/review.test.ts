@@ -51,6 +51,7 @@ const guard = (overrides: Partial<GuardContext> = {}): GuardContext => ({
       slug: 'presse-cuisses',
       name: 'Presse à cuisses',
       muscleGroup: 'Quadriceps',
+      equipment: 'Machine',
       tracksLoad: true,
       unit: 'reps',
       targetSets: 4,
@@ -62,6 +63,8 @@ const guard = (overrides: Partial<GuardContext> = {}): GuardContext => ({
     { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: ['hack-squat'] },
     { slug: 'hack-squat', name: 'Hack squat', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
   ],
+  dumbbellLoads: [],
+  availableEquipment: null,
   ...overrides,
 })
 
@@ -626,4 +629,75 @@ test('un résumé envoyé sans health reste accepté', async () => {
   const { status } = await review({ signals: [stagnation], summary: legacy })
 
   expect(status).toBe(200)
+})
+
+// Programme maison (lot 2, 17/12/2026) : un seul haltère réglable et le poids du corps.
+const homeGuard = () =>
+  guard({
+    program: [
+      {
+        slug: 'squat-goblet',
+        name: 'Goblet squat',
+        muscleGroup: 'Quadriceps',
+        equipment: 'Haltère',
+        tracksLoad: true,
+        unit: 'reps',
+        targetSets: 4,
+        targetReps: 12,
+        lastLoadKg: 8,
+      },
+    ],
+    catalogue: [
+      { slug: 'squat-goblet', name: 'Goblet squat', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: ['presse-cuisses', 'squat-bulgare'] },
+      { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
+      { slug: 'squat-bulgare', name: 'Squat bulgare', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: [] },
+    ],
+    dumbbellLoads: [2, 4, 6, 8, 10, 12],
+    availableEquipment: ['Haltère', 'Poids du corps'],
+  })
+
+test('le bilan sait que Brayan s’entraîne à la maison, et ne parle plus de salle', async () => {
+  await review()
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('à la maison')
+  expect(request.system).not.toContain('en salle')
+  expect(request.system).toContain('au plus un palier au-dessus ou au-dessous de la dernière')
+})
+
+test('le matériel, les charges de l’haltère et le matériel de chaque exercice sont donnés au modèle', async () => {
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review()
+
+  const content = anthropic.callModel.mock.calls[0][1].messages[0].content as string
+  expect(content).toContain('- Matériel : Haltère, Poids du corps ; charges de l’haltère : 2 à 12 kg (2, 4, 6, 8, 10, 12).')
+  expect(content).toContain('- squat-goblet : Goblet squat (Haltère), 4 × 12, dernière charge 8 kg')
+  // Hors période débutant : seuls les remplaçants faisables avec son matériel sont listés.
+  expect(content.split('\n')).toContain('- squat-goblet → squat-bulgare')
+})
+
+test('une charge de l’haltère deux paliers plus haut est écartée par le code', async () => {
+  const stagnating: Signal = {
+    kind: 'stagnation',
+    detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 8, sessions: 3, since: '2026-11-30' },
+  }
+  const jump: Proposal = { kind: 'load', target: 'squat-goblet', change: { loadKg: 12 }, rationale: 'Trois séances à 8 kg.' }
+  const step: Proposal = { kind: 'load', target: 'squat-goblet', change: { loadKg: 6 }, rationale: 'Trois séances à 8 kg.' }
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [jump] }))
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  await review({ signals: [stagnating], summary })
+
+  expect(store.saveReview.mock.calls[0][0].discarded).toEqual([{ proposal: jump, reason: 'load_not_on_dumbbell_step' }])
+
+  anthropic.callModel.mockResolvedValue(modelReply({ commentary: [], proposals: [step] }))
+  store = memoryStore({ guard: homeGuard() })
+  stores.supabaseReviewStore.mockImplementation(() => store)
+
+  const { body } = await review({ signals: [stagnating], summary })
+
+  expect(body.proposals).toMatchObject([{ kind: 'load', target: 'squat-goblet', change: { loadKg: 6 } }])
 })

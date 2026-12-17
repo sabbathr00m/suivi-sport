@@ -33,6 +33,7 @@ const snapshot: CoachSnapshot = {
   watch: { steps: [], sleepHours: [], restingHr: [], hrv: [], today: null, lastSyncAt: null },
   lastReview: null,
   pendingProposals: [],
+  equipment: { available: null, dumbbellLoads: [] },
 }
 
 const presse = { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine' }
@@ -490,4 +491,33 @@ test('les consignes disent comment lire les chiffres de la montre, provisoires c
   expect(request.system).toContain(
     'Les valeurs marquées « provisoire » de la journée en cours, tirées de quelques mesures, ne se comparent pas aux moyennes des journées finies.',
   )
+})
+
+// Programme maison (lot 2, 17/12/2026) : Brayan s'entraîne chez lui, avec un haltère réglable.
+test.each([
+  ['en séance', exerciseContext],
+  ['depuis Aujourd’hui', restDayContext],
+  ['sur une proposition', proposalContext],
+])('le coach sait que Brayan s’entraîne à la maison, %s', async (_, context) => {
+  await ask('Je fais quoi aujourd’hui ?', { context })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('à la maison')
+  expect(request.system).toContain('un haltère réglable et le poids du corps')
+  expect(request.system).not.toContain('en salle')
+  expect(request.system).not.toMatch(/machine est prise/i)
+  // Un remplaçant reste possible, pris dans la liste du contexte.
+  expect(request.system).toContain('Choisissez uniquement dans la liste « Remplaçants possibles » du contexte')
+})
+
+test('le matériel lu en base part avec la question', async () => {
+  coach.loadSnapshot.mockResolvedValue({
+    ...snapshot,
+    equipment: { available: ['Haltère', 'Poids du corps'], dumbbellLoads: [2, 4, 6] },
+  })
+
+  await ask('Quelle charge pour le goblet squat ?', { context: restDayContext })
+
+  const [, request] = anthropic.callModel.mock.calls[0]
+  expect(request.system).toContain('- Matériel : Haltère, Poids du corps ; charges de l’haltère : 2 à 6 kg (2, 4, 6).')
 })

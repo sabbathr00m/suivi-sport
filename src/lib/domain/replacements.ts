@@ -11,10 +11,15 @@ export type CatalogueExercise = {
  * Exercices que l'assistant a le droit de proposer à la place de `slug` : d'abord les
  * alternatives du catalogue, dans leur ordre, puis les autres exercices du même groupe
  * musculaire. Rien d'autre : l'assistant ne sort jamais de cette liste.
+ *
+ * `availableEquipment` est le matériel de Brayan (`profile.available_equipment`, programme maison
+ * du 17/12/2026) : un exercice qui demande autre chose n'est pas proposé, même prévu par le
+ * catalogue. Absent ou `null` : tout le matériel est permis, comme avant.
  */
 export function replacementCandidates(
   slug: string,
   catalogue: CatalogueExercise[],
+  availableEquipment?: readonly string[] | null,
 ): CatalogueExercise[] {
   const target = catalogue.find((exercise) => exercise.slug === slug)
   if (!target) return []
@@ -33,5 +38,7 @@ export function replacementCandidates(
     )
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 
-  return [...listed, ...sameGroup]
+  const candidates = [...listed, ...sameGroup]
+  if (!availableEquipment) return candidates
+  return candidates.filter((exercise) => availableEquipment.includes(exercise.equipment))
 }

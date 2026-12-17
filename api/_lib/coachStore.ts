@@ -5,7 +5,7 @@ import { isExpired } from '../../src/lib/domain/proposals.js'
 import { addDays, parisDay, parisInstant } from '../../src/lib/domain/week.js'
 import { dailyWeighIns, mergeByDay, morningWeighIns, weighInOf } from '../../src/lib/domain/weight.js'
 import { COACH_WINDOW_DAYS, WATCH_TODAY_METRICS, WEIGHT_WINDOW_DAYS, type CoachSnapshot, type Meal, type PendingProposal, type WatchTodayMetric } from './coachContext.js'
-import { lastLoads } from './loads.js'
+import { availableEquipmentOf, dumbbellLoadsOf, lastLoads } from './loads.js'
 import { ProposalSchema } from './schemas.js'
 
 /** Ce que le coach lit en base pour répondre : jamais ce que le client affirme. */
@@ -61,7 +61,10 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
       const since = addDays(today, -WEIGHT_WINDOW_DAYS)
       const [profile, nutrition, measurements, sessions, firstSession, days, health, sleep, review, proposals, sets, syncs, weighIns, tapes] =
         await Promise.all([
-          db.from('profile').select('height_cm, protein_target_g, weekly_loss_target_kg, quick_meals').single(),
+          db
+            .from('profile')
+            .select('height_cm, protein_target_g, weekly_loss_target_kg, quick_meals, dumbbell_loads, available_equipment')
+            .single(),
           db
             .from('nutrition_days')
             .select('day, protein_g, target_met, deviation_declared, entries')
@@ -280,6 +283,10 @@ export function coachStoreFrom(db: SupabaseClient<Database>): CoachStore {
             }
           : null,
         pendingProposals,
+        equipment: {
+          available: availableEquipmentOf(profile.data.available_equipment),
+          dumbbellLoads: dumbbellLoadsOf(profile.data.dumbbell_loads),
+        },
       }
     },
   }

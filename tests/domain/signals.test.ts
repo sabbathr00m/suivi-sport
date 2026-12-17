@@ -101,6 +101,48 @@ test('une stagnation ancienne n est plus signalée', () => {
   ).toEqual([])
 })
 
+// Double progression (lot 2, 17/12/2026) : rester à la même charge en gagnant des répétitions
+// n'est pas une stagnation.
+const goblet = (...entries: [day: string, totalReps: number | undefined][]): ExerciseHistory => ({
+  slug: 'squat-goblet',
+  name: 'Goblet squat',
+  entries: entries.map(([day, totalReps]) => ({
+    day,
+    load: 12,
+    allRepsCompleted: false,
+    ...(totalReps === undefined ? {} : { totalReps }),
+  })),
+})
+
+test('trois séances à la même charge en gagnant des répétitions : pas de stagnation', () => {
+  expect(
+    kinds({ exercises: [goblet(['2026-11-30', 30], ['2026-12-07', 31], ['2026-12-14', 33])] }),
+  ).toEqual([])
+})
+
+test('trois séances à la même charge sans gagner de répétitions : stagnation', () => {
+  expect(
+    detectSignals(input({ exercises: [goblet(['2026-11-30', 30], ['2026-12-07', 30], ['2026-12-14', 29])] })),
+  ).toEqual([
+    {
+      kind: 'stagnation',
+      detail: { slug: 'squat-goblet', exercise: 'Goblet squat', loadKg: 12, sessions: 3, since: '2026-11-30' },
+    },
+  ])
+})
+
+test('la dernière séance au même total que la première de la série : stagnation', () => {
+  expect(
+    kinds({ exercises: [goblet(['2026-11-30', 30], ['2026-12-07', 34], ['2026-12-14', 30])] }),
+  ).toEqual(['stagnation'])
+})
+
+test('une séance de la série sans total de répétitions : la règle d avant s applique', () => {
+  expect(
+    kinds({ exercises: [goblet(['2026-11-30', 30], ['2026-12-07', undefined], ['2026-12-14', 33])] }),
+  ).toEqual(['stagnation'])
+})
+
 test('la séance du jour n entre pas dans le calcul', () => {
   expect(
     kinds({

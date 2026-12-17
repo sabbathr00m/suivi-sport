@@ -31,6 +31,7 @@ const context = (overrides: Partial<GuardContext> = {}): GuardContext => ({
       slug: 'presse-cuisses',
       name: 'Presse à cuisses',
       muscleGroup: 'Quadriceps',
+      equipment: 'Machine',
       tracksLoad: true,
       unit: 'reps',
       targetSets: 4,
@@ -41,6 +42,7 @@ const context = (overrides: Partial<GuardContext> = {}): GuardContext => ({
       slug: 'leg-curl-allonge',
       name: 'Leg curl allongé',
       muscleGroup: 'Ischio-jambiers',
+      equipment: 'Machine',
       tracksLoad: true,
       unit: 'reps',
       targetSets: 3,
@@ -51,6 +53,7 @@ const context = (overrides: Partial<GuardContext> = {}): GuardContext => ({
       slug: 'gainage-planche',
       name: 'Gainage planche',
       muscleGroup: 'Abdominaux',
+      equipment: 'Poids du corps',
       tracksLoad: false,
       unit: 'seconds',
       targetSets: 3,
@@ -64,6 +67,8 @@ const context = (overrides: Partial<GuardContext> = {}): GuardContext => ({
     catalogueEntry('goblet-squat', 'Quadriceps'),
     catalogueEntry('curl-biceps-halteres', 'Biceps'),
   ],
+  dumbbellLoads: [],
+  availableEquipment: null,
   ...overrides,
 })
 
@@ -180,6 +185,77 @@ test('une proposition qui ne change rien est refusée', () => {
   expect(applyGuards(load(40), context())).toEqual({ ok: false, reason: 'no_change' })
   expect(applyGuards(volume(4, 10), context())).toEqual({ ok: false, reason: 'no_change' })
   expect(applyGuards(protein(120), context())).toEqual({ ok: false, reason: 'no_change' })
+})
+
+// Programme maison (lot 2, 17/12/2026) : un seul haltère réglable, dont les charges possibles sont
+// connues. Un palier de 2 kg sur 8 kg fait 25 % : la règle des 20 % ne s'applique pas.
+const DUMBBELL_LOADS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+
+const home = (overrides: Partial<GuardContext> = {}) =>
+  context({
+    program: [
+      {
+        slug: 'squat-goblet',
+        name: 'Goblet squat',
+        muscleGroup: 'Quadriceps',
+        equipment: 'Haltère',
+        tracksLoad: true,
+        unit: 'reps',
+        targetSets: 4,
+        targetReps: 12,
+        lastLoadKg: 8,
+      },
+    ],
+    catalogue: [
+      { slug: 'squat-goblet', name: 'Goblet squat', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: ['presse-cuisses', 'squat-bulgare'] },
+      { slug: 'presse-cuisses', name: 'Presse à cuisses', muscleGroup: 'Quadriceps', equipment: 'Machine', alternativeSlugs: [] },
+      { slug: 'squat-bulgare', name: 'Squat bulgare', muscleGroup: 'Quadriceps', equipment: 'Haltère', alternativeSlugs: [] },
+      { slug: 'extension-poulie', name: 'Extension à la poulie', muscleGroup: 'Quadriceps', equipment: 'Poulie', alternativeSlugs: [] },
+    ],
+    dumbbellLoads: DUMBBELL_LOADS,
+    availableEquipment: ['Haltère', 'Poids du corps'],
+    ...overrides,
+  })
+
+test('haltère : la charge possible juste au-dessus ou au-dessous de la dernière est permise, même à 25 %', () => {
+  expect(applyGuards(load(10, 'squat-goblet'), home())).toEqual({ ok: true })
+  expect(applyGuards(load(6, 'squat-goblet'), home())).toEqual({ ok: true })
+})
+
+test('haltère : deux paliers d un coup, ou une charge que l haltère ne fait pas, sont refusés', () => {
+  expect(applyGuards(load(12, 'squat-goblet'), home())).toEqual({ ok: false, reason: 'load_not_on_dumbbell_step' })
+  expect(applyGuards(load(9, 'squat-goblet'), home())).toEqual({ ok: false, reason: 'load_not_on_dumbbell_step' })
+})
+
+test('haltère : une dernière charge hors de la liste mène aux charges possibles voisines', () => {
+  const offList = home()
+  offList.program[0].lastLoadKg = 13
+
+  expect(applyGuards(load(14, 'squat-goblet'), offList)).toEqual({ ok: true })
+  expect(applyGuards(load(12, 'squat-goblet'), offList)).toEqual({ ok: true })
+  expect(applyGuards(load(16, 'squat-goblet'), offList)).toEqual({ ok: false, reason: 'load_not_on_dumbbell_step' })
+})
+
+test('haltère sans liste de charges : la règle des 20 % s applique, comme avant', () => {
+  expect(applyGuards(load(10, 'squat-goblet'), home({ dumbbellLoads: [] }))).toEqual({
+    ok: false,
+    reason: 'load_change_too_large',
+  })
+  expect(applyGuards(load(9, 'squat-goblet'), home({ dumbbellLoads: [] }))).toEqual({ ok: true })
+})
+
+test('un remplaçant hors du matériel de Brayan est refusé, même prévu par le catalogue', () => {
+  expect(applyGuards(swap('squat-bulgare', 'squat-goblet'), home())).toEqual({ ok: true })
+  expect(applyGuards(swap('presse-cuisses', 'squat-goblet'), home())).toEqual({
+    ok: false,
+    reason: 'replacement_not_allowed',
+  })
+  expect(applyGuards(swap('extension-poulie', 'squat-goblet'), home())).toEqual({
+    ok: false,
+    reason: 'replacement_not_allowed',
+  })
+  // Sans liste de matériel, tout le catalogue reste permis.
+  expect(applyGuards(swap('presse-cuisses', 'squat-goblet'), home({ availableEquipment: null }))).toEqual({ ok: true })
 })
 
 test('un volume hors des bornes de l exercice est refusé', () => {
