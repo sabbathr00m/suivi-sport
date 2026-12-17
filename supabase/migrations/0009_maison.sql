@@ -238,8 +238,8 @@ grant execute on function public.accept_proposal(uuid) to authenticated;
 
 -- Annexe de la conception (programme proposé le 17/12). L'haltère de Brayan (réponse du 17/12) :
 -- une barre d'environ 1 kg, deux disques de 2 kg et quatre de 1 kg, chargés de la même façon des
--- deux côtés, soit 1, 3, 5, 7 ou 9 kg. Hypothèse tant qu'il n'a pas répondu sur le reste : ni banc
--- ni barre de traction.
+-- deux côtés, soit 1, 3, 5, 7 ou 9 kg. Rien d'autre (confirmé le 17/12 au soir) : ni banc, ni barre
+-- de traction, ni élastiques.
 --
 -- Pour chaque utilisateur qui a un programme actif et pas encore de version « Programme maison » :
 -- les exercices maison entrent au catalogue, la version suivante du programme (4 jours, avec

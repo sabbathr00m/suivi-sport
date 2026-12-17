@@ -342,13 +342,14 @@ Compatibilité arrière : l'ancien code (96fed50) lit la version 2 sans erreur ;
   deux disques de 2 kg et quatre de 1 kg, chargés pareil des deux côtés : 1, 3, 5, 7 ou 9 kg. La
   migration les enregistre dans `profile.dumbbell_loads`. Le maximum de 9 kg a conduit à revoir
   l'annexe (§ 5.5 ter).
-- Banc, barre de traction, élastiques.
-- Douleur ou mouvement à éviter.
+- Banc, barre de traction, élastiques : aucun (réponse du 17/12 au soir). L'hypothèse de l'annexe
+  et de la migration, « ni banc ni barre », est confirmée.
+- Mouvement à éviter : aucun (même réponse).
 
-Sans réponse, le code de 5.1 à 5.4 et 5.6 avance ; seule la partie données de la migration (5.5 et
-5.7, étape 3) attend.
+Toutes les questions ont leur réponse ; la migration et la mise en ligne ont été décidées le 17/12
+au soir.
 
-## Annexe : programme proposé à Brayan le 17/12, revu pour un haltère de 1 à 9 kg (hypothèse : ni banc ni barre)
+## Annexe : programme proposé à Brayan le 17/12, revu pour un haltère de 1 à 9 kg (ni banc ni barre, confirmé)
 
 Repos : 90 s sur les deux premiers exercices, 60 s ensuite, sans pause entre les deux côtés.
 
