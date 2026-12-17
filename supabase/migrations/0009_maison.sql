@@ -27,7 +27,7 @@ comment on column public.profile.available_equipment is
 -- Jours du programme : échauffement et retour au calme
 -- ---------------------------------------------------------------------------
 
--- Forme : { "minutes": 5, "steps": [{ "label": "Jumping jacks", "dose": "1 min", "guide": null }] }.
+-- Forme : { "minutes": 5, "steps": [{ "label": "Marche sur place", "dose": "1 min", "guide": null }] }.
 -- La base vérifie l'enveloppe (objet, « steps » tableau non vide, « minutes » entier positif) ;
 -- l'app valide chaque étape à la lecture et ignore celles qui sont mal formées.
 -- Le case fixe l'ordre d'évaluation : jsonb_array_length et le cast en numeric ne voient que
@@ -252,11 +252,12 @@ declare
   v_version_id uuid;
   v_count integer;
   -- Échauffements (5 min) et retours au calme : étapes { label, dose, guide }, guide = clé d'une
-  -- fiche du mouvement (src/lib/domain/guides.ts) ou null.
+  -- fiche du mouvement (src/lib/domain/guides.ts) ou null. Aucun saut : les articulations d'abord
+  -- (demande du 17/12 au soir).
   v_warmup_lower jsonb := $json${
     "minutes": 5,
     "steps": [
-      { "label": "Jumping jacks", "dose": "1 min", "guide": null },
+      { "label": "Marche sur place, genoux hauts", "dose": "1 min", "guide": null },
       { "label": "Cercles de hanches", "dose": "10 par sens", "guide": "cercles-hanches" },
       { "label": "Squats à vide, lents", "dose": "10 répétitions", "guide": "squat-poids-du-corps" },
       { "label": "Fentes avec rotation du buste", "dose": "5 par côté", "guide": "fente-rotation" },
@@ -267,7 +268,7 @@ declare
   v_warmup_upper_a jsonb := $json${
     "minutes": 5,
     "steps": [
-      { "label": "Jumping jacks", "dose": "1 min", "guide": null },
+      { "label": "Marche sur place, genoux hauts", "dose": "1 min", "guide": null },
       { "label": "Cercles de bras", "dose": "10 par sens", "guide": "cercles-bras" },
       { "label": "Dos rond, dos creux à quatre pattes", "dose": "8 répétitions", "guide": "chat-vache" },
       { "label": "Pompes, mains sur une chaise", "dose": "10 répétitions", "guide": "pompes-inclinees" },

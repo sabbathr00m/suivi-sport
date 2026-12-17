@@ -344,7 +344,8 @@ Compatibilité arrière : l'ancien code (96fed50) lit la version 2 sans erreur ;
   l'annexe (§ 5.5 ter).
 - Banc, barre de traction, élastiques : aucun (réponse du 17/12 au soir). L'hypothèse de l'annexe
   et de la migration, « ni banc ni barre », est confirmée.
-- Mouvement à éviter : aucun (même réponse).
+- Mouvement à éviter : aucun (même réponse), mais ménager les articulations : échauffement sans
+  saut (marche sur place au lieu des jumping jacks), et la fiche du coach le dit.
 
 Toutes les questions ont leur réponse ; la migration et la mise en ligne ont été décidées le 17/12
 au soir.
@@ -381,12 +382,13 @@ pompes-pieds-sureleves, tractions (si barre), developpe-couche-un-bras (si banc)
 step-up-haltere, pont-fessier-leste, sdt-roumain-haltere, developpe-sol-un-bras,
 curl-marteau-un-bras, kickback-triceps, squat-poids-du-corps.
 
-Échauffement, 5 min. Bas du corps : jumping jacks 1 min (sans fiche) ; cercles de hanches, 10 par
+Échauffement, 5 min, sans saut (demande du 17/12 au soir : ménager les articulations). Bas du
+corps : marche sur place, genoux hauts, 1 min (sans fiche) ; cercles de hanches, 10 par
 sens (cercles-hanches) ; squats à vide lents, 10 (squat-poids-du-corps) ; fentes avec rotation du
 buste, 5 par côté (fente-rotation) ; ponts fessiers, 10 (pont-fessier) ; série d'approche, 10
 répétitions du premier exercice, par côté s'il se fait d'un côté, à environ la moitié de la charge
-(sans fiche). Haut du corps : jumping jacks
-1 min ; cercles de bras, 10 par sens (cercles-bras) ; dos rond, dos creux à quatre pattes, 8
+(sans fiche). Haut du corps : marche sur place,
+genoux hauts, 1 min ; cercles de bras, 10 par sens (cercles-bras) ; dos rond, dos creux à quatre pattes, 8
 (chat-vache) ; pompes mains sur une chaise, 10 (pompes-inclinees) ; ouvertures de la poitrine bras
 tendus, 10 (ouverture-poitrine) ; série d'approche à la séance 4 seulement (la séance 2 commence par
 des pompes).

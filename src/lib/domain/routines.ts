@@ -1,4 +1,4 @@
-/** Une étape d'échauffement ou de retour au calme : « Jumping jacks », « 1 min ». */
+/** Une étape d'échauffement ou de retour au calme : « Marche sur place », « 1 min ». */
 export type RoutineStep = {
   label: string
   /** Durée ou nombre de répétitions, en texte : « 1 min », « 10 par sens », « 30 s par côté ». */

@@ -33,6 +33,11 @@ test('la fiche du coach dit quoi faire au maximum de l’haltère, et au poids d
   expect(COACH_SHEET).toContain('finir sous le bas de la fourchette est normal')
 })
 
+test('la fiche du coach dit de ménager les articulations : ni saut ni course', () => {
+  expect(COACH_SHEET).toContain('Articulations : Brayan veut les ménager. Dans vos conseils, ni saut, ni course, ni pliométrie')
+  expect(COACH_SHEET).toContain('L’échauffement du programme est sans saut (marche sur place, genoux hauts)')
+})
+
 test('la fiche du coach dit la stagnation de la double progression', () => {
   expect(COACH_SHEET).toContain(
     'Stagnation : trois séances de suite à la même charge, sans valider et sans gagner de répétitions au total',
