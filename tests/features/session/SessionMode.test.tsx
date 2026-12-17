@@ -661,3 +661,95 @@ test.each([undefined, 'inconnu'])('sans fiche (slug %s), pas de « Voir le mouve
 
   expect(screen.queryByRole('button', { name: 'Voir le mouvement' })).not.toBeInTheDocument()
 })
+
+const warmup = {
+  minutes: 5,
+  steps: [
+    { label: 'Jumping jacks', dose: '1 min', guide: null },
+    { label: 'Cercles de hanches', dose: '10 par sens', guide: 'cercles-hanches' },
+  ],
+}
+const cooldown = { minutes: 4, steps: [{ label: 'Étirement du mollet', dose: '30 s par jambe', guide: 'etirement-mollet' }] }
+const withRoutines = (exercises: ProgramExercise[] = [goblet()]): ProgramDay => ({ ...homeDay(exercises), warmup, cooldown })
+
+test('avant la première série, la carte Échauffement est au-dessus de l’exercice en cours', () => {
+  setHook({ day: withRoutines() })
+  show()
+
+  const card = screen.getByRole('region', { name: 'Échauffement · 5 min' })
+  const exerciseCard = screen.getByRole('region', { name: 'Goblet squat' })
+  expect(card.compareDocumentPosition(exerciseCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(card).getByRole('checkbox', { name: 'Jumping jacks, 1 min' })).not.toBeChecked()
+})
+
+test('une étape cochée le reste après une relance le même jour', async () => {
+  const user = userEvent.setup()
+  setHook({ day: withRoutines() })
+  const view = show()
+
+  await user.click(screen.getByRole('checkbox', { name: 'Jumping jacks, 1 min' }))
+  view.unmount()
+  show()
+
+  expect(screen.getByRole('checkbox', { name: 'Jumping jacks, 1 min' })).toBeChecked()
+})
+
+test('« Échauffement terminé » replie la carte en une ligne qui se rouvre', async () => {
+  const user = userEvent.setup()
+  setHook({ day: withRoutines() })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Échauffement terminé' }))
+
+  expect(screen.queryByRole('region', { name: 'Échauffement · 5 min' })).not.toBeInTheDocument()
+  expect(screen.getByText('Échauffement fait')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Revoir l’échauffement' }))
+  expect(screen.getByRole('region', { name: 'Échauffement · 5 min' })).toBeInTheDocument()
+})
+
+test('dès la première série, l’échauffement est replié sans rien toucher', () => {
+  setHook({ day: withRoutines(), sets: sets('goblet', 1) })
+  show()
+
+  expect(screen.queryByRole('region', { name: 'Échauffement · 5 min' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Revoir l’échauffement' })).toBeInTheDocument()
+})
+
+test.each([undefined, null])('un jour sans échauffement (%s) n’affiche ni carte ni ligne', (routine) => {
+  setHook({ day: { ...homeDay([goblet()]), warmup: routine, cooldown: routine } })
+  show()
+
+  expect(screen.queryByText(/Échauffement/)).not.toBeInTheDocument()
+})
+
+test('« Voir » dans l’échauffement ouvre la fiche de l’étape', async () => {
+  const user = userEvent.setup()
+  setHook({ day: withRoutines() })
+  show()
+
+  await user.click(screen.getByRole('button', { name: 'Voir le mouvement : Cercles de hanches' }))
+
+  expect(screen.getByRole('dialog', { name: 'Cercles de hanches' })).toBeInTheDocument()
+})
+
+test('séance terminée : le retour au calme à cocher, au-dessus de « Revenir à Aujourd’hui »', async () => {
+  const user = userEvent.setup()
+  setHook({ day: withRoutines(), sets: sets('goblet', 4) })
+  show()
+
+  const section = screen.getByRole('region', { name: 'Retour au calme · 4 min' })
+  const back = screen.getByRole('button', { name: 'Revenir à Aujourd’hui' })
+  expect(section.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await user.click(within(section).getByRole('checkbox', { name: 'Étirement du mollet, 30 s par jambe' }))
+  expect(within(section).getByRole('checkbox', { name: 'Étirement du mollet, 30 s par jambe' })).toBeChecked()
+  // L'échauffement ne revient pas sur la carte de fin.
+  expect(screen.queryByText(/Échauffement/)).not.toBeInTheDocument()
+})
+
+test('séance terminée sans retour au calme : la carte de fin comme avant', () => {
+  setHook({ day: homeDay([goblet()]), sets: sets('goblet', 4) })
+  show()
+
+  expect(screen.getByRole('heading', { name: 'Séance terminée' })).toBeInTheDocument()
+  expect(screen.queryByText(/Retour au calme/)).not.toBeInTheDocument()
+})

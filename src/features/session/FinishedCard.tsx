@@ -1,14 +1,20 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { formatNumber } from '../../lib/format'
 import { PrimaryButton } from '../../ui/Button'
 import { IconBadge } from '../../ui/IconBadge'
 import { loadUnit } from './exerciseText'
 import type { ProgramExercise, SessionSet } from './types'
 
-type Props = { exercises: ProgramExercise[]; sets: SessionSet[]; onBack(): void }
+type Props = {
+  exercises: ProgramExercise[]
+  sets: SessionSet[]
+  onBack(): void
+  /** Retour au calme à cocher, au-dessus de « Revenir à Aujourd’hui ». */
+  children?: ReactNode
+}
 
 /** Toutes les séries prévues sont enregistrées : la carte remplace l'exercice en cours. */
-export function FinishedCard({ exercises, sets, onBack }: Props) {
+export function FinishedCard({ exercises, sets, onBack, children }: Props) {
   const titleId = useId()
   return (
     <section className="carte seance-finie" aria-labelledby={titleId}>
@@ -34,6 +40,7 @@ export function FinishedCard({ exercises, sets, onBack }: Props) {
           )
         })}
       </ul>
+      {children}
       <PrimaryButton onClick={onBack}>Revenir à Aujourd’hui</PrimaryButton>
     </section>
   )
