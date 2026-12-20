@@ -18,6 +18,7 @@ import type { TodayModel } from './useTodayModel'
 
 export type TodayActions = {
   startSession(): void
+  chooseSession(programDayId: string): void
   addMeal(meal: Meal): void
   /** Saisie libre et détail des protéines. */
   openProtein(): void
@@ -57,6 +58,7 @@ export function TodayView({ model, actions }: Props) {
         session={session}
         onStart={actions.startSession}
         onOpenDetail={() => actions.openDetail('entrainement')}
+        onChoose={actions.chooseSession}
       />
     ) : (
       <WeekCard
@@ -64,6 +66,7 @@ export function TodayView({ model, actions }: Props) {
         session={session}
         onStart={actions.startSession}
         onOpenDetail={() => actions.openDetail('entrainement')}
+        onChoose={actions.chooseSession}
       />
     ))
   const protein = (

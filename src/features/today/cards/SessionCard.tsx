@@ -1,16 +1,18 @@
 import { PrimaryButton, SecondaryButton } from '../../../ui/Button'
 import { Card, CardHeader } from '../../../ui/Card'
 import type { TodayModel } from '../useTodayModel'
+import { SessionChoice } from './SessionChoice'
 import { WeekPills } from './WeekPills'
 
 type Props = {
   session: NonNullable<TodayModel['session']>
   onStart(): void
   onOpenDetail(): void
+  onChoose(programDayId: string): void
 }
 
 /** Carte Séance d'un jour d'entraînement (maquette 4:2) : la semaine, les exercices, l'action. */
-export function SessionCard({ session, onStart, onOpenDetail }: Props) {
+export function SessionCard({ session, onStart, onOpenDetail, onChoose }: Props) {
   const { action } = session
   return (
     <Card label="Séance" id="carte-seance">
@@ -32,6 +34,7 @@ export function SessionCard({ session, onStart, onOpenDetail }: Props) {
           ))}
         </ul>
       )}
+      <SessionChoice choices={session.choices} onChoose={onChoose} />
       {action &&
         (action.kind === 'principal' ? (
           <PrimaryButton onClick={onStart}>{action.label}</PrimaryButton>

@@ -37,6 +37,7 @@ const monday: TodayModel = {
       { name: 'Gainage planche', target: '3 × 40 s', load: 'poids du corps', note: '' },
     ],
     next: 'Prochaine séance : bas du corps A.',
+    choices: [],
   },
   protein: {
     total: 64,
@@ -136,6 +137,7 @@ const goalReached: TodayModel = {
     plannedCount: 2,
     exercises: [],
     next: 'Prochaine séance : bas du corps B.',
+    choices: [],
   },
 }
 
@@ -164,6 +166,7 @@ const noWatch: TodayModel = {
 
 const actions = {
   startSession: vi.fn(),
+  chooseSession: vi.fn(),
   addMeal: vi.fn(),
   openProtein: vi.fn(),
   openQuickMeals: vi.fn(),
@@ -523,4 +526,12 @@ test('hors de l’app (sans fournisseur), aucun bouton d’information', () => {
   render(<TodayView model={monday} actions={actions} />)
 
   expect(screen.queryAllByRole('button', { name: /^Comprendre/ })).toEqual([])
+})
+
+test('Changer de séance : toucher une autre séance la choisit', async () => {
+  const chooseSession = vi.fn()
+  const model = { ...monday, session: { ...monday.session!, choices: [{ id: 'h2', name: 'Haut du corps B' }] } }
+  render(<TodayView model={model} actions={{ ...actions, chooseSession }} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Haut du corps B' }))
+  expect(chooseSession).toHaveBeenCalledWith('h2')
 })

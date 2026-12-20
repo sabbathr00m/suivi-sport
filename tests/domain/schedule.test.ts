@@ -103,3 +103,13 @@ test('avant toute séance, la semaine en cours vaut la semaine 1, les autres rie
   expect(weekTarget(null, 4, '2026-11-30', '2026-12-01')).toBe(2)
   expect(weekTarget(null, 4, '2026-11-23', '2026-12-01')).toBe(0)
 })
+
+test('nextProgramDay : la séance choisie à la main passe avant la suivante, pas avant celle commencée', () => {
+  const done = [session('2026-12-01', 'd1', 1)]
+  expect(nextProgramDay(DAYS, done, '2026-12-02', 'd3')?.id).toBe('d3')
+  expect(nextProgramDay(DAYS, done, '2026-12-02', 'inconnue')?.id).toBe('d2')
+  // Commencée aujourd'hui, la séance en base fait foi ; le lendemain, la suivante repart d'elle.
+  const started = [...done, session('2026-12-02', 'd3', 3, 'partial')]
+  expect(nextProgramDay(DAYS, started, '2026-12-02', 'd2')?.id).toBe('d3')
+  expect(nextProgramDay(DAYS, started, '2026-12-03')?.id).toBe('d4')
+})

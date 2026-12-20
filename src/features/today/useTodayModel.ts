@@ -4,6 +4,7 @@ import { loadUnitOf } from '../../lib/domain/progression'
 import { PROTEIN_FLOOR_G } from '../../lib/domain/protein'
 import { recoveryOf, type Recovery } from '../../lib/domain/recovery'
 import { nextProgramDay, programStart, type OrderedSession } from '../../lib/domain/schedule'
+import { readDayChoice, writeDayChoice } from '../session/dayChoice'
 import { dailySeries, meanOf } from '../../lib/domain/series'
 import { sleepWeek, stagesOf, type StageKey } from '../../lib/domain/sleep'
 import {
@@ -62,6 +63,11 @@ export type TodayModel = {
     plannedCount: number
     exercises: { name: string; target: string; load: string; note: string }[]
     next: string | null
+    /**
+     * Les autres séances du programme, à choisir à la place de celle proposée tant que rien n'est
+     * commencé aujourd'hui (20/12/2026) ; vide sinon.
+     */
+    choices: { id: string; name: string }[]
   } | null
   protein: {
     total: number
@@ -107,6 +113,8 @@ export type TodayModel = {
 /** Tout ce que lit Aujourd'hui, déjà chargé. */
 export type TodaySources = {
   today: string
+  /** Séance choisie à la main pour aujourd'hui, ou `null`. */
+  chosenDayId?: string | null
   program: { days: ProgramDaySummary[]; sessions: OrderedSession[] }
   /**
    * Séance du jour (exercices, charges), séries enregistrées aujourd'hui, arrêt de la séance, séries
@@ -189,12 +197,12 @@ function actionOf(status: SessionStatus): NonNullable<TodayModel['session']>['ac
 }
 
 export function buildTodayModel(sources: TodaySources): TodayModel {
-  const { today, program, log, health, nutrition, measurements, review } = sources
+  const { today, program, log, health, nutrition, measurements, review, chosenDayId = null } = sources
   const { days, sessions } = program
   const programWeekdays = [...new Set(days.map((day) => day.weekday))]
   // La séance du jour : celle commencée aujourd'hui, sinon la suivante dans l'ordre du programme,
   // n'importe quel jour (conception du 30/11, « séance suivante »).
-  const current = nextProgramDay(days, sessions, today)
+  const current = nextProgramDay(days, sessions, today, chosenDayId)
   const todayRecord = sessions.find((session) => session.day === today && session.programDayId !== null) ?? null
   const todayRecorded = todayRecord !== null && todayRecord.status !== 'skipped'
   const exercises = log.day?.exercises ?? []
@@ -276,6 +284,13 @@ export function buildTodayModel(sources: TodaySources): TodayModel {
           plannedCount: thisWeek.planned,
           exercises: weekCard ? [] : exercises.map((exercise) => ({ name: exercise.name, target: targetOf(exercise), ...loadOf(exercise) })),
           next: nextSessionSentence(nextSession),
+          choices:
+            todayRecorded || log.sets.length > 0
+              ? []
+              : [...days]
+                  .sort((a, b) => a.weekday - b.weekday)
+                  .filter((day) => day.id !== (log.day?.id ?? current?.id))
+                  .map((day) => ({ id: day.id, name: day.name })),
         }
 
   // La nuit qui vient de finir ; sinon, la dernière reçue depuis deux jours, datée. La récupération
@@ -396,6 +411,8 @@ export type TodayState = {
   addMeal(meal: Meal): boolean
   /** Jour du programme d'aujourd'hui, pour le contexte de l'assistant. */
   programDay: { id: string; name: string } | null
+  /** Remplace la séance du jour par une autre du programme, tant que rien n'est commencé. */
+  chooseSession(programDayId: string): void
   /** Ce qu'il faut aux feuilles « Repas récurrents » et « Nouvelle mesure » ouvertes depuis Aujourd'hui. */
   quickMeals: Meal[]
   saveQuickMeals(meals: Meal[]): boolean
@@ -419,6 +436,8 @@ export function useTodayModel(date: Date, visible = true): TodayState {
     error: false,
   })
   const [attempt, setAttempt] = useState(0)
+  const [chosenDayId, setChosenDayId] = useState(() => readDayChoice(today))
+  if (chosenDayId !== readDayChoice(today)) setChosenDayId(readDayChoice(today))
 
   useEffect(() => {
     let active = true
@@ -474,10 +493,21 @@ export function useTodayModel(date: Date, visible = true): TodayState {
     setAttempt((count) => count + 1)
   }, [reloadLog, reloadHealth, retryNutrition, reloadMeasurements, reloadProgram, reloadReview])
 
+  const chooseSession = useCallback(
+    (programDayId: string) => {
+      writeDayChoice(today, programDayId)
+      setChosenDayId(programDayId)
+      // Le journal relit la séance du jour : exercices, charges et mode séance suivent.
+      reloadLog()
+    },
+    [today, reloadLog],
+  )
+
   const model =
     booted || allLoaded
       ? buildTodayModel({
           today,
+          chosenDayId,
           program: { days: program.days, sessions: program.sessions },
           log: { day: log.day, sets: log.sets, ended: log.ended, queuedElsewhere: log.queuedElsewhere },
           health: health.data,
@@ -514,5 +544,6 @@ export function useTodayModel(date: Date, visible = true): TodayState {
     saveQuickMeals: nutrition.saveQuickMeals,
     saveMeasurement: measurements.save,
     retryPending: log.retryFailed,
+    chooseSession,
   }
 }

@@ -1,5 +1,6 @@
 import { parseRoutine } from '../../lib/domain/routines'
 import { nextProgramDay, type OrderedSession } from '../../lib/domain/schedule'
+import { readDayChoice } from './dayChoice'
 import { supabase } from '../../lib/supabase'
 import { summarizeHistory, type ExerciseTargets, type LoadHistory, type PastSet } from './history'
 import type { ProgramDay, ProgramExercise } from './types'
@@ -152,7 +153,7 @@ async function chooseProgramDay(
   )
   const own = started?.programDayId ? await fetchProgramDayById(started.programDayId) : null
   if (own) return own
-  const chosen = nextProgramDay(days, sessions, day)
+  const chosen = nextProgramDay(days, sessions, day, readDayChoice(day))
   return chosen ? readProgramDay({ id: chosen.id }) : null
 }
 

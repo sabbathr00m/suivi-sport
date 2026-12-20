@@ -54,12 +54,14 @@ export type OrderedSession = SessionRecord & { programDayOrder?: number | null }
  * Séance de programme à faire `today` : celle commencée aujourd'hui, sinon celle qui suit, dans
  * l'ordre du programme, la dernière séance faite ou commencée ; la première quand il n'y en a pas.
  * Les séances déclarées manquées ne comptent pas. Le rang d'une séance passée décide, pas son
- * identifiant : il survit aux nouvelles versions du programme.
+ * identifiant : il survit aux nouvelles versions du programme. `chosenId` : la séance choisie à la
+ * main pour `today`, qui passe avant la suivante tant que rien n'est commencé ce jour-là.
  */
 export function nextProgramDay<T extends { id: string; weekday: number }>(
   days: T[],
   sessions: OrderedSession[],
   today: string,
+  chosenId: string | null = null,
 ): T | null {
   const ordered = [...days].sort((a, b) => a.weekday - b.weekday)
   if (ordered.length === 0) return null
@@ -73,6 +75,9 @@ export function nextProgramDay<T extends { id: string; weekday: number }>(
       ordered.find((day) => day.id === started.programDayId) ?? ordered.find((day) => day.weekday === rankOf(started))
     if (same) return same
   }
+
+  const chosen = chosenId === null ? undefined : ordered.find((day) => day.id === chosenId)
+  if (chosen) return chosen
 
   const last = counted
     .filter((session) => session.day < today)
